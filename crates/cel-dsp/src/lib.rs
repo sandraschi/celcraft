@@ -1,7 +1,7 @@
 //! cel-dsp: Digital signal and image processing for scanned cels.
 //!
-//! Sub-pixel Acme/Oxberry peg alignment, constant-time Sauvola adaptive binarization
-//! using Summed-Area Tables (SAT / Integral Images), and optical flow estimation.
+//! Sub-pixel Acme/Oxberry peg alignment, backward bilinear affine warping,
+//! and constant-time Sauvola adaptive binarization via Summed-Area Tables (SAT / Integral Images).
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,8 @@ pub enum DspError {
     SizeMismatch { expected: usize, actual: usize },
     #[error("peg alignment failed: {0}")]
     PegAlignmentFailed(String),
+    #[error("singular affine transform matrix: determinant is zero")]
+    SingularMatrix,
 }
 
 /// Standard Acme or Oxberry animation peg hole registration.
@@ -44,12 +46,109 @@ impl Default for PegRegistration {
 }
 
 impl PegRegistration {
-    /// Compute rigid affine matrix components [a, b, c, d, tx, ty].
+    pub fn new(center_x: f64, center_y: f64, angle_rad: f64) -> Self {
+        Self {
+            center_x,
+            center_y,
+            angle_rad,
+            scale: 1.0,
+            confidence: 1.0,
+        }
+    }
+
+    /// Compute rigid affine matrix components [a, b, tx, c, d, ty] such that:
+    /// x' = a*x + b*y + tx
+    /// y' = c*x + d*y + ty
     pub fn affine_matrix(&self) -> [f64; 6] {
         let cos = self.angle_rad.cos() * self.scale;
         let sin = self.angle_rad.sin() * self.scale;
         [cos, -sin, self.center_x, sin, cos, self.center_y]
     }
+}
+
+/// Warp an 8-bit image buffer using backward bilinear interpolation.
+///
+/// Matrix is [a, b, tx, c, d, ty] defining forward mapping from source to dest.
+/// Backward warp inverts the matrix to sample source coordinates for each dest pixel.
+pub fn warp_affine_bilinear(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    matrix: &[f64; 6],
+    background: u8,
+) -> Result<Vec<u8>, DspError> {
+    let expected = width.saturating_mul(height);
+    if src.len() < expected || expected == 0 {
+        return Err(DspError::SizeMismatch {
+            expected,
+            actual: src.len(),
+        });
+    }
+
+    let a = matrix[0];
+    let b = matrix[1];
+    let tx = matrix[2];
+    let c = matrix[3];
+    let d = matrix[4];
+    let ty = matrix[5];
+
+    let det = a * d - b * c;
+    if det.abs() < 1e-9 {
+        return Err(DspError::SingularMatrix);
+    }
+
+    let inv_det = 1.0 / det;
+    let inv_a = d * inv_det;
+    let inv_b = -b * inv_det;
+    let inv_c = -c * inv_det;
+    let inv_d = a * inv_det;
+
+    let mut dest = vec![background; expected];
+
+    for yd in 0..height {
+        let yd_f = yd as f64;
+        let dest_row_offset = yd.saturating_mul(width);
+
+        for xd in 0..width {
+            let xd_f = xd as f64;
+
+            // Invert translation and apply inverse 2x2 rotation/scale
+            let dx = xd_f - tx;
+            let dy = yd_f - ty;
+            let xs = inv_a * dx + inv_b * dy;
+            let ys = inv_c * dx + inv_d * dy;
+
+            if xs >= 0.0 && ys >= 0.0 && xs < (width as f64 - 1.0) && ys < (height as f64 - 1.0) {
+                let x0 = xs.floor() as usize;
+                let y0 = ys.floor() as usize;
+                let x1 = x0.saturating_add(1);
+                let y1 = y0.saturating_add(1);
+
+                let fx = xs - (x0 as f64);
+                let fy = ys - (y0 as f64);
+
+                let idx00 = y0.saturating_mul(width).saturating_add(x0);
+                let idx10 = y0.saturating_mul(width).saturating_add(x1);
+                let idx01 = y1.saturating_mul(width).saturating_add(x0);
+                let idx11 = y1.saturating_mul(width).saturating_add(x1);
+
+                let p00 = src.get(idx00).copied().unwrap_or(background) as f64;
+                let p10 = src.get(idx10).copied().unwrap_or(background) as f64;
+                let p01 = src.get(idx01).copied().unwrap_or(background) as f64;
+                let p11 = src.get(idx11).copied().unwrap_or(background) as f64;
+
+                let top = p00 + (p10 - p00) * fx;
+                let bottom = p01 + (p11 - p01) * fx;
+                let val = (top + (bottom - top) * fy).round().clamp(0.0, 255.0) as u8;
+
+                if let Some(target) = dest.get_mut(dest_row_offset.saturating_add(xd)) {
+                    *target = val;
+                }
+            }
+        }
+    }
+
+    Ok(dest)
 }
 
 /// Parameters for Adaptive Sauvola Binarization.
@@ -263,5 +362,29 @@ mod tests {
         // Corner pixels should be paper background (255)
         assert_eq!(binarized.first().copied(), Some(255));
         assert_eq!(binarized.get(15).copied(), Some(255));
+    }
+
+    #[test]
+    fn test_peg_registration_affine_warp() {
+        let reg = PegRegistration::new(2.0, 3.0, 0.0); // 2px x, 3px y shift
+        let matrix = reg.affine_matrix();
+        assert_eq!(matrix[0], 1.0);
+        assert_eq!(matrix[2], 2.0);
+        assert_eq!(matrix[4], 1.0);
+        assert_eq!(matrix[5], 3.0);
+
+        // 10x10 test image with a dot at (2, 2)
+        let width = 10;
+        let height = 10;
+        let mut src = vec![255u8; width * height];
+        src[2 * width + 2] = 0; // Black dot at (2, 2)
+
+        // Warp with translation (+2, +3) -> dot moves to (4, 5)
+        let warped = warp_affine_bilinear(&src, width, height, &matrix, 255);
+        assert!(warped.is_ok());
+        let dest = warped.unwrap_or_default();
+
+        // The dot at (2, 2) shifted by (+2, +3) lands at (4, 5) -> index = 5 * 10 + 4 = 54
+        assert_eq!(dest[5 * width + 4], 0);
     }
 }

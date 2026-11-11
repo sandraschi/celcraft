@@ -5,6 +5,16 @@
 //! palette LUT re-coloring across thousands of frames.
 #![forbid(unsafe_code)]
 
+pub mod autogap;
+pub mod barrier;
+pub mod fill;
+pub mod vector_tape;
+
+pub use autogap::{generate_autogap_barriers, AutogapConfig, LineEndpoint};
+pub use barrier::BarrierMask;
+pub use fill::flood_fill;
+pub use vector_tape::VectorTapeSegment;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -72,8 +82,6 @@ impl ColorRgba {
 /// - Bits  0..12 (12 bits): ink_style swatch index (0 = no line, 1..4095)
 /// - Bits 12..24 (12 bits): paint_style swatch index (0 = transparent, 1..4095)
 /// - Bits 24..32 ( 8 bits): ink_tone (anti-aliasing edge coverage alpha: 0..255)
-///
-/// Autogap barrier and region edit flags are managed via flag bits or transient masks.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Serialize, Deserialize)]
 pub struct PackedPixel(pub u32);
 
@@ -256,6 +264,42 @@ impl TlvCanvas {
         let current = self.get_pixel(x, y)?;
         self.set_pixel(x, y, current.with_ink_style(ink_style).with_ink_tone(tone))
     }
+
+    /// Draw a straight line into the canvas with given ink style and tone.
+    pub fn draw_line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, ink_style: u16, tone: u8) {
+        let dx = (x1 - x0).abs();
+        let dy = (y1 - y0).abs();
+        let sx = if x0 < x1 { 1 } else { -1 };
+        let sy = if y0 < y1 { 1 } else { -1 };
+        let mut err = dx - dy;
+
+        let mut curr_x = x0;
+        let mut curr_y = y0;
+
+        loop {
+            if curr_x >= 0
+                && curr_y >= 0
+                && (curr_x as u32) < self.width
+                && (curr_y as u32) < self.height
+            {
+                let _ = self.set_ink(curr_x as u32, curr_y as u32, ink_style, tone);
+            }
+
+            if curr_x == x1 && curr_y == y1 {
+                break;
+            }
+
+            let e2 = err.saturating_mul(2);
+            if e2 > -dy {
+                err = err.saturating_sub(dy);
+                curr_x = curr_x.saturating_add(sx);
+            }
+            if e2 < dx {
+                err = err.saturating_add(dx);
+                curr_y = curr_y.saturating_add(sy);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -320,5 +364,81 @@ mod tests {
         assert!(canvas.set_pixel(2, 3, p).is_ok());
         let read = canvas.get_pixel(2, 3).unwrap_or(PackedPixel::EMPTY);
         assert_eq!(read, p);
+    }
+
+    #[test]
+    fn test_flood_fill_with_autogap_and_vector_tape() {
+        let mut canvas = TlvCanvas::new(30, 30);
+
+        // Draw a square box with a 4-pixel gap on the top edge:
+        // Top edge: (5, 5) to (12, 5)  and (17, 5) to (25, 5) -> gap from x=13 to x=16 (4 px)
+        canvas.draw_line(5, 5, 12, 5, 1, 255);
+        canvas.draw_line(17, 5, 25, 5, 1, 255);
+        // Right edge
+        canvas.draw_line(25, 5, 25, 25, 1, 255);
+        // Bottom edge
+        canvas.draw_line(5, 25, 25, 25, 1, 255);
+        // Left edge
+        canvas.draw_line(5, 5, 5, 25, 1, 255);
+
+        // Without autogap or barrier, flood fill inside the box at (15, 15) would leak outside!
+        let mut mask = BarrierMask::new(30, 30);
+        let config = AutogapConfig {
+            max_gap_distance: 10.0,
+            cone_angle_deg: 60.0,
+            align_angle_deg: 60.0,
+            backtrack_k: 3,
+        };
+
+        let bridges = generate_autogap_barriers(&canvas, &config, &mut mask);
+        assert!(bridges >= 1, "autogap should bridge the 4px gap");
+
+        // Now flood fill inside the box with paint_style = 2
+        let filled = flood_fill(&mut canvas, 15, 15, 2, Some(&mask));
+        assert!(filled.is_ok());
+        let count = filled.unwrap_or(0);
+        assert!(count > 0);
+
+        // Inside pixel should be painted
+        let inside = canvas.get_pixel(15, 15).unwrap_or(PackedPixel::EMPTY);
+        assert_eq!(inside.paint_style(), 2);
+
+        // Outside pixel (e.g. at 2, 2) must remain unpainted (paint_style == 0) due to autogap containment!
+        let outside = canvas.get_pixel(2, 2).unwrap_or(PackedPixel::EMPTY);
+        assert_eq!(
+            outside.paint_style(),
+            0,
+            "fill must NOT leak outside the autogap barrier"
+        );
+    }
+
+    #[test]
+    fn test_vector_tape_barrier() {
+        let mut canvas = TlvCanvas::new(20, 20);
+        let mut mask = BarrierMask::new(20, 20);
+
+        // Place a diagonal vector tape barrier from (0, 10) to (19, 10)
+        let tape = VectorTapeSegment::new((0.0, 10.0), (10.0, 10.0), (19.0, 10.0));
+        tape.rasterize_into(&mut mask, 20);
+
+        // Flood fill on top half (5, 5) with paint_style = 4
+        let _ = flood_fill(&mut canvas, 5, 5, 4, Some(&mask));
+
+        // Top half pixel should be filled
+        assert_eq!(
+            canvas
+                .get_pixel(5, 5)
+                .unwrap_or(PackedPixel::EMPTY)
+                .paint_style(),
+            4
+        );
+        // Bottom half pixel (5, 15) must be blocked by the vector tape
+        assert_eq!(
+            canvas
+                .get_pixel(5, 15)
+                .unwrap_or(PackedPixel::EMPTY)
+                .paint_style(),
+            0
+        );
     }
 }
