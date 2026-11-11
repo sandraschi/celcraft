@@ -65,6 +65,22 @@ installer/
 
 ---
 
+## UI/UX Architecture & Menu Standard
+
+CelCraft implements **Pattern 2: Viewport-Centric Craft Workstation** from the fleet UI/UX taxonomy (governed by `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`):
+
+- **Universal 8-Menu Top Bar:** Fully standardized hierarchy: `File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, and `Help` with instant `switch_on_hover` navigation.
+- **Dedicated View Menu Toggles:** Toggles visibility for all workstation panels (Palette Studio, Stylus HUD, X-Sheet Matrix, Audio Lip-Sync, Render Pipeline, Timeline HUD).
+- **Standard 5-Dialog Help Suite:** In-app modal dialogs for:
+  1. `Command Palette...` (`Ctrl+Shift+P`)
+  2. `Keyboard Shortcuts...` (`F1`)
+  3. `Project Files & Docs...` (links to specifications, PRD, and architecture)
+  4. `Licenses & Notices...` (clean-room safe Rust credits)
+  5. `About CelCraft` (build telemetry and version info)
+- **Fleet Pattern Separation:** Unlike page-centric dashboards (e.g. `devices-mcp`) where a new handler adds a page in the sidebar navigation, Craft workstations keep a persistent stage where adding a tool/view adds an entry under `View` menu + representation in the sidebar toolbox/HUD, routing through `cel_core::dispatch::Command`.
+
+---
+
 ## Quick Start
 
 ```powershell

@@ -19,6 +19,7 @@ Pure-Rust workspace (`crates/cel-core` L1, `crates/cel-tlv` L1, `crates/cel-dsp`
 5. Zero unsafe code: `#![forbid(unsafe_code)]` in all crates.
 6. Deterministic demo oracles: Every controller and scene provides clean offline demo presets (Ghibli, Cyberpunk, 80s OVA).
 7. Every bug fix ships with a regression test; update `CHANGELOG.md`.
+8. UI follows Fleet Viewport-Centric Craft Workstation pattern (Pattern 2) per `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`: Universal 8-menu top bar (`File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, `Help`) with the standard 5-dialog Help suite. Any new view/tool requires an entry under `View` menu + representation in the sidebar/HUD + routing via `Command::dispatch`.
 
 ## Layout
 
