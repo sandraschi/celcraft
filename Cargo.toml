@@ -1,0 +1,36 @@
+[workspace]
+members = [
+    "crates/cel-tlv",
+    "crates/cel-dsp",
+    "crates/cel-audio",
+    "crates/cel-render",
+    "crates/cel-core",
+    "crates/cel-mcp",
+    "crates/cel-ui",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["CelCraft Contributors"]
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive", "env"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+eframe = "0.37"
+
+# ArtCraft containment Layer 1: no panics on any input path.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
