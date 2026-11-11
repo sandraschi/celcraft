@@ -216,6 +216,22 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Clear an exposure cell at (column, frame) in the X-Sheet
+    XsheetClear {
+        #[arg(long)]
+        column: String,
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Isolate a swatch index for audit inspection
+    PaletteIsolate {
+        #[arg(long)]
+        index: Option<u16>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
     Mcp,
 }
@@ -452,6 +468,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 shift_x,
                 shift_y,
             }));
+            print_output(&res, json);
+        }
+        Cmd::XsheetClear {
+            column,
+            frame,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::XSheetClearCell { column, frame }));
+            print_output(&res, json);
+        }
+        Cmd::PaletteIsolate { index, json } => {
+            let res = rt().block_on(dispatch(Command::PaletteIsolateSwatch { index }));
             print_output(&res, json);
         }
     }

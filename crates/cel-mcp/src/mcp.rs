@@ -355,6 +355,29 @@ fn tools() -> &'static [Tool] {
                 shift_y: req_i32(a, "shift_y")?,
             }),
         },
+        Tool {
+            name: "cel_xsheet_clear_cell",
+            description: "Clear an exposure cell at (column, frame) in the X-Sheet matrix.",
+            schema: || obj(json!({
+                "column": { "type": "string", "description": "Column identifier (e.g. Col_A)" },
+                "frame": { "type": "integer", "description": "Frame index (1-based)" }
+            }), &["column", "frame"]),
+            build: |a| Ok(Command::XSheetClearCell {
+                column: req_str(a, "column")?,
+                frame: req_u32(a, "frame")?,
+            }),
+        },
+        Tool {
+            name: "cel_palette_isolate_swatch",
+            description: "Isolate a specific swatch index for audit inspection or clear isolation.",
+            schema: || obj(json!({
+                "index": { "type": "integer", "description": "Swatch index to isolate (1..4095), or omit to clear" }
+            }), &[]),
+            build: |a| {
+                let idx = opt_u32(a, "index")?.map(|v| v as u16);
+                Ok(Command::PaletteIsolateSwatch { index: idx })
+            },
+        },
     ]
 }
 

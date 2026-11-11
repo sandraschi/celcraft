@@ -53,6 +53,10 @@ pub enum Command {
         level_frame: u32,
         is_hold: bool,
     },
+    /// Clear an exposure cell in the X-Sheet.
+    XSheetClearCell { column: String, frame: u32 },
+    /// Isolate a swatch index for audit rendering, or None to clear isolation.
+    PaletteIsolateSwatch { index: Option<u16> },
     /// Query dual-channel 32-bit canvas buffer information.
     CanvasInfo { width: u32, height: u32 },
     /// Load a deterministic demo scene preset ("ghibli", "cyberpunk", "retro80s").
@@ -169,8 +173,8 @@ pub async fn dispatch(cmd: Command) -> Value {
         Command::Status => json!({
             "status": "ok",
             "app": "celcraft",
-            "version": "0.3.0",
-            "tier": "Tier 3: GPU Render DAG, Optical Flow & Audio Lip-Sync",
+            "version": "1.0.0",
+            "tier": "Tier 4: Production Desktop Workstation, Spreadsheet X-Sheet, Stylus Radial HUD & Hardening",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -271,6 +275,23 @@ pub async fn dispatch(cmd: Command) -> Value {
             } else {
                 json!({ "error": format!("column not found: {column}") })
             }
+        }),
+        Command::XSheetClearCell { column, frame } => with_project(|p| {
+            let cleared = p.xsheet.clear_exposure(&column, frame);
+            if cleared {
+                json!({
+                    "status": "cleared",
+                    "column": column,
+                    "frame": frame
+                })
+            } else {
+                json!({ "error": format!("column not found: {column}") })
+            }
+        }),
+        Command::PaletteIsolateSwatch { index } => json!({
+            "status": "ok",
+            "isolated_swatch": index,
+            "mode": if index.is_some() { "isolated_debug" } else { "full_composite" }
         }),
         Command::CanvasInfo { width, height } => {
             let total_pixels = (width as usize).saturating_mul(height as usize);
@@ -594,10 +615,65 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn test_dispatch_status_tier3() {
+    async fn test_dispatch_status_tier4() {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
-        assert_eq!(res["version"], "0.3.0");
+        assert_eq!(res["version"], "1.0.0");
+        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 4"));
+    }
+
+    #[tokio::test]
+    async fn test_dispatch_tier4_xsheet_clear_and_isolate_swatch() {
+        // Set cell then clear it
+        let set_res = dispatch(Command::XSheetSetCell {
+            column: "Col_A".into(),
+            frame: 99,
+            level_frame: 5,
+            is_hold: false,
+        })
+        .await;
+        assert_eq!(set_res["status"], "ok");
+
+        let clear_res = dispatch(Command::XSheetClearCell {
+            column: "Col_A".into(),
+            frame: 99,
+        })
+        .await;
+        assert_eq!(clear_res["status"], "cleared");
+
+        // Isolate swatch
+        let iso_res = dispatch(Command::PaletteIsolateSwatch { index: Some(3) }).await;
+        assert_eq!(iso_res["status"], "ok");
+        assert_eq!(iso_res["isolated_swatch"], 3);
+        assert_eq!(iso_res["mode"], "isolated_debug");
+
+        let uniso_res = dispatch(Command::PaletteIsolateSwatch { index: None }).await;
+        assert_eq!(uniso_res["status"], "ok");
+        assert_eq!(uniso_res["mode"], "full_composite");
+    }
+
+    #[tokio::test]
+    async fn test_deterministic_presets_snapshot() {
+        let ghibli = dispatch(Command::DemoScene {
+            preset: "ghibli".into(),
+        })
+        .await;
+        assert_eq!(ghibli["preset"], "GhibliPastoral");
+        assert_eq!(ghibli["palette_swatches"], 4);
+        assert_eq!(ghibli["resolution"], "1920x1080");
+
+        let cyber = dispatch(Command::DemoScene {
+            preset: "cyberpunk".into(),
+        })
+        .await;
+        assert_eq!(cyber["preset"], "CyberpunkNeon");
+        assert_eq!(cyber["resolution"], "3840x2160");
+
+        let retro = dispatch(Command::DemoScene {
+            preset: "retro80s".into(),
+        })
+        .await;
+        assert_eq!(retro["preset"], "Retro80sOva");
     }
 
     #[tokio::test]

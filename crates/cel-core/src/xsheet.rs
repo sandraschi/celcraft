@@ -100,4 +100,13 @@ impl XSheet {
             false
         }
     }
+
+    pub fn clear_exposure(&mut self, column_name: &str, frame: u32) -> bool {
+        if let Some(col) = self.find_column_mut(column_name) {
+            col.clear_cell(frame);
+            true
+        } else {
+            false
+        }
+    }
 }
