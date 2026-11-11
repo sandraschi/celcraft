@@ -1,0 +1,20 @@
+[package]
+name = "cel-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cel-ui"
+path = "src/main.rs"
+
+[dependencies]
+cel-core = { path = "../cel-core" }
+cel-tlv = { path = "../cel-tlv" }
+eframe = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
