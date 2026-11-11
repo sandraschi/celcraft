@@ -52,6 +52,20 @@ mod tests {
             "[  || Hold  ]",
             "Shape: A",
             "Shape: Closed",
+            // Storytold Craft Menu Bar Standard
+            "File",
+            "Edit",
+            "View",
+            "Insert",
+            "Modify",
+            "Commands",
+            "Window",
+            "Help",
+            "Command Palette... (Ctrl+Shift+P)",
+            "Keyboard Shortcuts... (Ctrl+/)",
+            "Project Files & Docs...",
+            "Licenses & Notices...",
+            "About CelCraft",
         ];
 
         for label in &labels {
