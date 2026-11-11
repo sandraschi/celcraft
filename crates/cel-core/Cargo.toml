@@ -1,0 +1,22 @@
+[package]
+name = "cel-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cel-tlv = { path = "../cel-tlv" }
+cel-dsp = { path = "../cel-dsp" }
+cel-audio = { path = "../cel-audio" }
+cel-render = { path = "../cel-render" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true
