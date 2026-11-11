@@ -88,6 +88,9 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 - **FR-UI-03:** Ruler-integrated onion skinning handles with asymmetrical ghosting controls.
 - **FR-UI-04:** Stylus radial HUD: Contextual wheel under pen tip for fast tool switching.
 - **FR-UI-05:** Headless smoke test mode (`--smoke`) and `egui_kittest` golden PNG regression snapshots.
+- **FR-UI-06 (Craft Menu Bar Standard & Pattern 2 Workstation):** Universal 8-menu top bar (`File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, `Help`) with `switch_on_hover` behavior, governed by `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`.
+- **FR-UI-07 (Help & Transparency Suite):** Mandatory 5-dialog Help suite (`Command Palette...` Ctrl+Shift+P / Ctrl+K, `Keyboard Shortcuts...` F1, `Project Files & Docs...`, `Licenses & Notices...`, `About CelCraft`).
+- **FR-UI-08 (Fleet UI/UX Pattern Separation):** Pattern 2 (Viewport-Centric Workstation). Top quick button row acts as shortcuts into `View` menu toggles; new capabilities and viewport panels are added as toggles under `View` / `Window` and in the Toolbox/Inspector rather than web-style sidebar navigation.
 
 ### 3.7 Programmatic Driver & MCP Server (`cel-mcp`)
 - **FR-MCP-01:** Unified CLI binary with `--json` output flag for all subcommands.
