@@ -47,6 +47,17 @@ fn req_u32(a: &Args, key: &str) -> Result<u32, String> {
     }
 }
 
+fn req_i32(a: &Args, key: &str) -> Result<i32, String> {
+    match a.get(key) {
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(|v| v as i32)
+            .ok_or_else(|| format!("`{key}` must be an integer")),
+        None => Err(format!("missing required argument `{key}`")),
+        Some(_) => Err(format!("`{key}` must be a number")),
+    }
+}
+
 fn req_f32(a: &Args, key: &str) -> Result<f32, String> {
     match a.get(key) {
         Some(Value::Number(n)) => n
@@ -282,6 +293,68 @@ fn tools() -> &'static [Tool] {
                 k: opt_f64(a, "k")?,
             }),
         },
+        Tool {
+            name: "cel_render_frame",
+            description: "Evaluate DAG and render a frame with optional 2.5D normal mapping and export format (exr, prores, png).",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Frame number to render" },
+                "format": { "type": "string", "description": "Export format: exr, prores, or png" },
+                "enable_normal_map": { "type": "boolean", "description": "Enable 2.5D normal map synthesis and rim lighting" }
+            }), &["frame", "format"]),
+            build: |a| Ok(Command::RenderFrame {
+                frame_number: req_u32(a, "frame")?,
+                format: req_str(a, "format")?,
+                enable_normal_map: opt_bool(a, "enable_normal_map")?,
+            }),
+        },
+        Tool {
+            name: "cel_normal_map_synthesize",
+            description: "Synthesize 2.5D surface normal vectors from 2D flat region mattes via Euclidean Distance Transforms and apply rim lighting.",
+            schema: || obj(json!({
+                "width": { "type": "integer", "description": "Canvas width" },
+                "height": { "type": "integer", "description": "Canvas height" },
+                "lx": { "type": "number", "description": "Light direction X" },
+                "ly": { "type": "number", "description": "Light direction Y" },
+                "lz": { "type": "number", "description": "Light direction Z" },
+                "ambient": { "type": "number", "description": "Ambient light intensity (0.0 to 1.0)" }
+            }), &["width", "height", "lx", "ly", "lz"]),
+            build: |a| Ok(Command::NormalMapSynthesize {
+                width: req_u32(a, "width")? as usize,
+                height: req_u32(a, "height")? as usize,
+                light_dir: [req_f32(a, "lx")?, req_f32(a, "ly")?, req_f32(a, "lz")?],
+                ambient: opt_f32(a, "ambient")?,
+            }),
+        },
+        Tool {
+            name: "cel_audio_lip_sync",
+            description: "Analyze dialogue audio using Levinson-Durbin LPC formant estimation and map into standard 5-shape anime mouth tracks.",
+            schema: || obj(json!({
+                "sample_rate": { "type": "integer", "description": "Audio sample rate (e.g. 16000 or 44100)" },
+                "fps": { "type": "number", "description": "Animation playback frame rate (e.g. 24.0)" },
+                "duration_sec": { "type": "number", "description": "Audio duration in seconds" }
+            }), &[]),
+            build: |a| Ok(Command::AudioLipSync {
+                sample_rate: opt_u32(a, "sample_rate")?,
+                fps: opt_f32(a, "fps")?,
+                duration_sec: opt_f32(a, "duration_sec")?,
+            }),
+        },
+        Tool {
+            name: "cel_optical_flow_propagate",
+            description: "Calculate dense optical flow motion vectors between adjacent frames and forward-propagate region fill seeds.",
+            schema: || obj(json!({
+                "seed_x": { "type": "integer", "description": "Starting seed X" },
+                "seed_y": { "type": "integer", "description": "Starting seed Y" },
+                "shift_x": { "type": "integer", "description": "Frame deformation vector X" },
+                "shift_y": { "type": "integer", "description": "Frame deformation vector Y" }
+            }), &["seed_x", "seed_y", "shift_x", "shift_y"]),
+            build: |a| Ok(Command::OpticalFlowPropagate {
+                seed_x: req_u32(a, "seed_x")?,
+                seed_y: req_u32(a, "seed_y")?,
+                shift_x: req_i32(a, "shift_x")?,
+                shift_y: req_i32(a, "shift_y")?,
+            }),
+        },
     ]
 }
 
@@ -336,7 +409,7 @@ pub fn run_stdio(rt: &Runtime) -> Result<(), Box<dyn std::error::Error>> {
                     },
                     "serverInfo": {
                         "name": "cel-mcp",
-                        "version": "0.2.0"
+                        "version": "0.3.0"
                     }
                 }
             }),

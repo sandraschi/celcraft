@@ -25,6 +25,7 @@ clap = { version = "4", features = ["derive", "env"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+exr = "1.74"
 eframe = "0.37"
 
 # ArtCraft containment Layer 1: no panics on any input path.

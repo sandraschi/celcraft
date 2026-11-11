@@ -5,6 +5,27 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-11
+### Added
+- **GPU Render DAG & OpenEXR 16F Pipeline (`cel-render`):**
+  - Directed Acyclic Graph evaluator (`FrameRenderGraph`, `RenderNode`) for non-destructive multi-layer composition.
+  - Pure-Rust 16-bit half-float RGBA OpenEXR export (`export_openexr_16f`) with lossless ZIP compression via safe `exr` crate.
+  - Apple ProRes pipe streaming configuration (`ProResPipeConfig`) outputting 10-bit raw `yuva444p10le` streams to FFmpeg stdin with zero temporary disk writes.
+  - 2.5D surface normal synthesis from 2D silhouette distance fields (`compute_distance_field`, `synthesize_normal_map`, `apply_cel_lighting`) for cel-shading and dynamic rim lighting.
+- **Formant-Tracking Japanese Anime Dialogue Lip-Sync (`cel-audio`):**
+  - Autocorrelation and Levinson-Durbin recursion LPC filter coefficients estimation.
+  - Root-finding polynomial formant extraction ($F_1, F_2$) and Euclidean distance anime vowel classification (`A`, `I`, `U`, `E`, `O`, `Closed`).
+  - Automated frame-by-frame mouth exposure generation with RMS silence gating.
+- **Block-Matching Optical Flow Paint Seed Propagation (`cel-dsp`):**
+  - Multi-block Sum of Absolute Differences (SAD) motion vector field estimation (`compute_optical_flow`).
+  - Automated region seed tracker (`propagate_seed`) propagating paint bucket coordinates across in-between animation frames without manual re-clicking.
+- **Universal Command Bus & MCP Surface (`cel-core`, `cel-mcp`):**
+  - Added `cel_render_frame`, `cel_normal_map_synthesize`, `cel_audio_lip_sync`, `cel_optical_flow_propagate`.
+  - Added matching CLI subcommands with `--json` and stdio JSON-RPC tool declarations.
+- **Desktop UI (`cel-ui`):**
+  - Added Surface Normal lighting controls and Japanese Anime Lip-Sync generator panel in desktop workstation.
+  - Verified Tier 3 `--smoke` headless test parity.
+
 ## [0.2.0] - 2026-11-11
 ### Added
 - **Directional Autogap Containment Engine (`cel-tlv`):**

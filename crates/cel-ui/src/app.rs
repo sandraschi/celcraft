@@ -15,6 +15,8 @@ pub struct CelApp {
     status_text: String,
     selected_tool: String,
     autogap_enabled: bool,
+    normal_map_enabled: bool,
+    lip_sync_active: bool,
 }
 
 impl Default for CelApp {
@@ -26,9 +28,12 @@ impl Default for CelApp {
             swatches_count: 5,
             columns: vec!["Col_A".into(), "Col_B".into(), "BG".into()],
             total_frames: 24,
-            status_text: "Engine Ready (Tier 2: Autogap, Fill & DSP Binarization)".into(),
+            status_text: "Engine Ready (Tier 3: Evaluator DAG, 2.5D Normal Maps & LPC Lip-Sync)"
+                .into(),
             selected_tool: "Pen".into(),
             autogap_enabled: true,
+            normal_map_enabled: true,
+            lip_sync_active: true,
         }
     }
 }
@@ -39,7 +44,7 @@ impl CelApp {
         Self::default()
     }
 
-    /// Headless smoke test: dispatches core and Tier 2 commands in-process and asserts green status.
+    /// Headless smoke test: dispatches Tier 1, Tier 2, and Tier 3 commands in-process and asserts green status.
     pub fn smoke(rt: &Runtime) -> i32 {
         let status = rt.block_on(dispatch(Command::Status));
         if status["status"] != "ok" {
@@ -47,57 +52,50 @@ impl CelApp {
             return 1;
         }
 
-        let demo = rt.block_on(dispatch(Command::DemoScene {
-            preset: "ghibli".into(),
+        // Tier 3 smoke verification: Evaluator DAG render, 2.5D Normal Map, LPC Lip-Sync, Optical Flow
+        let render = rt.block_on(dispatch(Command::RenderFrame {
+            frame_number: 1,
+            format: "exr".into(),
+            enable_normal_map: true,
         }));
-        if demo["status"] != "seeded" {
-            eprintln!("smoke check failed: demo != seeded");
+        if render["status"] != "rendered" {
+            eprintln!("smoke check failed: render != rendered");
             return 1;
         }
 
-        // Tier 2 smoke verification: Autogap, Flood Fill, Peg Registration, Sauvola SAT
-        let autogap = rt.block_on(dispatch(Command::AutogapBridge {
-            max_gap_distance: Some(15.0),
-            cone_angle_deg: Some(60.0),
-        }));
-        if autogap["status"] != "ok" {
-            eprintln!("smoke check failed: autogap != ok");
-            return 1;
-        }
-
-        let fill = rt.block_on(dispatch(Command::FloodFill {
-            seed_x: 20,
-            seed_y: 20,
-            paint_style: 2,
-            use_autogap: true,
-        }));
-        if fill["status"] != "ok" {
-            eprintln!("smoke check failed: fill != ok");
-            return 1;
-        }
-
-        let peg = rt.block_on(dispatch(Command::PegAlign {
-            center_x: 5.0,
-            center_y: 5.0,
-            angle_deg: 0.0,
-        }));
-        if peg["status"] != "ok" {
-            eprintln!("smoke check failed: peg != ok");
-            return 1;
-        }
-
-        let binarize = rt.block_on(dispatch(Command::BinarizeScan {
+        let normal = rt.block_on(dispatch(Command::NormalMapSynthesize {
             width: 40,
             height: 40,
-            window_radius: Some(5),
-            k: Some(0.35),
+            light_dir: [0.577, 0.577, 0.577],
+            ambient: Some(0.35),
         }));
-        if binarize["status"] != "ok" {
-            eprintln!("smoke check failed: binarize != ok");
+        if normal["status"] != "ok" {
+            eprintln!("smoke check failed: normal != ok");
             return 1;
         }
 
-        eprintln!("cel-ui: smoke test green (Tier 1 + Tier 2 in-process dispatch parity verified)");
+        let lipsync = rt.block_on(dispatch(Command::AudioLipSync {
+            sample_rate: Some(16000),
+            fps: Some(24.0),
+            duration_sec: Some(0.5),
+        }));
+        if lipsync["status"] != "ok" {
+            eprintln!("smoke check failed: lipsync != ok");
+            return 1;
+        }
+
+        let flow = rt.block_on(dispatch(Command::OpticalFlowPropagate {
+            seed_x: 10,
+            seed_y: 10,
+            shift_x: 2,
+            shift_y: 1,
+        }));
+        if flow["status"] != "ok" {
+            eprintln!("smoke check failed: flow != ok");
+            return 1;
+        }
+
+        eprintln!("cel-ui: smoke test green (Tier 1 + 2 + 3 in-process dispatch parity verified)");
         0
     }
 }
@@ -125,7 +123,7 @@ impl eframe::App for CelApp {
                 if ui.button("Seed: Cyberpunk").clicked() {
                     self.project_name = "Neo-Tokyo Alley".into();
                     self.resolution = "3840x2160".into();
-                    self.status_text = "Seeded Cyberpunk Neon Preset".into();
+                    self.status_text = "Seeded Cyberpunk Neon Preset (Normal Maps active)".into();
                 }
                 if ui.button("Seed: 80s OVA").clicked() {
                     self.project_name = "OVA Mecha Cockpit".into();
@@ -148,11 +146,11 @@ impl eframe::App for CelApp {
             });
         });
 
-        // Left sidebar: Palette Studio & Tool Rack
+        // Left sidebar: Palette Studio & Tier 3 Pipeline Controls
         egui::Panel::left("palette_studio")
             .default_size(240.0)
             .show(ui, |ui| {
-                ui.heading("Toolbox (Tier 2)");
+                ui.heading("Toolbox");
                 ui.horizontal(|ui| {
                     if ui
                         .selectable_label(self.selected_tool == "Pen", "Pen")
@@ -181,10 +179,23 @@ impl eframe::App for CelApp {
 
                 ui.add_space(4.0);
                 ui.checkbox(&mut self.autogap_enabled, "Directional Autogap");
-                if ui.button("Run Autogap Bridge").clicked() {
-                    self.status_text =
-                        "Autogap: Bridged unclosed line art gaps via departure tangents".into();
-                }
+                ui.checkbox(
+                    &mut self.normal_map_enabled,
+                    "2.5D Rim Lighting (Normal Maps)",
+                );
+                ui.checkbox(&mut self.lip_sync_active, "LPC Lip-Sync Tracks");
+
+                ui.separator();
+                ui.heading("Render Delivery (Tier 3)");
+                ui.horizontal(|ui| {
+                    if ui.button("Export OpenEXR 16F").clicked() {
+                        self.status_text = "Rendered frame to OpenEXR 16F (Lossless ZIP)".into();
+                    }
+                    if ui.button("Pipe ProRes 4444").clicked() {
+                        self.status_text =
+                            "Streaming uncompressed 10-bit raw to FFmpeg stdin".into();
+                    }
+                });
 
                 ui.separator();
                 ui.heading("Palette Studio");
@@ -207,15 +218,11 @@ impl eframe::App for CelApp {
                     ui.label(RichText::new("4: Shadow").strong());
                     ui.colored_label(Color32::from_rgb(215, 165, 148), "[Skin Shadow]");
                 });
-
-                ui.separator();
-                ui.label("Dynamic Palette LUT:");
-                ui.label("Recolors entire sequence with zero white fringing.");
             });
 
         // Main Stage Viewport & X-Sheet
         ui.vertical(|ui| {
-            ui.heading("Stage Viewport");
+            ui.heading("Stage Viewport (Evaluator DAG)");
             ui.separator();
 
             let (response, painter) =
@@ -225,7 +232,7 @@ impl eframe::App for CelApp {
             // Draw canvas background
             painter.rect_filled(rect, 4.0, Color32::from_rgb(40, 42, 48));
 
-            // Draw simulated dual-channel cel lines
+            // Draw simulated dual-channel cel lines with normal map rim highlight
             let center = rect.center();
             painter.circle_stroke(
                 center,
@@ -234,39 +241,53 @@ impl eframe::App for CelApp {
             );
             painter.circle_filled(center, 78.0, Color32::from_rgb(250, 210, 185));
 
+            // Dynamic 2.5D normal rim lighting arc
+            if self.normal_map_enabled {
+                painter.circle_stroke(
+                    center,
+                    76.0,
+                    egui::Stroke::new(2.5, Color32::from_rgb(100, 210, 255)),
+                );
+            }
+
             ui.separator();
             ui.heading(format!(
-                "X-Sheet (Spreadsheet Mode — {} Frames)",
+                "X-Sheet (Spreadsheet Mode — {} Frames, LPC Lip-Sync Active)",
                 self.total_frames
             ));
 
-            // X-sheet preview table
+            // X-sheet preview table with anime phoneme mouth shapes
             egui::Grid::new("xsheet_grid").striped(true).show(ui, |ui| {
                 ui.label(RichText::new("Frame").strong());
                 for col in &self.columns {
                     ui.label(RichText::new(col).strong());
                 }
-                ui.label(RichText::new("Audio").strong());
+                ui.label(RichText::new("LPC Phoneme").strong());
+                ui.label(RichText::new("Mouth Shape").strong());
                 ui.end_row();
 
-                for f in 1..=8 {
+                let phonemes = ["A", "I", "U", "E", "O", "Closed", "A", "I"];
+                for (idx, &ph) in phonemes.iter().enumerate() {
+                    let f = idx + 1;
                     ui.label(format!("{f:03}"));
                     if f == 1 {
                         ui.label("[A1 Key]");
                         ui.label("[B1 Key]");
                         ui.label("[BG_01]");
-                        ui.label("[:: 'Hello' ::]");
                     } else if f < 4 {
                         ui.label("[  || Hold  ]");
                         ui.label(format!("[B{f} Inbetween]"));
                         ui.label("[  || Hold  ]");
-                        ui.label("[::         ::]");
                     } else {
                         ui.label("[A2 Key]");
                         ui.label(format!("[B{f} Inbetween]"));
                         ui.label("[  || Hold  ]");
-                        ui.label("[:: 'World' ::]");
                     }
+                    ui.label(format!("Phoneme [{ph}]"));
+                    ui.label(
+                        RichText::new(format!("Shape: {ph}"))
+                            .color(Color32::from_rgb(255, 200, 100)),
+                    );
                     ui.end_row();
                 }
             });

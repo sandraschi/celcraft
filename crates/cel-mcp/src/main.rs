@@ -166,6 +166,56 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Render a frame with DAG nodes and optional 2.5D normal mapping
+    RenderFrame {
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
+        #[arg(long, default_value = "exr")]
+        format: String,
+        #[arg(long)]
+        enable_normal_map: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Synthesize 2.5D normal maps and rim lighting
+    NormalMap {
+        #[arg(long, default_value_t = 100)]
+        width: usize,
+        #[arg(long, default_value_t = 100)]
+        height: usize,
+        #[arg(long, default_value_t = 0.577)]
+        lx: f32,
+        #[arg(long, default_value_t = 0.577)]
+        ly: f32,
+        #[arg(long, default_value_t = 0.577)]
+        lz: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run Levinson-Durbin LPC formant lip-sync analysis
+    LipSync {
+        #[arg(long, default_value_t = 16000)]
+        sample_rate: u32,
+        #[arg(long, default_value_t = 24.0)]
+        fps: f32,
+        #[arg(long, default_value_t = 1.0)]
+        duration: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Propagate region fill seeds using dense optical flow
+    OpticalFlow {
+        #[arg(long)]
+        seed_x: u32,
+        #[arg(long)]
+        seed_y: u32,
+        #[arg(long, default_value_t = 2)]
+        shift_x: i32,
+        #[arg(long, default_value_t = 1)]
+        shift_y: i32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
     Mcp,
 }
@@ -344,6 +394,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 height,
                 window_radius,
                 k,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::RenderFrame {
+            frame,
+            format,
+            enable_normal_map,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::RenderFrame {
+                frame_number: frame,
+                format,
+                enable_normal_map,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::NormalMap {
+            width,
+            height,
+            lx,
+            ly,
+            lz,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::NormalMapSynthesize {
+                width,
+                height,
+                light_dir: [lx, ly, lz],
+                ambient: None,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::LipSync {
+            sample_rate,
+            fps,
+            duration,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AudioLipSync {
+                sample_rate: Some(sample_rate),
+                fps: Some(fps),
+                duration_sec: Some(duration),
+            }));
+            print_output(&res, json);
+        }
+        Cmd::OpticalFlow {
+            seed_x,
+            seed_y,
+            shift_x,
+            shift_y,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::OpticalFlowPropagate {
+                seed_x,
+                seed_y,
+                shift_x,
+                shift_y,
             }));
             print_output(&res, json);
         }
