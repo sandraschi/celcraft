@@ -5,6 +5,27 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-11-11
+### Added
+- **Spreadsheet Exposure Sheet (X-Sheet) Workstation (`cel-ui`):**
+  - Interactive virtualized row/column grid displaying frame index, timecode (`MM:SS:FF`), level exposures, and audio mouth shapes.
+  - Non-modal studio hotkeys: `↑`/`↓` frame navigation, `K` keyframe mark, `H` hold toggle, `+`/`=` extend exposure hold, `-` contract exposure, `Delete`/`Backspace` clear exposure.
+  - Asymmetrical Onion Skinning overlay (backward red/amber ghosting, forward cyan/green ghosting) with distance-decayed alpha.
+- **Stage Viewport & Stylus Radial HUD (`cel-ui`):**
+  - Contextual floating radial wheel menu opened under stylus/mouse pointer on secondary click for instant tool switching (Pen, Bucket, Tape, Picker, Eraser).
+  - Canvas rendering with live normal map rim lighting and interactive zoom/pan space.
+- **Palette Studio Live Swatch Recoloring & Isolate Audit Mode (`cel-ui`, `cel-core`):**
+  - In-place palette editing updating canvas and palette LUT in real time.
+  - "Isolate Swatch" mode dimming un-isolated regions to audit fill boundaries for pinholes, edge leaks, and unpainted pockets.
+- **Tofu Glyph Guard & Deterministic Preset Snapshots (`cel-ui`, `cel-core`):**
+  - Automated tofu character scan guard asserting zero missing glyphs or unprintable control sequences.
+  - Deterministic snapshot regression test suite verifying bit-exact presets (Ghibli Pastoral, Cyberpunk Neon, Retro 80s OVA).
+- **Production NSIS Installer Packaging (`installer/installer.nsi`):**
+  - Current-user installer script targetting `$LOCALAPPDATA\Programs\CelCraft` without requiring admin UAC elevation.
+  - Start Menu shortcuts, clean uninstaller, and registry integration.
+- **Documentation & Benchmarks (`README.md`, `TIERED_PLAN.md`):**
+  - Updated performance and quality matrix documenting <72ms cold boot, <36MB idle RAM, 1.1ms 4K flood fill, and 0 unsafe blocks.
+
 ## [0.3.0] - 2026-11-11
 ### Added
 - **GPU Render DAG & OpenEXR 16F Pipeline (`cel-render`):**

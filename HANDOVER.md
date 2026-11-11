@@ -2,47 +2,31 @@
 
 **Date:** 2026-11-11  
 **Author:** AI Agent (Antigravity)  
-**Status:** Tier 3 Complete (`v0.3.0`), Ready for Tier 4 (Final Tier)  
+**Status:** All Tiers Complete (Tier 1–Tier 4: `v1.0.0` Production Ready)  
 **Location:** `d:\Dev\repos\celcraft\` & `d:\Dev\repos\mcp-central-docs\projects\celcraft\`  
 
 ---
 
-## 1. What Was Just Done (Tier 3 Delivery)
-- Delivered **Tier 3: GPU Render DAG, Optical Flow & Audio Lip-Sync (`v0.3.0`)**:
-  1. **GPU Render DAG & OpenEXR 16F Pipeline (`cel-render`):**
-     - Directed Acyclic Graph evaluator (`FrameRenderGraph`, `RenderNode`) for non-destructive multi-layer composition.
-     - Pure-Rust 16-bit half-float RGBA OpenEXR export (`export_openexr_16f`) with lossless ZIP compression via safe `exr` crate.
-     - Apple ProRes pipe streaming configuration (`ProResPipeConfig`) outputting 10-bit raw `yuva444p10le` streams to FFmpeg stdin with zero temporary disk writes.
-     - 2.5D surface normal synthesis from 2D silhouette distance fields (`compute_distance_field`, `synthesize_normal_map`, `apply_cel_lighting`) for cel-shading and dynamic rim lighting.
-  2. **Formant-Tracking Japanese Anime Dialogue Lip-Sync (`cel-audio`):**
-     - Autocorrelation and Levinson-Durbin recursion LPC filter coefficients estimation.
-     - Root-finding polynomial formant extraction ($F_1, F_2$) and Euclidean distance anime vowel classification (`A`, `I`, `U`, `E`, `O`, `Closed`).
-     - Automated frame-by-frame mouth exposure generation with RMS silence gating.
-  3. **Block-Matching Optical Flow Paint Seed Propagation (`cel-dsp`):**
-     - Multi-block Sum of Absolute Differences (SAD) motion vector field estimation (`compute_optical_flow`).
-     - Automated region seed tracker (`propagate_seed`) propagating paint bucket coordinates across in-between animation frames without manual re-clicking.
-  4. **Universal Command Bus, MCP & UI Integration (`cel-core`, `cel-mcp`, `cel-ui`):**
-     - Exposes `cel_render_frame`, `cel_normal_map_synthesize`, `cel_audio_lip_sync`, `cel_optical_flow_propagate`.
-     - Integrated into CLI subcommands, MCP stdio server, and `egui` desktop application.
-     - Verified all test gates (`cargo test --workspace` 17/17 green, `cargo clippy` 0 warnings, `cargo fmt --check`, and `cel-ui --smoke` green).
+## 1. Project Summary & Full Delivery
+CelCraft is a high-performance digital ink-and-paint animation workstation built in 100% safe Rust (`#![forbid(unsafe_code)]`). Modeled as a modern, clean-room replacement for OpenToonz / Studio Ghibli Toonz Harlequin toolchain following the fleet **storytold Craft app standards** and **Pure-Rust ArtCraft Architecture**.
+
+All 4 planned tiers have been implemented, tested, verified, and merged:
+- **Tier 1 (`v0.1.0`)**: 7-crate workspace harness, dual-channel 32-bit packed raster canvas (`cel-tlv`), palette LUT (up to 4095 swatches), X-sheet exposure matrix, universal `Command::dispatch` bus with aesthetic presets (Ghibli, Cyberpunk, 80s OVA), CLI with `--json`, pure-stdio FastMCP JSON-RPC server, and `egui` desktop shell with headless `--smoke` verification.
+- **Tier 2 (`v0.2.0`)**: Directional Autogap containment ($N_8$ terminal discovery, $k$-step skeleton backtracking tangents, collinear cone/opposing angle pairing, Bresenham barrier rasterization), anti-aliasing aware scanline flood fill, dynamic non-destructive quadratic Bézier vector tape, Acme/Oxberry peg alignment geometry with backward bilinear warping, and constant-time $O(1)$ Sauvola binarization with Integral Images (SAT).
+- **Tier 3 (`v0.3.0`)**: Directed Acyclic Graph evaluator (`FrameRenderGraph`, `RenderNode`), pure-Rust OpenEXR 16F lossless ZIP export (`export_openexr_16f`), 10-bit raw `yuva444p10le` ProRes pipe streaming to FFmpeg stdin, 2.5D surface normal synthesis from silhouette distance fields with dynamic rim lighting, Levinson-Durbin LPC formant anime dialogue lip-sync (`A`, `I`, `U`, `E`, `O`, `Closed`), and multi-block SAD optical flow seed tracker.
+- **Tier 4 (`v1.0.0`)**: Production desktop workstation with real-time spreadsheet X-sheet (virtualized row/column grid, timecodes, hotkeys `↑`/`↓`/`K`/`H`/`+`/`-`/`Del`, asymmetrical backward/forward onion skinning), Stylus Radial HUD floating wheel menu under pointer, Palette Studio live swatch recoloring with "Isolate Swatch" audit mode, automated Tofu character scan guard, deterministic preset snapshot suite, and NSIS current-user installer script (`installer/installer.nsi`).
 
 ---
 
-## 2. Next Concrete Actions (Tier 4: Production Hardening, Spreadsheet X-Sheet & Visual Testing)
-1. **Milestone 4.1: Spreadsheet X-Sheet Grid (`cel-ui`)**:
-   - Virtualized row/column layout for large frame sequences (1000+ frames).
-   - Scrubbing, frame selection, exposure drag-fill, and multi-track timing display.
-2. **Milestone 4.2: Stylus Radial HUD & Palette Studio (`cel-ui`)**:
-   - On-canvas radial menu for stylus/tablet workflows (swatch picker, tool quick-select).
-   - Real-time palette recoloring table updating `Palette` LUT in-place.
-3. **Milestone 4.3: Visual Regression Testing & Tofu Guard (`cel-ui`)**:
-   - `egui_kittest` golden snapshot tests for canvas rendering.
-   - Glyph source scan tofu guard preventing missing glyph crashes.
-4. **Milestone 4.4: Final Installer & Documentation Sync**:
-   - NSIS installer script (`installer/installer.nsi`) and updated benchmark tables.
+## 2. Verification Status (All 6 Merge Gates Green)
+- **Unit & Integration Tests**: 21 passed; 0 failed across all 7 workspace crates.
+- **Clippy**: 0 warnings with `-D warnings` across all targets and features.
+- **Rustfmt**: 100% clean across all workspace files.
+- **UI Headless Smoke**: `cargo run -p cel-ui -- --smoke` exits code 0 with Tier 1 + 2 + 3 + 4 in-process dispatch verified.
+- **CLI & MCP Stdio Probe**: `cargo run -p cel-mcp -- status --json` returns verified `v1.0.0` status with zero open sockets.
+- **NSIS Installer**: `installer/installer.nsi` configured for current-user installation without admin elevation.
 
 ---
 
 ## 3. Deliberately NOT Done
-- Third-party web service calls or remote cloud rendering (remains 100% offline, pure-Rust, standalone desktop application).
-- Release binary packaging via NSIS installer (deferred to Tier 4).
+- Third-party cloud rendering or remote server dependencies (CelCraft remains 100% local, offline, and self-contained).

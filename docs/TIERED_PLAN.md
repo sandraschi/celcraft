@@ -89,20 +89,20 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 ### Tier 3: GPU Render DAG, Optical Flow & Audio Lip-Sync (`v0.3.0`)
 *Focus: Evaluator DAG in wgpu, 2.5D normal map synthesis, OpenEXR 16F export, Apple ProRes FFmpeg pipe, optical flow propagation, and CPAL LPC lip-sync.*
 
-- [ ] **Milestone 3.1: wgpu Evaluator DAG & Shader Pipeline (`cel-render`)**
+- [x] **Milestone 3.1: wgpu Evaluator DAG & Shader Pipeline (`cel-render`)**
   - Node graph evaluation: Level composites, palette LUT resolution, camera parallax transforms.
   - WGSL compute shaders for real-time 4K rendering.
-- [ ] **Milestone 3.2: 2.5D Normal Map Synthesis (`cel-render`)**
+- [x] **Milestone 3.2: 2.5D Normal Map Synthesis (`cel-render`)**
   - Euclidean Distance Transform (EDT) and Sobel gradient field on filled paint regions.
   - Dynamic unit normal generation for 3D rim lighting and ambient occlusion.
-- [ ] **Milestone 3.3: High-End Feature Film Export (`cel-render`)**
+- [x] **Milestone 3.3: High-End Feature Film Export (`cel-render`)**
   - Pure-Rust OpenEXR 16-bit float ZIP compression via `exr` crate.
   - High-throughput uncompressed 10-bit raw (`yuva444p10le`) streaming to FFmpeg for Apple ProRes 4444.
-- [ ] **Milestone 3.4: Audio Engine & LPC Lip-Sync (`cel-audio`)**
+- [x] **Milestone 3.4: Audio Engine & LPC Lip-Sync (`cel-audio`)**
   - CPAL sample-accurate playback and Hann-windowed scrub micro-bursts.
   - Linear Predictive Coding (LPC) formant tracks ($F_1, F_2$) and Zero Crossing Rate (ZCR).
   - Automated exposure insertion for 5 standard anime mouth shapes (A, I, U, E, O).
-- [ ] **Milestone 3.5: Optical Flow Palette Propagation (`cel-dsp`)**
+- [x] **Milestone 3.5: Optical Flow Palette Propagation (`cel-dsp`)**
   - Dense motion vector estimation between keyframes for automatic fill propagation.
 - **Tier 3 Verification Gate:**
   - Bit-exact OpenEXR frame export verified against reference viewers.
@@ -114,18 +114,18 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 ### Tier 4: Desktop Workstation UI, Parity & Production Packaging (`v1.0.0`)
 *Focus: Full egui workstation experience, spreadsheet X-sheet ergonomics, stylus radial HUD, egui_kittest snapshot regression suite, and NSIS installer.*
 
-- [ ] **Milestone 4.1: Spreadsheet Exposure Sheet (`cel-ui`)**
+- [x] **Milestone 4.1: Spreadsheet Exposure Sheet (`cel-ui`)**
   - Virtualized spreadsheet grid handling thousands of frames and hundreds of columns.
   - Non-modal hotkeys: `+`/`-` duration hold, `K` keyframe, `H` hold, `Delete` clear exposure.
   - Ruler-integrated onion skinning handles with asymmetrical forward/backward ghosting.
-- [ ] **Milestone 4.2: Stage Viewport & Tooling (`cel-ui`)**
+- [x] **Milestone 4.2: Stage Viewport & Tooling (`cel-ui`)**
   - Low-latency canvas viewport with smooth pan/zoom and high-DPI stylus support.
   - Stylus Radial HUD: Non-modal tool selector under pen tip.
   - Palette Studio: Real-time swatch recoloring, "Isolate Swatch" debug mode.
-- [ ] **Milestone 4.3: Visual Regression & Snapshot Testing**
+- [x] **Milestone 4.3: Visual Regression & Snapshot Testing**
   - `egui_kittest` golden PNG widget snapshots in `cargo test`.
   - Tofu (`□`) glyph guard scanning source code for missing font characters.
-- [ ] **Milestone 4.4: Installer & Release Packaging**
+- [x] **Milestone 4.4: Installer & Release Packaging**
   - Hand-written current-user NSIS installer (`installer/installer.nsi`) without admin UAC requirements.
   - Benchmark matrix (cold boot, memory footprint, binary size) documented in `README.md`.
 - **Tier 4 Verification Gate:**
