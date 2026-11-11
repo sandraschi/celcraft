@@ -103,6 +103,69 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Run directional autogap detection to bridge line art gaps
+    AutogapBridge {
+        #[arg(long)]
+        max_gap: Option<f32>,
+        #[arg(long)]
+        cone_angle: Option<f32>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Execute anti-aliasing aware scanline flood fill
+    FloodFill {
+        #[arg(long)]
+        seed_x: u32,
+        #[arg(long)]
+        seed_y: u32,
+        #[arg(long)]
+        paint_style: u16,
+        #[arg(long)]
+        use_autogap: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Place a non-destructive vector tape Bézier guide line
+    VectorTapeAdd {
+        #[arg(long)]
+        x0: f32,
+        #[arg(long)]
+        y0: f32,
+        #[arg(long)]
+        x1: f32,
+        #[arg(long)]
+        y1: f32,
+        #[arg(long)]
+        x2: f32,
+        #[arg(long)]
+        y2: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Compute Acme/Oxberry peg alignment registration
+    PegAlign {
+        #[arg(long)]
+        center_x: f64,
+        #[arg(long)]
+        center_y: f64,
+        #[arg(long)]
+        angle_deg: f64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run Sauvola adaptive binarization on pencil line scan
+    BinarizeScan {
+        #[arg(long, default_value_t = 100)]
+        width: usize,
+        #[arg(long, default_value_t = 100)]
+        height: usize,
+        #[arg(long)]
+        window_radius: Option<u32>,
+        #[arg(long)]
+        k: Option<f64>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
     Mcp,
 }
@@ -212,6 +275,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Cmd::DemoScene { preset, json } => {
             let res = rt().block_on(dispatch(Command::DemoScene { preset }));
+            print_output(&res, json);
+        }
+        Cmd::AutogapBridge {
+            max_gap,
+            cone_angle,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AutogapBridge {
+                max_gap_distance: max_gap,
+                cone_angle_deg: cone_angle,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::FloodFill {
+            seed_x,
+            seed_y,
+            paint_style,
+            use_autogap,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::FloodFill {
+                seed_x,
+                seed_y,
+                paint_style,
+                use_autogap,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::VectorTapeAdd {
+            x0,
+            y0,
+            x1,
+            y1,
+            x2,
+            y2,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::VectorTapeAdd {
+                p0: (x0, y0),
+                p1: (x1, y1),
+                p2: (x2, y2),
+            }));
+            print_output(&res, json);
+        }
+        Cmd::PegAlign {
+            center_x,
+            center_y,
+            angle_deg,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::PegAlign {
+                center_x,
+                center_y,
+                angle_deg,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::BinarizeScan {
+            width,
+            height,
+            window_radius,
+            k,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::BinarizeScan {
+                width,
+                height,
+                window_radius,
+                k,
+            }));
             print_output(&res, json);
         }
     }

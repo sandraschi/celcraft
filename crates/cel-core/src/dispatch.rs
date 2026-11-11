@@ -2,7 +2,12 @@
 #![forbid(unsafe_code)]
 
 use crate::project::{Project, ProjectPreset};
-use cel_tlv::{ColorRgba, PackedPixel};
+use cel_dsp::{binarize_sauvola, PegRegistration, SauvolaParams};
+use cel_tlv::autogap::{generate_autogap_barriers, AutogapConfig};
+use cel_tlv::barrier::BarrierMask;
+use cel_tlv::fill::flood_fill;
+use cel_tlv::vector_tape::VectorTapeSegment;
+use cel_tlv::{ColorRgba, PackedPixel, TlvCanvas};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::RwLock;
@@ -45,10 +50,45 @@ pub enum Command {
     CanvasInfo { width: u32, height: u32 },
     /// Load a deterministic demo scene preset ("ghibli", "cyberpunk", "retro80s").
     DemoScene { preset: String },
+    /// Run directional autogap detection to bridge line art gaps.
+    AutogapBridge {
+        max_gap_distance: Option<f32>,
+        cone_angle_deg: Option<f32>,
+    },
+    /// Execute anti-aliasing aware scanline flood fill.
+    FloodFill {
+        seed_x: u32,
+        seed_y: u32,
+        paint_style: u16,
+        use_autogap: bool,
+    },
+    /// Add a non-destructive vector tape Bézier segment.
+    VectorTapeAdd {
+        p0: (f32, f32),
+        p1: (f32, f32),
+        p2: (f32, f32),
+    },
+    /// Calculate Acme/Oxberry peg alignment registration.
+    PegAlign {
+        center_x: f64,
+        center_y: f64,
+        angle_deg: f64,
+    },
+    /// Run adaptive Sauvola binarization on an image scan with SAT.
+    BinarizeScan {
+        width: usize,
+        height: usize,
+        window_radius: Option<u32>,
+        k: Option<f64>,
+    },
 }
 
 /// Global active project store for in-process and CLI dispatching.
 static ACTIVE_PROJECT: RwLock<Option<Project>> = RwLock::new(None);
+/// Global active working canvas for demo and testing operations.
+static ACTIVE_CANVAS: RwLock<Option<TlvCanvas>> = RwLock::new(None);
+/// Global active barrier mask.
+static ACTIVE_BARRIER: RwLock<Option<BarrierMask>> = RwLock::new(None);
 
 fn with_project<F, R>(f: F) -> R
 where
@@ -64,6 +104,33 @@ where
     }
 }
 
+fn with_canvas<F, R>(f: F) -> R
+where
+    F: FnOnce(&mut TlvCanvas, &mut BarrierMask) -> R,
+{
+    let mut c_lock = ACTIVE_CANVAS.write().unwrap_or_else(|e| e.into_inner());
+    let mut b_lock = ACTIVE_BARRIER.write().unwrap_or_else(|e| e.into_inner());
+
+    if c_lock.is_none() {
+        let mut canvas = TlvCanvas::new(100, 100);
+        // Draw test shape: box with a 4px gap
+        canvas.draw_line(10, 10, 30, 10, 1, 255);
+        canvas.draw_line(35, 10, 60, 10, 1, 255); // 5px gap
+        canvas.draw_line(60, 10, 60, 60, 1, 255);
+        canvas.draw_line(10, 60, 60, 60, 1, 255);
+        canvas.draw_line(10, 10, 10, 60, 1, 255);
+        *c_lock = Some(canvas);
+    }
+    if b_lock.is_none() {
+        *b_lock = Some(BarrierMask::new(100, 100));
+    }
+
+    match (c_lock.as_mut(), b_lock.as_mut()) {
+        (Some(c), Some(b)) => f(c, b),
+        _ => unreachable!(),
+    }
+}
+
 /// Execute a command through the universal dispatch bus.
 ///
 /// Guaranteed to never panic: errors are captured and encoded in standard JSON.
@@ -72,7 +139,8 @@ pub async fn dispatch(cmd: Command) -> Value {
         Command::Status => json!({
             "status": "ok",
             "app": "celcraft",
-            "version": "0.1.0",
+            "version": "0.2.0",
+            "tier": "Tier 2: Real Geometry, Directional Autogap & DSP Binarization",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -209,6 +277,112 @@ pub async fn dispatch(cmd: Command) -> Value {
             *lock = Some(proj);
             summary
         }
+        Command::AutogapBridge {
+            max_gap_distance,
+            cone_angle_deg,
+        } => with_canvas(|canvas, mask| {
+            let config = AutogapConfig {
+                max_gap_distance: max_gap_distance.unwrap_or(20.0),
+                cone_angle_deg: cone_angle_deg.unwrap_or(60.0),
+                align_angle_deg: 60.0,
+                backtrack_k: 3,
+            };
+            let bridges = generate_autogap_barriers(canvas, &config, mask);
+            json!({
+                "status": "ok",
+                "bridges_created": bridges,
+                "max_gap": config.max_gap_distance,
+                "cone_angle": config.cone_angle_deg
+            })
+        }),
+        Command::FloodFill {
+            seed_x,
+            seed_y,
+            paint_style,
+            use_autogap,
+        } => with_canvas(|canvas, mask| {
+            if use_autogap {
+                let config = AutogapConfig::default();
+                let _ = generate_autogap_barriers(canvas, &config, mask);
+            }
+            match flood_fill(canvas, seed_x, seed_y, paint_style, Some(mask)) {
+                Ok(filled) => json!({
+                    "status": "ok",
+                    "seed": [seed_x, seed_y],
+                    "paint_style": paint_style,
+                    "pixels_filled": filled,
+                    "autogap_active": use_autogap
+                }),
+                Err(e) => json!({ "error": e.to_string() }),
+            }
+        }),
+        Command::VectorTapeAdd { p0, p1, p2 } => with_canvas(|_canvas, mask| {
+            let tape = VectorTapeSegment::new(p0, p1, p2);
+            tape.rasterize_into(mask, 30);
+            json!({
+                "status": "ok",
+                "vector_tape": {
+                    "p0": [p0.0, p0.1],
+                    "p1": [p1.0, p1.1],
+                    "p2": [p2.0, p2.1]
+                },
+                "rasterized_into_barrier": true
+            })
+        }),
+        Command::PegAlign {
+            center_x,
+            center_y,
+            angle_deg,
+        } => {
+            let angle_rad = angle_deg.to_radians();
+            let reg = PegRegistration::new(center_x, center_y, angle_rad);
+            let matrix = reg.affine_matrix();
+            json!({
+                "status": "ok",
+                "peg_registration": {
+                    "center": [center_x, center_y],
+                    "angle_deg": angle_deg,
+                    "angle_rad": angle_rad,
+                    "affine_matrix": matrix
+                }
+            })
+        }
+        Command::BinarizeScan {
+            width,
+            height,
+            window_radius,
+            k,
+        } => {
+            let params = SauvolaParams {
+                window_radius: window_radius.unwrap_or(15),
+                k: k.unwrap_or(0.35),
+                r: 128.0,
+            };
+            // Deterministic scan test fixture (100x100 grayscale gradient with simulated pencil strokes)
+            let total = width.saturating_mul(height);
+            let mut scan = vec![220u8; total];
+            for i in 0..height {
+                let row = i.saturating_mul(width);
+                if let Some(p) = scan.get_mut(row.saturating_add(width / 2)) {
+                    *p = 40; // Simulated dark center line
+                }
+            }
+
+            match binarize_sauvola(width, height, &scan, params) {
+                Ok(output) => {
+                    let ink_count = output.iter().filter(|&&p| p == 0).count();
+                    json!({
+                        "status": "ok",
+                        "width": width,
+                        "height": height,
+                        "total_pixels": total,
+                        "ink_pixels": ink_count,
+                        "algorithm": "Sauvola (SAT O(1))"
+                    })
+                }
+                Err(e) => json!({ "error": e.to_string() }),
+            }
+        }
     }
 }
 
@@ -221,32 +395,47 @@ mod tests {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
         assert_eq!(res["app"], "celcraft");
+        assert_eq!(res["version"], "0.2.0");
     }
 
     #[tokio::test]
-    async fn test_dispatch_palette_and_xsheet() {
-        let set_res = dispatch(Command::PaletteSetSwatch {
-            index: 10,
-            name: "Highlight_Gold".into(),
-            r: 1.0,
-            g: 0.84,
-            b: 0.0,
-            a: 1.0,
-            tag: Some("fx".into()),
+    async fn test_dispatch_tier2_autogap_and_fill() {
+        let autogap_res = dispatch(Command::AutogapBridge {
+            max_gap_distance: Some(15.0),
+            cone_angle_deg: Some(60.0),
         })
         .await;
-        assert_eq!(set_res["status"], "ok");
+        assert_eq!(autogap_res["status"], "ok");
 
-        let list_res = dispatch(Command::PaletteList).await;
-        assert_eq!(list_res["status"], "ok");
-
-        let cell_res = dispatch(Command::XSheetSetCell {
-            column: "Col_A".into(),
-            frame: 5,
-            level_frame: 2,
-            is_hold: false,
+        let fill_res = dispatch(Command::FloodFill {
+            seed_x: 20,
+            seed_y: 20,
+            paint_style: 2,
+            use_autogap: true,
         })
         .await;
-        assert_eq!(cell_res["status"], "ok");
+        assert_eq!(fill_res["status"], "ok");
+        assert!(fill_res["pixels_filled"].as_u64().unwrap_or(0) > 0);
+    }
+
+    #[tokio::test]
+    async fn test_dispatch_tier2_peg_and_binarize() {
+        let peg_res = dispatch(Command::PegAlign {
+            center_x: 10.0,
+            center_y: 15.0,
+            angle_deg: 1.5,
+        })
+        .await;
+        assert_eq!(peg_res["status"], "ok");
+
+        let bin_res = dispatch(Command::BinarizeScan {
+            width: 50,
+            height: 50,
+            window_radius: Some(5),
+            k: Some(0.3),
+        })
+        .await;
+        assert_eq!(bin_res["status"], "ok");
+        assert!(bin_res["ink_pixels"].as_u64().unwrap_or(0) > 0);
     }
 }

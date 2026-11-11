@@ -58,6 +58,14 @@ fn req_f32(a: &Args, key: &str) -> Result<f32, String> {
     }
 }
 
+fn req_f64(a: &Args, key: &str) -> Result<f64, String> {
+    match a.get(key) {
+        Some(Value::Number(n)) => n.as_f64().ok_or_else(|| format!("`{key}` must be a float")),
+        None => Err(format!("missing required argument `{key}`")),
+        Some(_) => Err(format!("`{key}` must be a number")),
+    }
+}
+
 fn opt_str(a: &Args, key: &str) -> Result<Option<String>, String> {
     match a.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -72,6 +80,30 @@ fn opt_bool(a: &Args, key: &str) -> Result<bool, String> {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),
         Some(_) => Err(format!("`{key}` must be a boolean")),
+    }
+}
+
+fn opt_f32(a: &Args, key: &str) -> Result<Option<f32>, String> {
+    match a.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(n.as_f64().map(|v| v as f32)),
+        Some(_) => Err(format!("`{key}` must be a number")),
+    }
+}
+
+fn opt_u32(a: &Args, key: &str) -> Result<Option<u32>, String> {
+    match a.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(n.as_u64().map(|v| v as u32)),
+        Some(_) => Err(format!("`{key}` must be an unsigned integer")),
+    }
+}
+
+fn opt_f64(a: &Args, key: &str) -> Result<Option<f64>, String> {
+    match a.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(n.as_f64()),
+        Some(_) => Err(format!("`{key}` must be a float")),
     }
 }
 
@@ -175,6 +207,81 @@ fn tools() -> &'static [Tool] {
                 preset: req_str(a, "preset")?,
             }),
         },
+        Tool {
+            name: "cel_autogap_bridge",
+            description: "Detect unclosed line endpoints and bridge gaps with virtual directional barriers.",
+            schema: || obj(json!({
+                "max_gap_distance": { "type": "number", "description": "Maximum gap distance in pixels (default 20.0)" },
+                "cone_angle_deg": { "type": "number", "description": "Departure cone angle tolerance in degrees (default 60.0)" }
+            }), &[]),
+            build: |a| Ok(Command::AutogapBridge {
+                max_gap_distance: opt_f32(a, "max_gap_distance")?,
+                cone_angle_deg: opt_f32(a, "cone_angle_deg")?,
+            }),
+        },
+        Tool {
+            name: "cel_flood_fill",
+            description: "Execute anti-aliasing aware scanline flood fill bleeding underneath edges with autogap containment.",
+            schema: || obj(json!({
+                "seed_x": { "type": "integer", "description": "Starting X coordinate" },
+                "seed_y": { "type": "integer", "description": "Starting Y coordinate" },
+                "paint_style": { "type": "integer", "description": "Palette swatch index to fill with" },
+                "use_autogap": { "type": "boolean", "description": "Enable automatic gap bridging before fill" }
+            }), &["seed_x", "seed_y", "paint_style"]),
+            build: |a| Ok(Command::FloodFill {
+                seed_x: req_u32(a, "seed_x")?,
+                seed_y: req_u32(a, "seed_y")?,
+                paint_style: req_u32(a, "paint_style")? as u16,
+                use_autogap: opt_bool(a, "use_autogap")?,
+            }),
+        },
+        Tool {
+            name: "cel_vector_tape_add",
+            description: "Place a non-destructive quadratic Bézier guide line to contain fills without modifying raster art.",
+            schema: || obj(json!({
+                "x0": { "type": "number", "description": "Start point X" },
+                "y0": { "type": "number", "description": "Start point Y" },
+                "x1": { "type": "number", "description": "Control point X" },
+                "y1": { "type": "number", "description": "Control point Y" },
+                "x2": { "type": "number", "description": "End point X" },
+                "y2": { "type": "number", "description": "End point Y" }
+            }), &["x0", "y0", "x1", "y1", "x2", "y2"]),
+            build: |a| Ok(Command::VectorTapeAdd {
+                p0: (req_f32(a, "x0")?, req_f32(a, "y0")?),
+                p1: (req_f32(a, "x1")?, req_f32(a, "y1")?),
+                p2: (req_f32(a, "x2")?, req_f32(a, "y2")?),
+            }),
+        },
+        Tool {
+            name: "cel_peg_align",
+            description: "Compute Acme/Oxberry 3-peg registration and affine transformation matrix.",
+            schema: || obj(json!({
+                "center_x": { "type": "number", "description": "Center peg hole X translation" },
+                "center_y": { "type": "number", "description": "Center peg hole Y translation" },
+                "angle_deg": { "type": "number", "description": "Rotation baseline angle in degrees" }
+            }), &["center_x", "center_y", "angle_deg"]),
+            build: |a| Ok(Command::PegAlign {
+                center_x: req_f64(a, "center_x")?,
+                center_y: req_f64(a, "center_y")?,
+                angle_deg: req_f64(a, "angle_deg")?,
+            }),
+        },
+        Tool {
+            name: "cel_binarize_scan",
+            description: "Run constant-time O(1) Sauvola adaptive binarization on paper pencil line scans.",
+            schema: || obj(json!({
+                "width": { "type": "integer", "description": "Scan width" },
+                "height": { "type": "integer", "description": "Scan height" },
+                "window_radius": { "type": "integer", "description": "Local window radius (default 15)" },
+                "k": { "type": "number", "description": "Sauvola control factor k (default 0.35)" }
+            }), &["width", "height"]),
+            build: |a| Ok(Command::BinarizeScan {
+                width: req_u32(a, "width")? as usize,
+                height: req_u32(a, "height")? as usize,
+                window_radius: opt_u32(a, "window_radius")?,
+                k: opt_f64(a, "k")?,
+            }),
+        },
     ]
 }
 
@@ -229,7 +336,7 @@ pub fn run_stdio(rt: &Runtime) -> Result<(), Box<dyn std::error::Error>> {
                     },
                     "serverInfo": {
                         "name": "cel-mcp",
-                        "version": "0.1.0"
+                        "version": "0.2.0"
                     }
                 }
             }),

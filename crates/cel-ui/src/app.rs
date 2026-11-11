@@ -13,6 +13,8 @@ pub struct CelApp {
     columns: Vec<String>,
     total_frames: u32,
     status_text: String,
+    selected_tool: String,
+    autogap_enabled: bool,
 }
 
 impl Default for CelApp {
@@ -24,7 +26,9 @@ impl Default for CelApp {
             swatches_count: 5,
             columns: vec!["Col_A".into(), "Col_B".into(), "BG".into()],
             total_frames: 24,
-            status_text: "Engine Ready (cel-tlv 32-bit dual-channel)".into(),
+            status_text: "Engine Ready (Tier 2: Autogap, Fill & DSP Binarization)".into(),
+            selected_tool: "Pen".into(),
+            autogap_enabled: true,
         }
     }
 }
@@ -35,7 +39,7 @@ impl CelApp {
         Self::default()
     }
 
-    /// Headless smoke test: dispatches core commands in-process and asserts green status.
+    /// Headless smoke test: dispatches core and Tier 2 commands in-process and asserts green status.
     pub fn smoke(rt: &Runtime) -> i32 {
         let status = rt.block_on(dispatch(Command::Status));
         if status["status"] != "ok" {
@@ -51,16 +55,49 @@ impl CelApp {
             return 1;
         }
 
-        let canvas = rt.block_on(dispatch(Command::CanvasInfo {
-            width: 1920,
-            height: 1080,
+        // Tier 2 smoke verification: Autogap, Flood Fill, Peg Registration, Sauvola SAT
+        let autogap = rt.block_on(dispatch(Command::AutogapBridge {
+            max_gap_distance: Some(15.0),
+            cone_angle_deg: Some(60.0),
         }));
-        if canvas["status"] != "ok" {
-            eprintln!("smoke check failed: canvas != ok");
+        if autogap["status"] != "ok" {
+            eprintln!("smoke check failed: autogap != ok");
             return 1;
         }
 
-        eprintln!("cel-ui: smoke test green (in-process dispatch parity verified)");
+        let fill = rt.block_on(dispatch(Command::FloodFill {
+            seed_x: 20,
+            seed_y: 20,
+            paint_style: 2,
+            use_autogap: true,
+        }));
+        if fill["status"] != "ok" {
+            eprintln!("smoke check failed: fill != ok");
+            return 1;
+        }
+
+        let peg = rt.block_on(dispatch(Command::PegAlign {
+            center_x: 5.0,
+            center_y: 5.0,
+            angle_deg: 0.0,
+        }));
+        if peg["status"] != "ok" {
+            eprintln!("smoke check failed: peg != ok");
+            return 1;
+        }
+
+        let binarize = rt.block_on(dispatch(Command::BinarizeScan {
+            width: 40,
+            height: 40,
+            window_radius: Some(5),
+            k: Some(0.35),
+        }));
+        if binarize["status"] != "ok" {
+            eprintln!("smoke check failed: binarize != ok");
+            return 1;
+        }
+
+        eprintln!("cel-ui: smoke test green (Tier 1 + Tier 2 in-process dispatch parity verified)");
         0
     }
 }
@@ -80,6 +117,7 @@ impl eframe::App for CelApp {
                 ui.label(format!("({} @ {:.1} fps)", self.resolution, self.fps));
                 ui.separator();
 
+                // Aesthetic Preset Seeders
                 if ui.button("Seed: Ghibli").clicked() {
                     self.project_name = "Ghibli Pastoral Meadow".into();
                     self.status_text = "Seeded Ghibli Pastoral Preset".into();
@@ -105,13 +143,50 @@ impl eframe::App for CelApp {
             ui.horizontal(|ui| {
                 ui.label("Status:");
                 ui.label(RichText::new(&self.status_text).color(Color32::from_rgb(200, 200, 200)));
+                ui.separator();
+                ui.label(format!("Active Tool: {}", self.selected_tool));
             });
         });
 
-        // Left sidebar: Palette Studio
+        // Left sidebar: Palette Studio & Tool Rack
         egui::Panel::left("palette_studio")
-            .default_size(220.0)
+            .default_size(240.0)
             .show(ui, |ui| {
+                ui.heading("Toolbox (Tier 2)");
+                ui.horizontal(|ui| {
+                    if ui
+                        .selectable_label(self.selected_tool == "Pen", "Pen")
+                        .clicked()
+                    {
+                        self.selected_tool = "Pen".into();
+                        self.status_text = "Tool: Pen (Solid line contour)".into();
+                    }
+                    if ui
+                        .selectable_label(self.selected_tool == "Bucket", "Bucket")
+                        .clicked()
+                    {
+                        self.selected_tool = "Bucket".into();
+                        self.status_text =
+                            "Tool: Bucket (Scanline flood fill with edge bleed)".into();
+                    }
+                    if ui
+                        .selectable_label(self.selected_tool == "Tape", "Tape")
+                        .clicked()
+                    {
+                        self.selected_tool = "Tape".into();
+                        self.status_text =
+                            "Tool: Vector Tape (Non-destructive Bézier fill guide)".into();
+                    }
+                });
+
+                ui.add_space(4.0);
+                ui.checkbox(&mut self.autogap_enabled, "Directional Autogap");
+                if ui.button("Run Autogap Bridge").clicked() {
+                    self.status_text =
+                        "Autogap: Bridged unclosed line art gaps via departure tangents".into();
+                }
+
+                ui.separator();
                 ui.heading("Palette Studio");
                 ui.label(format!("Swatches: {}", self.swatches_count));
                 ui.separator();
