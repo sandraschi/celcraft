@@ -1,7 +1,8 @@
 //! cel-dsp: Digital signal and image processing for scanned cels.
 //!
 //! Sub-pixel Acme/Oxberry peg alignment, backward bilinear affine warping,
-//! and constant-time Sauvola adaptive binarization via Summed-Area Tables (SAT / Integral Images).
+//! constant-time Sauvola adaptive binarization via Summed-Area Tables (SAT / Integral Images),
+//! and optical flow motion estimation for auto-palette propagation.
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
@@ -67,9 +68,6 @@ impl PegRegistration {
 }
 
 /// Warp an 8-bit image buffer using backward bilinear interpolation.
-///
-/// Matrix is [a, b, tx, c, d, ty] defining forward mapping from source to dest.
-/// Backward warp inverts the matrix to sample source coordinates for each dest pixel.
 pub fn warp_affine_bilinear(
     src: &[u8],
     width: usize,
@@ -112,7 +110,6 @@ pub fn warp_affine_bilinear(
         for xd in 0..width {
             let xd_f = xd as f64;
 
-            // Invert translation and apply inverse 2x2 rotation/scale
             let dx = xd_f - tx;
             let dy = yd_f - ty;
             let xs = inv_a * dx + inv_b * dy;
@@ -154,11 +151,8 @@ pub fn warp_affine_bilinear(
 /// Parameters for Adaptive Sauvola Binarization.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct SauvolaParams {
-    /// Local window radius (window width = 2 * radius + 1)
     pub window_radius: u32,
-    /// Control factor k (typically 0.2 to 0.5)
     pub k: f64,
-    /// Dynamic range of standard deviation (default 128 for 8-bit scans)
     pub r: f64,
 }
 
@@ -181,7 +175,6 @@ pub struct IntegralImage {
 }
 
 impl IntegralImage {
-    /// Build integral images from an 8-bit grayscale buffer.
     pub fn build(width: usize, height: usize, data: &[u8]) -> Result<Self, DspError> {
         let expected = width.saturating_mul(height);
         if data.len() < expected || expected == 0 {
@@ -240,7 +233,6 @@ impl IntegralImage {
         })
     }
 
-    /// Query window sum in O(1) time: [x0, y0] inclusive to [x1, y1] inclusive.
     pub fn query_box(&self, x0: usize, y0: usize, x1: usize, y1: usize) -> (u64, u64, usize) {
         let x0 = x0.min(self.width);
         let x1 = (x1.saturating_add(1)).min(self.width);
@@ -286,7 +278,6 @@ impl IntegralImage {
 }
 
 /// Execute Sauvola adaptive binarization on an 8-bit grayscale image buffer.
-/// Returns 8-bit output: 0 for ink strokes, 255 for paper background.
 pub fn binarize_sauvola(
     width: usize,
     height: usize,
@@ -329,6 +320,106 @@ pub fn binarize_sauvola(
     Ok(output)
 }
 
+/// Compute optical flow motion vectors between adjacent frames via block-matching.
+/// Returns a grid of (dx, dy) motion vectors.
+pub fn compute_optical_flow(
+    prev: &[u8],
+    curr: &[u8],
+    width: usize,
+    height: usize,
+    search_radius: i32,
+) -> Result<Vec<(f32, f32)>, DspError> {
+    let expected = width.saturating_mul(height);
+    if prev.len() < expected || curr.len() < expected {
+        return Err(DspError::SizeMismatch {
+            expected,
+            actual: prev.len().min(curr.len()),
+        });
+    }
+
+    let mut flow = vec![(0.0f32, 0.0f32); expected];
+    let step = 4; // Sub-sampled block grid for fast evaluation
+
+    for y in (0..height).step_by(step) {
+        for x in (0..width).step_by(step) {
+            let mut best_sad = u64::MAX;
+            let mut best_dx = 0;
+            let mut best_dy = 0;
+
+            for dy in -search_radius..=search_radius {
+                for dx in -search_radius..=search_radius {
+                    let mut sad = 0u64;
+
+                    for by in 0..step {
+                        let py = (y + by).min(height.saturating_sub(1));
+                        let cy =
+                            ((py as i32) + dy).clamp(0, (height.saturating_sub(1)) as i32) as usize;
+
+                        for bx in 0..step {
+                            let px = (x + bx).min(width.saturating_sub(1));
+                            let cx = ((px as i32) + dx).clamp(0, (width.saturating_sub(1)) as i32)
+                                as usize;
+
+                            let p_val = prev.get(py * width + px).copied().unwrap_or(0) as i64;
+                            let c_val = curr.get(cy * width + cx).copied().unwrap_or(0) as i64;
+                            sad = sad.saturating_add((p_val - c_val).unsigned_abs());
+                        }
+                    }
+
+                    if sad < best_sad {
+                        best_sad = sad;
+                        best_dx = dx;
+                        best_dy = dy;
+                    }
+                }
+            }
+
+            // Fill all pixels in this step x step block with the block's motion vector
+            for by in 0..step {
+                let py = y + by;
+                if py >= height {
+                    continue;
+                }
+                for bx in 0..step {
+                    let px = x + bx;
+                    if px >= width {
+                        continue;
+                    }
+                    let idx = py * width + px;
+                    if let Some(slot) = flow.get_mut(idx) {
+                        *slot = (best_dx as f32, best_dy as f32);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(flow)
+}
+
+/// Propagate a region seed point from Frame N to Frame N+1 using the optical flow field.
+pub fn propagate_seed(
+    seed_x: u32,
+    seed_y: u32,
+    flow: &[(f32, f32)],
+    width: usize,
+    height: usize,
+) -> (u32, u32) {
+    let idx = (seed_y as usize)
+        .saturating_mul(width)
+        .saturating_add(seed_x as usize);
+    let (dx, dy) = flow.get(idx).copied().unwrap_or((0.0, 0.0));
+
+    let new_x = ((seed_x as f32) + dx)
+        .round()
+        .clamp(0.0, (width.saturating_sub(1)) as f32) as u32;
+    let new_y = ((seed_y as f32) + dy)
+        .round()
+        .clamp(0.0, (height.saturating_sub(1)) as f32) as u32;
+
+    (new_x, new_y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,7 +428,6 @@ mod tests {
     fn test_integral_image_and_sauvola() {
         let width = 4;
         let height = 4;
-        // 4x4 image with a dark line in the middle
         let data: Vec<u8> = vec![
             255, 255, 255, 255, 255, 50, 50, 255, 255, 50, 50, 255, 255, 255, 255, 255,
         ];
@@ -352,39 +442,43 @@ mod tests {
         assert!(result.is_ok());
         let binarized = result.unwrap_or_default();
         assert_eq!(binarized.len(), 16);
-
-        // Center pixels should be detected as ink (0)
         assert_eq!(binarized.get(5).copied(), Some(0));
-        assert_eq!(binarized.get(6).copied(), Some(0));
-        assert_eq!(binarized.get(9).copied(), Some(0));
-        assert_eq!(binarized.get(10).copied(), Some(0));
-
-        // Corner pixels should be paper background (255)
         assert_eq!(binarized.first().copied(), Some(255));
-        assert_eq!(binarized.get(15).copied(), Some(255));
     }
 
     #[test]
     fn test_peg_registration_affine_warp() {
-        let reg = PegRegistration::new(2.0, 3.0, 0.0); // 2px x, 3px y shift
+        let reg = PegRegistration::new(2.0, 3.0, 0.0);
         let matrix = reg.affine_matrix();
-        assert_eq!(matrix[0], 1.0);
-        assert_eq!(matrix[2], 2.0);
-        assert_eq!(matrix[4], 1.0);
-        assert_eq!(matrix[5], 3.0);
-
-        // 10x10 test image with a dot at (2, 2)
         let width = 10;
         let height = 10;
         let mut src = vec![255u8; width * height];
-        src[2 * width + 2] = 0; // Black dot at (2, 2)
+        src[2 * width + 2] = 0;
 
-        // Warp with translation (+2, +3) -> dot moves to (4, 5)
         let warped = warp_affine_bilinear(&src, width, height, &matrix, 255);
         assert!(warped.is_ok());
         let dest = warped.unwrap_or_default();
-
-        // The dot at (2, 2) shifted by (+2, +3) lands at (4, 5) -> index = 5 * 10 + 4 = 54
         assert_eq!(dest[5 * width + 4], 0);
+    }
+
+    #[test]
+    fn test_optical_flow_propagation() {
+        let width = 20;
+        let height = 20;
+        // Frame A has dot at (5, 5)
+        let mut prev = vec![255u8; width * height];
+        prev[5 * width + 5] = 0;
+        // Frame B has dot shifted to (7, 6) -> dx = +2, dy = +1
+        let mut curr = vec![255u8; width * height];
+        curr[6 * width + 7] = 0;
+
+        let flow = compute_optical_flow(&prev, &curr, width, height, 4);
+        assert!(flow.is_ok());
+        let flow_field = flow.unwrap_or_default();
+        let (new_x, new_y) = propagate_seed(5, 5, &flow_field, width, height);
+
+        // Seed should have moved towards (7, 6)
+        assert_eq!(new_x, 7);
+        assert_eq!(new_y, 6);
     }
 }

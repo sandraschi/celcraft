@@ -4,6 +4,16 @@
 //! and defines delivery targets (pure-Rust OpenEXR 16F and ProRes 4444).
 #![forbid(unsafe_code)]
 
+pub mod exr_export;
+pub mod normal_map;
+pub mod prores;
+
+pub use exr_export::export_openexr_16f;
+pub use normal_map::{
+    apply_cel_lighting, compute_distance_field, synthesize_normal_map, SurfaceNormal,
+};
+pub use prores::ProResPipeConfig;
+
 use cel_tlv::ColorRgba;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -99,5 +109,18 @@ mod tests {
 
         assert_eq!(graph.nodes.len(), 2);
         assert_eq!(graph.output_format, Some(ExportFormat::PngSequence));
+    }
+
+    #[test]
+    fn test_prores_config_and_yuva() {
+        let config = ProResPipeConfig::default();
+        let args = config.ffmpeg_command_args();
+        assert!(args.contains(&"yuva444p10le".to_string()));
+        assert!(args.contains(&"prores_ks".to_string()));
+
+        let yuva = ProResPipeConfig::rgba_to_yuva10(ColorRgba::WHITE);
+        // Pure white should have high Y and A
+        assert!(yuva[0] > 900);
+        assert_eq!(yuva[3], 1023);
     }
 }
