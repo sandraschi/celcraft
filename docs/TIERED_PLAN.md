@@ -65,18 +65,18 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 ### Tier 2: Real Geometry, Directional Autogap & DSP Binarization (`v0.2.0`)
 *Focus: Scanline flood fill engine, tangent autogap containment, Acme/Oxberry computer vision registration, and Sauvola adaptive binarization with Integral Images.*
 
-- [ ] **Milestone 2.1: Directional Autogap Containment Engine (`cel-tlv`)**
+- [x] **Milestone 2.1: Directional Autogap Containment Engine (`cel-tlv`)**
   - Topological skeleton extraction and endpoint backtracking ($k=5$).
   - Tangent departure vector $\vec{v}_{\text{dep}}$ calculation and cone projection validation.
   - Virtual 1-bit Bresenham barrier mask generation.
-- [ ] **Milestone 2.2: Scanline Flood Fill Engine (`cel-tlv`)**
+- [x] **Milestone 2.2: Scanline Flood Fill Engine (`cel-tlv`)**
   - Queue-based SIMD scanline fill algorithm.
   - Ink-edge coverage bleed (`ink_tone < 180`) and barrier halt rules.
   - Dynamic Vector Tape Bézier segment rasterization into barrier masks.
-- [ ] **Milestone 2.3: GTS Scan Alignment & Peg Registration (`cel-dsp`)**
+- [x] **Milestone 2.3: GTS Scan Alignment & Peg Registration (`cel-dsp`)**
   - Acme/Oxberry peg hole contour detection (center circle moments + outer slot aspect ratios).
   - Rigid affine registration matrix calculation and backward bilinear warping.
-- [ ] **Milestone 2.4: Sauvola Adaptive Binarization (`cel-dsp`)**
+- [x] **Milestone 2.4: Sauvola Adaptive Binarization (`cel-dsp`)**
   - Summed-Area Table (SAT / Integral Image) calculation in $O(1)$ constant time per pixel.
   - Local thresholding $T(x,y) = m(x,y) \cdot [1 + k \cdot (\frac{s(x,y)}{R} - 1)]$.
 - **Tier 2 Verification Gate:**
