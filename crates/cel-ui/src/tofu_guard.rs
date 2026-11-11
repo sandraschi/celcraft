@@ -26,7 +26,7 @@ mod tests {
     #[test]
     fn test_tofu_guard_on_ui_strings() {
         let labels = [
-            "CelCraft v1.0.0",
+            "CelCraft v1.1.0",
             "100% Safe Rust • 0 Sockets • Zero Tofu",
             "Ghibli Pastoral Meadow",
             "Neo-Tokyo Alley",

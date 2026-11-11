@@ -94,6 +94,14 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 - **FR-MCP-02:** Standard pure-stdio MCP JSON-RPC 2024-11-05 server implementation.
 - **FR-MCP-03:** Tool catalog mirroring `Command::dispatch` operations (status, project creation, palette inspection/recoloring, X-sheet exposure, frame rendering).
 
+### 3.8 Studio Interoperability & Multiplane Camera Rig
+- **FR-INT-01 (Legacy OpenToonz `.tlv` / `.pli` Ingest):** Native binary decoder reading header, palette, and RLE raster runs into `PackedPixel` buffers.
+- **FR-INT-02 (OpenToonz `.tnz` Scene Tree Ingest):** High-fidelity parser mapping columns, pegs, levels, and exposure sequences into `Project` AST.
+- **FR-INT-03 (3D Multiplane Camera Rig):** Keyframeable camera with 3D translation $(x, y, z)$, focal length, pan/tilt/zoom with ease curves, and per-level $z$-depth plane offsets.
+- **FR-INT-04 (Depth-of-Field Bokeh):** Synthetic DoF blur simulating lens aperture over foreground and background multiplane layers.
+- **FR-INT-05 (Automated Scanner Watcher Daemon):** Headless folder watcher triggering automatic peg registration, Sauvola binarization, and insertion into level columns.
+- **FR-INT-06 (Layered Asset Ingest):** Multi-layer slice/layer importer parsing transparent layered frames into level columns with automatic ink/paint separation.
+
 ---
 
 ## 4. Non-Functional Requirements (NFRs)

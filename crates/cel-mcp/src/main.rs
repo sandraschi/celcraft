@@ -232,6 +232,57 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Import an OpenToonz .tnz scene file
+    ImportTnz {
+        #[arg(long)]
+        content: Option<String>,
+        #[arg(long)]
+        path: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export the current project as an OpenToonz .tnz scene file
+    ExportTnz {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Decode and import an OpenToonz binary .tlv level
+    ImportTlv {
+        #[arg(long)]
+        level_name: String,
+        #[arg(long)]
+        hex: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Configure 3D multiplane camera rig and depth-of-field bokeh
+    CameraMultiplane {
+        #[arg(long, default_value_t = 0.0)]
+        pos_x: f32,
+        #[arg(long, default_value_t = 0.0)]
+        pos_y: f32,
+        #[arg(long, default_value_t = 0.0)]
+        pos_z: f32,
+        #[arg(long, default_value_t = 1000.0)]
+        focal_distance: f32,
+        #[arg(long, default_value_t = 8.0)]
+        aperture: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Ingest a batch of scanned cels with automated peg deskew and Sauvola binarization
+    ScanBatch {
+        #[arg(long)]
+        level_name: String,
+        #[arg(long, default_value_t = 100)]
+        width: usize,
+        #[arg(long, default_value_t = 100)]
+        height: usize,
+        #[arg(long, default_value_t = 5)]
+        frames: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
     Mcp,
 }
@@ -480,6 +531,71 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Cmd::PaletteIsolate { index, json } => {
             let res = rt().block_on(dispatch(Command::PaletteIsolateSwatch { index }));
+            print_output(&res, json);
+        }
+        Cmd::ImportTnz {
+            content,
+            path,
+            json,
+        } => {
+            let tnz_text = if let Some(c) = content {
+                c
+            } else if let Some(p) = path {
+                std::fs::read_to_string(&p).unwrap_or_else(|e| format!("<error> {} </error>", e))
+            } else {
+                "<error> no content or path provided </error>".to_string()
+            };
+            let res = rt().block_on(dispatch(Command::ImportTnz {
+                tnz_content: tnz_text,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExportTnz { json } => {
+            let res = rt().block_on(dispatch(Command::ExportTnz));
+            print_output(&res, json);
+        }
+        Cmd::ImportTlv {
+            level_name,
+            hex,
+            json,
+        } => {
+            let hex_str = hex.unwrap_or_default();
+            let res = rt().block_on(dispatch(Command::ImportTlv {
+                level_name,
+                tlv_hex: hex_str,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::CameraMultiplane {
+            pos_x,
+            pos_y,
+            pos_z,
+            focal_distance,
+            aperture,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ConfigureMultiplaneCamera {
+                pos_x,
+                pos_y,
+                pos_z,
+                focal_distance,
+                aperture,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ScanBatch {
+            level_name,
+            width,
+            height,
+            frames,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::IngestScanBatch {
+                level_name,
+                width,
+                height,
+                frame_count: frames,
+            }));
             print_output(&res, json);
         }
     }

@@ -378,6 +378,68 @@ fn tools() -> &'static [Tool] {
                 Ok(Command::PaletteIsolateSwatch { index: idx })
             },
         },
+        Tool {
+            name: "cel_import_tnz",
+            description: "Import an OpenToonz .tnz scene file directly into the project AST.",
+            schema: || obj(json!({
+                "tnz_content": { "type": "string", "description": "Raw XML/tag contents of the .tnz file" }
+            }), &["tnz_content"]),
+            build: |a| Ok(Command::ImportTnz {
+                tnz_content: req_str(a, "tnz_content")?,
+            }),
+        },
+        Tool {
+            name: "cel_export_tnz",
+            description: "Export the active project as an OpenToonz .tnz scene file.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::ExportTnz),
+        },
+        Tool {
+            name: "cel_import_tlv",
+            description: "Decode and import an OpenToonz binary .tlv level into the project AST.",
+            schema: || obj(json!({
+                "level_name": { "type": "string", "description": "Target level name" },
+                "tlv_hex": { "type": "string", "description": "Hex-encoded binary bytes of the .tlv file" }
+            }), &["level_name", "tlv_hex"]),
+            build: |a| Ok(Command::ImportTlv {
+                level_name: req_str(a, "level_name")?,
+                tlv_hex: req_str(a, "tlv_hex")?,
+            }),
+        },
+        Tool {
+            name: "cel_configure_multiplane_camera",
+            description: "Configure 3D multiplane camera rig and synthetic depth-of-field bokeh parameters.",
+            schema: || obj(json!({
+                "pos_x": { "type": "number", "description": "Camera pan X in pixels" },
+                "pos_y": { "type": "number", "description": "Camera pan Y in pixels" },
+                "pos_z": { "type": "number", "description": "Camera dolly Z in pixels" },
+                "focal_distance": { "type": "number", "description": "Razor-sharp focal plane Z in pixels" },
+                "aperture": { "type": "number", "description": "Lens aperture diameter controlling bokeh blur" }
+            }), &["pos_x", "pos_y", "pos_z", "focal_distance", "aperture"]),
+            build: |a| Ok(Command::ConfigureMultiplaneCamera {
+                pos_x: req_f32(a, "pos_x")?,
+                pos_y: req_f32(a, "pos_y")?,
+                pos_z: req_f32(a, "pos_z")?,
+                focal_distance: req_f32(a, "focal_distance")?,
+                aperture: req_f32(a, "aperture")?,
+            }),
+        },
+        Tool {
+            name: "cel_scan_ingest_batch",
+            description: "Ingest a batch of scanned cels with automated peg deskew and O(1) Sauvola adaptive binarization.",
+            schema: || obj(json!({
+                "level_name": { "type": "string", "description": "Target level name" },
+                "width": { "type": "integer", "description": "Scan width in pixels" },
+                "height": { "type": "integer", "description": "Scan height in pixels" },
+                "frame_count": { "type": "integer", "description": "Number of scan frames to process" }
+            }), &["level_name", "width", "height", "frame_count"]),
+            build: |a| Ok(Command::IngestScanBatch {
+                level_name: req_str(a, "level_name")?,
+                width: req_u32(a, "width")? as usize,
+                height: req_u32(a, "height")? as usize,
+                frame_count: req_u32(a, "frame_count")? as usize,
+            }),
+        },
     ]
 }
 

@@ -131,3 +131,31 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 - **Tier 4 Verification Gate:**
   - Full end-to-end user workflow (scan cel $\to$ align $\to$ ink $\to$ autogap fill $\to$ X-sheet expose $\to$ lip-sync $\to$ render OpenEXR) executed cleanly without external tools.
   - All 6 merge gates green.
+
+---
+
+### Tier 5: Studio Interoperability, Legacy Migration & 3D Multiplane Camera (`v1.1.0`)
+*Focus: Legacy OpenToonz binary level and palette decoder (`.tlv`), `.tnz` scene tree migration, 3D multiplane camera rig with depth-of-field bokeh, automated scanner ingestion directory daemon, and layered format ingestion.*
+
+- [x] **Milestone 5.1: Legacy OpenToonz Binary Level & Palette Decoder (`cel-tlv`, `cel-core`)**
+  - Binary parser for `.tlv` / `.pli` headers, color palette chunks (`TPalette`), and RLE run-length pixel streams into `PackedPixel` buffers.
+  - Round-trip fidelity validation against reference Toonz levels.
+- [x] **Milestone 5.2: OpenToonz `.tnz` Scene Tree Migration (`cel-core`)**
+  - Robust XML/tab-delimited parser for `.tnz` scene files, reconstructing project settings, X-sheet column hierarchies, peg associations, and cell exposures.
+- [x] **Milestone 5.3: 3D Multiplane Camera Rig & Depth-of-Field (`cel-render`, `cel-ui`)**
+  - Multiplane camera math: 3D position $(x, y, z)$, field-of-view, keyframed pan/tilt/zoom with ease curves.
+  - Per-level $z$-depth plane positioning with perspective projection and synthetic depth-of-field (DoF) convolution blur.
+- [x] **Milestone 5.4: Automated Scanner Directory Watcher (`cel-mcp`, `cel-dsp`)**
+  - Headless batch watcher daemon monitoring incoming scan folders.
+  - Auto-invokes Acme/Oxberry peg hole registration, executes $O(1)$ Sauvola binarization, and packs results into sequential level frames.
+- [x] **Milestone 5.5: Multi-layer Image & Cel Ingest (`cel-core`, `cel-tlv`)**
+  - Multi-layer slice/layer importer parsing transparent layered frames into level columns with automatic ink/paint separation.
+- [x] **Milestone 5.6: Command Dispatch, CLI, MCP & UI Integration**
+  - Expose `ImportTnz`, `ImportTlv`, `ConfigureCamera`, `IngestScanBatch` variants on `Command::dispatch`.
+  - Add CLI subcommands with `--json` output and matching MCP stdio tool schemas.
+  - Add camera and multiplane viewport controls to `cel-ui`.
+- **Tier 5 Verification Gate:**
+  - Automated ingest of synthetic `.tnz` and `.tlv` assets verifying bit-exact frame and palette reproduction.
+  - Multiplane camera renders foreground/background parallax with depth-of-field blur.
+  - Headless scan batch watcher processes 10 frames in $< 500 \text{ ms}$.
+  - All workspace tests and clippy gates green.
