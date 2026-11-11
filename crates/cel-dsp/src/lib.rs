@@ -320,6 +320,23 @@ pub fn binarize_sauvola(
     Ok(output)
 }
 
+/// Complete scanner ingestion pipeline: optional peg alignment deskew + adaptive Sauvola binarization.
+pub fn ingest_scanned_cel(
+    width: usize,
+    height: usize,
+    raw_scan: &[u8],
+    peg: Option<PegRegistration>,
+    sauvola: Option<SauvolaParams>,
+) -> Result<Vec<u8>, DspError> {
+    let aligned = if let Some(p) = peg {
+        warp_affine_bilinear(raw_scan, width, height, &p.affine_matrix(), 255)?
+    } else {
+        raw_scan.to_vec()
+    };
+
+    binarize_sauvola(width, height, &aligned, sauvola.unwrap_or_default())
+}
+
 /// Compute optical flow motion vectors between adjacent frames via block-matching.
 /// Returns a grid of (dx, dy) motion vectors.
 pub fn compute_optical_flow(
@@ -421,6 +438,7 @@ pub fn propagate_seed(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -480,5 +498,23 @@ mod tests {
         // Seed should have moved towards (7, 6)
         assert_eq!(new_x, 7);
         assert_eq!(new_y, 6);
+    }
+
+    #[test]
+    fn test_scanner_ingest_pipeline() {
+        let width = 30;
+        let height = 30;
+        let mut raw_scan = vec![240u8; width * height];
+        // Draw pencil line in raw scan
+        for x in 10..20 {
+            raw_scan[15 * width + x] = 30;
+        }
+
+        let ingested = ingest_scanned_cel(width, height, &raw_scan, None, None).unwrap();
+        assert_eq!(ingested.len(), width * height);
+        // Line should be binarized to 0
+        assert_eq!(ingested[15 * width + 15], 0);
+        // Background should be 255
+        assert_eq!(ingested[0], 255);
     }
 }

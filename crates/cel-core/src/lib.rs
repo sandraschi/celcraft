@@ -2,11 +2,15 @@
 #![forbid(unsafe_code)]
 
 pub mod dispatch;
+pub mod layered_ingest;
 pub mod palette;
 pub mod project;
+pub mod tnz_import;
 pub mod xsheet;
 
 pub use dispatch::{dispatch, Command};
+pub use layered_ingest::{import_layered_slices, LayerSlice};
 pub use palette::{Palette, Swatch};
 pub use project::{Project, ProjectPreset};
+pub use tnz_import::{export_project_to_tnz, import_tnz_to_project, parse_tnz, TnzScene};
 pub use xsheet::{CellExposure, Column, XSheet};

@@ -8,11 +8,13 @@
 pub mod autogap;
 pub mod barrier;
 pub mod fill;
+pub mod legacy_tlv;
 pub mod vector_tape;
 
 pub use autogap::{generate_autogap_barriers, AutogapConfig, LineEndpoint};
 pub use barrier::BarrierMask;
 pub use fill::flood_fill;
+pub use legacy_tlv::{decode_tlv, encode_tlv, LegacyTlvFile};
 pub use vector_tape::VectorTapeSegment;
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,8 @@ pub enum TlvError {
     },
     #[error("swatch index exceeds 12-bit maximum (4095): {0}")]
     InvalidSwatchIndex(u16),
+    #[error("invalid binary TLV data: {0}")]
+    InvalidBinaryData(String),
 }
 
 /// Linear 32-bit float RGBA color (0.0 to 1.0).
@@ -139,6 +143,18 @@ impl PackedPixel {
         Self(clean | tone_val)
     }
 
+    /// Convert to the underlying raw 32-bit word.
+    #[inline]
+    pub fn to_u32(&self) -> u32 {
+        self.0
+    }
+
+    /// Construct a packed pixel directly from a raw 32-bit word.
+    #[inline]
+    pub fn from_u32(val: u32) -> Self {
+        Self(val)
+    }
+
     /// Composite final color using the Ink-Over-Paint equation:
     ///
     /// C_final = lerp(C_paint, C_ink, ink_tone / 255.0)
@@ -177,6 +193,15 @@ impl TlvCanvas {
             width,
             height,
             pixels: vec![PackedPixel::EMPTY; total],
+        }
+    }
+
+    /// Construct a canvas from existing dimensions and pixel buffer.
+    pub fn from_raw(width: u32, height: u32, pixels: Vec<PackedPixel>) -> Self {
+        Self {
+            width,
+            height,
+            pixels,
         }
     }
 

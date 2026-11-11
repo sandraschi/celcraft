@@ -5,10 +5,12 @@
 #![forbid(unsafe_code)]
 
 pub mod exr_export;
+pub mod multiplane;
 pub mod normal_map;
 pub mod prores;
 
 pub use exr_export::export_openexr_16f;
+pub use multiplane::{apply_bokeh_blur, MultiplaneCamera, MultiplaneLayer};
 pub use normal_map::{
     apply_cel_lighting, compute_distance_field, synthesize_normal_map, SurfaceNormal,
 };
@@ -62,6 +64,11 @@ pub enum RenderNode {
         light_direction: [f32; 3],
         rim_color: ColorRgba,
         ambient_intensity: f32,
+    },
+    /// 3D Multiplane camera rig & depth of field
+    MultiplaneRig {
+        camera: MultiplaneCamera,
+        layers: Vec<MultiplaneLayer>,
     },
 }
 

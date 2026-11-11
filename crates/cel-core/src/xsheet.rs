@@ -64,6 +64,14 @@ impl Default for XSheet {
 }
 
 impl XSheet {
+    /// Create an empty X-Sheet with no default columns.
+    pub fn empty(total_frames: u32) -> Self {
+        Self {
+            total_frames,
+            columns: Vec::new(),
+        }
+    }
+
     pub fn new(total_frames: u32) -> Self {
         Self {
             total_frames,
@@ -107,6 +115,36 @@ impl XSheet {
             true
         } else {
             false
+        }
+    }
+
+    /// Number of active columns in the X-Sheet.
+    pub fn column_count(&self) -> usize {
+        self.columns.len()
+    }
+
+    /// Read cell exposure by frame number and column index.
+    pub fn get_cell(&self, frame: u32, col_idx: usize) -> Option<&CellExposure> {
+        self.columns.get(col_idx).and_then(|c| c.get_cell(frame))
+    }
+
+    /// Set cell exposure by frame number and column index.
+    pub fn set_cell_at(&mut self, frame: u32, col_idx: usize, level_frame: u32, is_hold: bool) {
+        if let Some(col) = self.columns.get_mut(col_idx) {
+            col.set_cell(frame, level_frame, is_hold);
+            if frame > self.total_frames {
+                self.total_frames = frame;
+            }
+        }
+    }
+
+    /// Ensure a column with the given name exists, appending if absent.
+    pub fn ensure_column(&mut self, name: &str, level_id: &str) -> usize {
+        if let Some(idx) = self.columns.iter().position(|c| c.name == name) {
+            idx
+        } else {
+            self.columns.push(Column::new(name, level_id));
+            self.columns.len().saturating_sub(1)
         }
     }
 }
