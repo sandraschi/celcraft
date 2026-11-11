@@ -1,19 +1,19 @@
-# CelCraft — Tiered Execution Plan (Tiers 1–4)
+# CelCraft — Tiered Execution Plan (Tiers 1–5)
 
-**Document Version:** 1.0.0
+**Document Version:** 1.1.0
 **Date:** 2026-11-11
 **Status:** Active
-**Execution Model:** 4-Tier ArtCraft Incremental Delivery
+**Execution Model:** 5-Tier ArtCraft Incremental Delivery
 **Fleet Standard:** [`standards/rust-artcraft/CONTAINMENT_AND_CRATES.md`](../../standards/rust-artcraft/CONTAINMENT_AND_CRATES.md) §1 Layer 4
 
 ---
 
 ## 1. Overview of Tiered Methodology
 
-Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoids giant, unverified monolithic builds. Instead, it advances through four explicit, verifiable tiers where each tier delivers functional, tested, zero-panic Rust code.
+Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoids giant, unverified monolithic builds. Instead, it advances through five explicit, verifiable tiers where each tier delivers functional, tested, zero-panic Rust code.
 
 ```text
-[ Tier 1: Core Harness & Deterministic Oracles ]  --> v0.1.0  (TODAY)
+[ Tier 1: Core Harness & Deterministic Oracles ]  --> v0.1.0
       │
       ▼
 [ Tier 2: Real Geometry, Fill & Binarization ]    --> v0.2.0
@@ -23,6 +23,9 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
       │
       ▼
 [ Tier 4: Desktop Workstation UI & Packaging ]    --> v1.0.0
+      │
+      ▼
+[ Tier 5: Studio Interop, Ingest & 3D Camera ]    --> v1.1.0
 ```
 
 ---

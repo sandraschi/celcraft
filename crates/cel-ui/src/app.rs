@@ -384,7 +384,7 @@ impl CelApp {
                                 ),
                                 (
                                     "TIERED_PLAN.md",
-                                    "4-Tier delivery plan from harness to production release",
+                                    "5-Tier delivery plan from harness to studio interoperability",
                                 ),
                                 (
                                     "HANDOVER.md",
