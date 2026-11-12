@@ -5,7 +5,7 @@
 ; ==============================================================================
 
 !define PRODUCT_NAME "CelCraft"
-!define PRODUCT_VERSION "1.2.0"
+!define PRODUCT_VERSION "1.3.0"
 !define PRODUCT_PUBLISHER "CelCraft Project"
 !define PRODUCT_WEB_SITE "https://github.com/storytold/celcraft"
 !define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\cel-ui.exe"

@@ -5,6 +5,18 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-11-12
+### Added
+- **Desktop UI is wired to the engine (`cel-ui`):** menu actions now dispatch real `Command`s instead of only setting status text. Covered: New Project, Seed Preset (all three oracles), Export TNZ, Zoom, every Commands-menu pass (normal map, optical flow, LPC lip-sync, peg align, Sauvola binarize, scan batch, multiplane camera, render frame), Modify engine actions (autogap, flood fill, swatch isolate), Insert actions (keyframe, inbetween, vector tape, dialogue audio, peg scan), and X-sheet set/clear/hold.
+- **Real Stage viewport:** renders the current frame through `cel_core::animation` into an egui texture. The placeholder circle is gone.
+- **Timeline:** play/pause, frame stepping, frame slider, fps and timecode, driven by `request_repaint` at the project frame rate.
+- **Real onion skin** (previous-frame texture overlay) and working zoom.
+
+### Changed
+- The status line now reports the dispatched command and its engine result.
+- Edit/save/open-file menu items remain unimplemented and say so explicitly rather than pretending.
+- Version 1.3.0.
+
 ## [1.2.0] - 2026-11-12
 ### Added
 - **Real animation renderer (`cel-core::animation`, `Command::RenderAnimation`, CLI `render-animation`, MCP `cel_render_animation`):**

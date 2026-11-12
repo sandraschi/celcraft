@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "cel-audio"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "cel-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "cel-audio",
  "cel-dsp",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "cel-dsp"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "cel-mcp"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "cel-core",
  "cel-tlv",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "cel-render"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "cel-tlv",
  "exr",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "cel-tlv"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "cel-ui"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "cel-core",
  "cel-tlv",

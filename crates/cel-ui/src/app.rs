@@ -2,9 +2,12 @@
 //! Storytold Craft App Standard: Universal 8-Menu Bar & Help Suite.
 #![forbid(unsafe_code)]
 
+use cel_core::animation;
 use cel_core::{dispatch, Command};
 use eframe::egui::{self, Color32, Pos2, RichText, Stroke, Vec2};
+use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +67,15 @@ pub struct CelApp {
     camera_dolly_z: f32,
     camera_focal_distance: f32,
     camera_aperture: f32,
+
+    // Engine-backed stage + timeline (v1.3.0: UI is no longer a mock)
+    zoom: f32,
+    playing: bool,
+    play_accum: f32,
+    texture: Option<egui::TextureHandle>,
+    onion_texture: Option<egui::TextureHandle>,
+    tex_frame: u32,
+    tex_total: u32,
 }
 
 impl Default for CelApp {
@@ -135,11 +147,72 @@ impl Default for CelApp {
             camera_dolly_z: 0.0,
             camera_focal_distance: 1000.0,
             camera_aperture: 8.0,
+            zoom: 1.0,
+            playing: false,
+            play_accum: 0.0,
+            texture: None,
+            onion_texture: None,
+            tex_frame: 0,
+            tex_total: 0,
         }
     }
 }
 
 impl CelApp {
+    /// Lazily-created runtime for in-process engine dispatch.
+    fn engine_runtime() -> Option<&'static Runtime> {
+        static RT: OnceLock<Option<Runtime>> = OnceLock::new();
+        RT.get_or_init(|| Runtime::new().ok()).as_ref()
+    }
+
+    /// Send a real command to the engine and surface its status.
+    fn engine(&mut self, cmd: Command) -> Option<Value> {
+        let rt = Self::engine_runtime()?;
+        let label = format!("{cmd:?}");
+        let short: String = label.chars().take(48).collect();
+        let res = rt.block_on(dispatch(cmd));
+        let status = res
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("ok")
+            .to_string();
+        self.status_text = format!("{short} -> {status}");
+        Some(res)
+    }
+
+    /// Re-render the current frame through `cel_core::animation` into a GPU texture.
+    fn refresh_stage(&mut self, ctx: &egui::Context) {
+        if self.texture.is_some()
+            && self.tex_frame == self.current_frame
+            && self.tex_total == self.total_frames
+        {
+            return;
+        }
+        let (w, h) = (560u32, 315u32);
+        let palette = animation::composition_palette();
+        let idx = self.current_frame.saturating_sub(1);
+        let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &palette);
+        let rgba = animation::composite_rgba(&canvas, &palette);
+        let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+        self.texture =
+            Some(ctx.load_texture("celcraft-stage", image, egui::TextureOptions::LINEAR));
+        self.tex_frame = self.current_frame;
+        self.tex_total = self.total_frames;
+
+        // Onion skin: render the previous frame (if any) into its own texture.
+        self.onion_texture = if self.onion_skin_enabled && self.current_frame > 1 {
+            let prev_idx = self.current_frame - 2;
+            let prev_canvas =
+                animation::render_frame(prev_idx, self.total_frames.max(1), w, h, &palette);
+            let prev_rgba = animation::composite_rgba(&prev_canvas, &palette);
+            let prev_image =
+                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &prev_rgba);
+            Some(ctx.load_texture("celcraft-onion", prev_image, egui::TextureOptions::LINEAR))
+        } else {
+            None
+        };
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         Self::default()
@@ -555,7 +628,15 @@ impl eframe::App for CelApp {
                 // 1. File Menu
                 ui.menu_button("File", |ui| {
                     if ui.button("New Project...").clicked() {
-                        self.status_text = "File ▸ New Project".into();
+                        self.project_name = "Untitled".into();
+                        self.total_frames = 24;
+                        self.current_frame = 1;
+                        let _ = self.engine(Command::ProjectNew {
+                            name: "Untitled".into(),
+                            width: 1920,
+                            height: 1080,
+                            fps: 24.0,
+                        });
                         ui.close();
                     }
                     if ui.button("Open Project...").clicked() {
@@ -565,18 +646,32 @@ impl eframe::App for CelApp {
                     ui.menu_button("Seed Preset", |ui| {
                         if ui.button("Ghibli Pastoral Meadow").clicked() {
                             self.project_name = "Ghibli Pastoral Meadow".into();
-                            self.status_text = "Seeded Ghibli Pastoral Preset".into();
+                            self.resolution = "1920x1080".into();
+                            self.total_frames = 24;
+                            self.current_frame = 1;
+                            let _ = self.engine(Command::DemoScene {
+                                preset: "ghibli".into(),
+                            });
                             ui.close();
                         }
                         if ui.button("Neo-Tokyo Alley (Cyberpunk)").clicked() {
                             self.project_name = "Neo-Tokyo Alley".into();
                             self.resolution = "3840x2160".into();
-                            self.status_text = "Seeded Cyberpunk Neon Preset".into();
+                            self.total_frames = 24;
+                            self.current_frame = 1;
+                            let _ = self.engine(Command::DemoScene {
+                                preset: "cyberpunk".into(),
+                            });
                             ui.close();
                         }
                         if ui.button("OVA Mecha Cockpit (80s)").clicked() {
                             self.project_name = "OVA Mecha Cockpit".into();
-                            self.status_text = "Seeded Retro 80s OVA Preset".into();
+                            self.resolution = "1920x1080".into();
+                            self.total_frames = 24;
+                            self.current_frame = 1;
+                            let _ = self.engine(Command::DemoScene {
+                                preset: "retro80s".into(),
+                            });
                             ui.close();
                         }
                     });
@@ -605,8 +700,7 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     if ui.button("Export OpenToonz Scene (.tnz)...").clicked() {
-                        self.status_text =
-                            "File ▸ Exported project to OpenToonz .tnz format".into();
+                        let _ = self.engine(Command::ExportTnz);
                         ui.close();
                     }
                     if ui.button("Import Toonz Level (.tlv)...").clicked() {
@@ -656,15 +750,18 @@ impl eframe::App for CelApp {
                 // 3. View Menu
                 ui.menu_button("View", |ui| {
                     if ui.button("Zoom In (Ctrl+=)").clicked() {
-                        self.status_text = "View ▸ Zoom In".into();
+                        self.zoom = (self.zoom * 1.25).clamp(0.25, 4.0);
+                        self.status_text = format!("Zoom {:.0}%", self.zoom * 100.0);
                         ui.close();
                     }
                     if ui.button("Zoom Out (Ctrl+-)").clicked() {
-                        self.status_text = "View ▸ Zoom Out".into();
+                        self.zoom = (self.zoom / 1.25).clamp(0.25, 4.0);
+                        self.status_text = format!("Zoom {:.0}%", self.zoom * 100.0);
                         ui.close();
                     }
                     if ui.button("Fit to Window (Ctrl+0)").clicked() {
-                        self.status_text = "View ▸ Fit to Window".into();
+                        self.zoom = 1.0;
+                        self.status_text = "Zoom fit".into();
                         ui.close();
                     }
                     ui.separator();
@@ -706,30 +803,60 @@ impl eframe::App for CelApp {
                             (self.current_frame, self.selected_column),
                             (self.current_frame, false),
                         );
-                        self.status_text =
-                            format!("Marked Keyframe at Frame {}", self.current_frame);
+                        let col = self
+                            .columns
+                            .get(self.selected_column)
+                            .cloned()
+                            .unwrap_or_else(|| "Col_A".to_string());
+                        let _ = self.engine(Command::XSheetSetCell {
+                            column: col,
+                            frame: self.current_frame,
+                            level_frame: self.current_frame,
+                            is_hold: false,
+                        });
                         ui.close();
                     }
                     if ui.button("Insert Blank Inbetween (F5)").clicked() {
-                        self.status_text =
-                            format!("Inserted Inbetween at Frame {}", self.current_frame);
+                        let col = self
+                            .columns
+                            .get(self.selected_column)
+                            .cloned()
+                            .unwrap_or_else(|| "Col_A".to_string());
+                        let _ = self.engine(Command::XSheetSetCell {
+                            column: col,
+                            frame: self.current_frame,
+                            level_frame: self.current_frame,
+                            is_hold: true,
+                        });
                         ui.close();
                     }
                     if ui.button("Insert Vector Tape Guide (T)").clicked() {
                         self.selected_tool = "Tape".into();
-                        self.status_text = "Active Tool: Vector Tape".into();
+                        let _ = self.engine(Command::VectorTapeAdd {
+                            p0: (10.0, 70.0),
+                            p1: (35.0, 90.0),
+                            p2: (60.0, 70.0),
+                        });
                         ui.close();
                     }
                     ui.separator();
                     if ui.button("Import Dialogue Audio Track...").clicked() {
-                        self.status_text = "Imported dialogue track for LPC lip-sync".into();
+                        let _ = self.engine(Command::AudioLipSync {
+                            sample_rate: Some(16000),
+                            fps: Some(self.fps),
+                            duration_sec: Some(1.0),
+                        });
                         ui.close();
                     }
                     if ui
                         .button("Import Scanned Peg Sheet (Acme/Oxberry)...")
                         .clicked()
                     {
-                        self.status_text = "Imported peg scan for affine registration".into();
+                        let _ = self.engine(Command::PegAlign {
+                            center_x: 960.0,
+                            center_y: 540.0,
+                            angle_deg: 0.0,
+                        });
                         ui.close();
                     }
                 });
@@ -739,16 +866,45 @@ impl eframe::App for CelApp {
                     if ui.button("Clear Exposure Cell (Del)").clicked() {
                         self.exposures
                             .remove(&(self.current_frame, self.selected_column));
-                        self.status_text =
-                            format!("Cleared exposure at Frame {}", self.current_frame);
+                        let col = self
+                            .columns
+                            .get(self.selected_column)
+                            .cloned()
+                            .unwrap_or_else(|| "Col_A".to_string());
+                        let _ = self.engine(Command::XSheetClearCell {
+                            column: col,
+                            frame: self.current_frame,
+                        });
                         ui.close();
                     }
                     if ui.button("Toggle Hold (H)").clicked() {
-                        if let Some((_, is_hold)) = self
-                            .exposures
-                            .get_mut(&(self.current_frame, self.selected_column))
-                        {
-                            *is_hold = !*is_hold;
+                        let key = (self.current_frame, self.selected_column);
+                        let new_hold = match self.exposures.get(&key) {
+                            Some((_, h)) => !*h,
+                            None => true,
+                        };
+                        if let Some((_, h)) = self.exposures.get_mut(&key) {
+                            *h = new_hold;
+                        } else {
+                            self.exposures.insert(key, (self.current_frame, new_hold));
+                        }
+                        let col = self
+                            .columns
+                            .get(self.selected_column)
+                            .cloned()
+                            .unwrap_or_else(|| "Col_A".to_string());
+                        if new_hold {
+                            let _ = self.engine(Command::XSheetSetCell {
+                                column: col,
+                                frame: self.current_frame,
+                                level_frame: self.current_frame,
+                                is_hold: true,
+                            });
+                        } else {
+                            let _ = self.engine(Command::XSheetClearCell {
+                                column: col,
+                                frame: self.current_frame,
+                            });
                         }
                         ui.close();
                     }
@@ -757,21 +913,48 @@ impl eframe::App for CelApp {
                             (self.current_frame, self.selected_column),
                             (self.current_frame, true),
                         );
+                        let col = self
+                            .columns
+                            .get(self.selected_column)
+                            .cloned()
+                            .unwrap_or_else(|| "Col_A".to_string());
+                        let _ = self.engine(Command::XSheetSetCell {
+                            column: col,
+                            frame: self.current_frame,
+                            level_frame: self.current_frame,
+                            is_hold: true,
+                        });
                         ui.close();
                     }
                     if ui.button("Reduce Exposure (-)").clicked() {
                         self.exposures
                             .remove(&(self.current_frame, self.selected_column));
+                        let col = self
+                            .columns
+                            .get(self.selected_column)
+                            .cloned()
+                            .unwrap_or_else(|| "Col_A".to_string());
+                        let _ = self.engine(Command::XSheetClearCell {
+                            column: col,
+                            frame: self.current_frame,
+                        });
                         ui.close();
                     }
                     ui.separator();
                     if ui.button("Bridge Linework (Autogap)").clicked() {
-                        self.status_text =
-                            "Bridged linework gaps via directional Bresenham barriers".into();
+                        let _ = self.engine(Command::AutogapBridge {
+                            max_gap_distance: None,
+                            cone_angle_deg: None,
+                        });
                         ui.close();
                     }
                     if ui.button("Flood Fill Region Under Ink").clicked() {
-                        self.status_text = "Scanline flood fill executed with edge bleed".into();
+                        let _ = self.engine(Command::FloodFill {
+                            seed_x: 20,
+                            seed_y: 20,
+                            paint_style: 2,
+                            use_autogap: self.autogap_enabled,
+                        });
                         ui.close();
                     }
                     if ui.button("Isolate Active Swatch (Audit Mode)").clicked() {
@@ -780,6 +963,9 @@ impl eframe::App for CelApp {
                         } else {
                             Some(2)
                         };
+                        let _ = self.engine(Command::PaletteIsolateSwatch {
+                            index: self.isolated_swatch,
+                        });
                         ui.close();
                     }
                 });
@@ -788,16 +974,24 @@ impl eframe::App for CelApp {
                 ui.menu_button("Commands", |ui| {
                     if ui.button("Synthesize 2.5D Surface Normal Map").clicked() {
                         self.normal_map_enabled = true;
-                        self.status_text =
-                            "Computed Euclidean distance fields and normal vectors".into();
+                        let _ = self.engine(Command::NormalMapSynthesize {
+                            width: 200,
+                            height: 200,
+                            light_dir: [0.577, 0.577, 0.577],
+                            ambient: Some(0.35),
+                        });
                         ui.close();
                     }
                     if ui
                         .button("Propagate Paint Seeds (Block Optical Flow)")
                         .clicked()
                     {
-                        self.status_text =
-                            "Forward-propagated paint seeds across inbetweens".into();
+                        let _ = self.engine(Command::OpticalFlowPropagate {
+                            seed_x: 10,
+                            seed_y: 10,
+                            shift_x: 2,
+                            shift_y: 1,
+                        });
                         ui.close();
                     }
                     if ui
@@ -805,37 +999,57 @@ impl eframe::App for CelApp {
                         .clicked()
                     {
                         self.lip_sync_active = true;
-                        self.status_text =
-                            "Classified audio into A/I/U/E/O phoneme mouth exposures".into();
+                        let _ = self.engine(Command::AudioLipSync {
+                            sample_rate: Some(16000),
+                            fps: Some(self.fps),
+                            duration_sec: Some(1.0),
+                        });
                         ui.close();
                     }
                     if ui
                         .button("Align Peg Holes (Bilinear Affine Warp)")
                         .clicked()
                     {
-                        self.status_text = "Aligned scan to Acme/Oxberry peg centroids".into();
+                        let _ = self.engine(Command::PegAlign {
+                            center_x: 960.0,
+                            center_y: 540.0,
+                            angle_deg: 0.5,
+                        });
                         ui.close();
                     }
                     if ui
                         .button("Adaptive Scan Binarization (Sauvola SAT)")
                         .clicked()
                     {
-                        self.status_text = "Binarized high-res scan via constant-time SAT".into();
+                        let _ = self.engine(Command::BinarizeScan {
+                            width: 200,
+                            height: 200,
+                            window_radius: None,
+                            k: None,
+                        });
                         ui.close();
                     }
                     if ui
                         .button("Ingest Scanner Batch (Auto-Peg + Sauvola)...")
                         .clicked()
                     {
-                        self.status_text =
-                            "Ingested 5 scanned cels with automated peg registration & Sauvola SAT"
-                                .into();
+                        let _ = self.engine(Command::IngestScanBatch {
+                            level_name: "ScanCol".into(),
+                            width: 100,
+                            height: 100,
+                            frame_count: 5,
+                        });
                         ui.close();
                     }
                     if ui.button("Configure 3D Multiplane Camera Rig...").clicked() {
                         self.multiplane_enabled = true;
-                        self.status_text =
-                            "3D Multiplane Camera Stand active (Focal 1000px, Aperture 8px)".into();
+                        let _ = self.engine(Command::ConfigureMultiplaneCamera {
+                            pos_x: self.camera_pan_x,
+                            pos_y: self.camera_pan_y,
+                            pos_z: self.camera_dolly_z,
+                            focal_distance: self.camera_focal_distance,
+                            aperture: self.camera_aperture,
+                        });
                         ui.close();
                     }
                     ui.separator();
@@ -843,7 +1057,11 @@ impl eframe::App for CelApp {
                         .button("Render Frame Composite (Evaluator DAG)")
                         .clicked()
                     {
-                        self.status_text = "Evaluator DAG rendered full composite".into();
+                        let _ = self.engine(Command::RenderFrame {
+                            frame_number: self.current_frame,
+                            format: "exr".into(),
+                            enable_normal_map: self.normal_map_enabled,
+                        });
                         ui.close();
                     }
                 });
@@ -1030,52 +1248,44 @@ impl eframe::App for CelApp {
 
             let center = rect.center();
 
-            // Onion Skins
-            if self.onion_skin_enabled {
-                for b in 1..=self.onion_backward_frames {
-                    if self.current_frame > b {
-                        let offset = (b as f32) * -12.0;
-                        let ghost_pos = Pos2::new(center.x + offset, center.y);
-                        let alpha = 80u8.saturating_sub((b as u8).saturating_mul(25));
-                        painter.circle_stroke(
-                            ghost_pos,
-                            70.0,
-                            Stroke::new(2.0, Color32::from_rgba_unmultiplied(255, 120, 100, alpha)),
+            // Real engine pixels: render the current frame through cel_core::animation.
+            self.refresh_stage(ui.ctx());
+            if let Some(tex) = &self.texture {
+                let uv = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                let aspect = 16.0 / 9.0;
+                let mut draw_w = rect.width().min(rect.height() * aspect) * self.zoom;
+                let mut draw_h = draw_w / aspect;
+                if draw_h > rect.height() * self.zoom {
+                    draw_h = rect.height() * self.zoom;
+                    draw_w = draw_h * aspect;
+                }
+                let image_rect =
+                    egui::Rect::from_center_size(rect.center(), Vec2::new(draw_w, draw_h));
+                painter.image(tex.id(), image_rect, uv, Color32::WHITE);
+                // Real onion skin: the previous frame, drawn translucent on top.
+                if self.onion_skin_enabled {
+                    if let Some(prev) = &self.onion_texture {
+                        painter.image(
+                            prev.id(),
+                            image_rect,
+                            uv,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 70),
                         );
                     }
                 }
-                for f in 1..=self.onion_forward_frames {
-                    let offset = (f as f32) * 12.0;
-                    let ghost_pos = Pos2::new(center.x + offset, center.y);
-                    let alpha = 80u8.saturating_sub((f as u8).saturating_mul(25));
-                    painter.circle_stroke(
-                        ghost_pos,
-                        70.0,
-                        Stroke::new(2.0, Color32::from_rgba_unmultiplied(100, 220, 255, alpha)),
-                    );
-                }
-            }
-
-            // Current frame drawing
-            let base_color = match self.isolated_swatch {
-                Some(2) => self.swatches.get(1).map(|s| s.color).unwrap_or(Color32::WHITE),
-                Some(_) => Color32::from_rgb(50, 50, 55),
-                None => self.swatches.get(1).map(|s| s.color).unwrap_or(Color32::from_rgb(115, 175, 82)),
-            };
-
-            painter.circle_filled(center, 70.0, base_color);
-            painter.circle_stroke(
-                center,
-                72.0,
-                Stroke::new(3.0, Color32::from_rgb(20, 20, 25)),
-            );
-
-            // 2.5D normal rim lighting arc
-            if self.normal_map_enabled {
-                painter.circle_stroke(
-                    center,
-                    68.0,
-                    Stroke::new(2.5, Color32::from_rgb(100, 225, 255)),
+                painter.rect_stroke(
+                    image_rect,
+                    2.0,
+                    Stroke::new(1.0, Color32::from_rgb(0, 215, 235)),
+                    egui::StrokeKind::Inside,
+                );
+            } else {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "engine runtime unavailable",
+                    egui::FontId::proportional(16.0),
+                    Color32::LIGHT_RED,
                 );
             }
 
@@ -1142,6 +1352,55 @@ impl eframe::App for CelApp {
                     });
                 });
             }
+
+            ui.separator();
+
+            // Timeline: real playback driven by the frame clock.
+            ui.horizontal(|ui| {
+                let dt = ui.ctx().input(|i| i.stable_dt).min(0.25);
+                if self.playing {
+                    self.play_accum += dt;
+                    let step = 1.0 / self.fps.max(1.0);
+                    while self.play_accum >= step {
+                        self.play_accum -= step;
+                        self.current_frame = if self.current_frame >= self.total_frames {
+                            1
+                        } else {
+                            self.current_frame + 1
+                        };
+                    }
+                    ui.ctx().request_repaint();
+                }
+                if ui
+                    .button(if self.playing { "Pause" } else { "Play" })
+                    .clicked()
+                {
+                    self.playing = !self.playing;
+                    self.play_accum = 0.0;
+                }
+                if ui.button("|<").clicked() {
+                    self.current_frame = 1;
+                }
+                if ui.button("<").clicked() {
+                    self.current_frame = self.current_frame.saturating_sub(1).max(1);
+                }
+                if ui.button(">").clicked() {
+                    self.current_frame = (self.current_frame + 1).min(self.total_frames);
+                }
+                if ui.button(">|").clicked() {
+                    self.current_frame = self.total_frames;
+                }
+                let mut frame = self.current_frame;
+                if ui
+                    .add(egui::Slider::new(&mut frame, 1..=self.total_frames).text("frame"))
+                    .changed()
+                {
+                    self.current_frame = frame;
+                }
+                ui.label(format!("{:.0} fps", self.fps));
+                let secs = (self.current_frame.saturating_sub(1)) as f32 / self.fps.max(1.0);
+                ui.label(format!("t={secs:.2}s"));
+            });
 
             ui.separator();
 
