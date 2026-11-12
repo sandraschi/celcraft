@@ -285,6 +285,24 @@ enum Cmd {
     },
     /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
     Mcp,
+    /// Render a deterministic anime-style animation to real PNG frames (+ MP4/GIF via ffmpeg)
+    RenderAnimation {
+        #[arg(long, default_value_t = 640)]
+        width: u32,
+        #[arg(long, default_value_t = 360)]
+        height: u32,
+        #[arg(long, default_value_t = 48)]
+        frames: u32,
+        #[arg(long, default_value_t = 24.0)]
+        fps: f32,
+        #[arg(long, default_value = "demo-output/animation")]
+        out: String,
+        /// Skip MP4/GIF assembly and only write PNG frames
+        #[arg(long)]
+        no_video: bool,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn rt() -> &'static Runtime {
@@ -312,9 +330,53 @@ fn print_output(val: &Value, json_mode: bool) {
     }
 }
 
+fn encode_video(dir: &str, fps: f32, width: u32) -> Value {
+    use std::process::Command as Proc;
+    let input = format!("{dir}/frame_%04d.png");
+    let mp4 = format!("{dir}/animation.mp4");
+    let gif = format!("{dir}/animation.gif");
+    let fps_s = format!("{fps}");
+    let scale = format!("scale={width}:-1:flags=lanczos");
+
+    let mp4_ok = Proc::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-framerate"])
+        .arg(&fps_s)
+        .arg("-i")
+        .arg(&input)
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18"])
+        .arg(&mp4)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !mp4_ok {
+        return serde_json::json!({
+            "status": "unavailable",
+            "hint": "ffmpeg not found or failed; PNG frames are still on disk"
+        });
+    }
+
+    let gif_ok = Proc::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-framerate"])
+        .arg(&fps_s)
+        .arg("-i")
+        .arg(&input)
+        .arg("-vf")
+        .arg(&scale)
+        .arg(&gif)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+
+    serde_json::json!({
+        "status": "ok",
+        "mp4": mp4,
+        "gif": if gif_ok { Value::String(gif) } else { Value::Null },
+        "fps": fps
+    })
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-
     match cli.cmd {
         Cmd::Mcp => {
             mcp::run_stdio(rt())?;
@@ -597,6 +659,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 frame_count: frames,
             }));
             print_output(&res, json);
+        }
+        Cmd::RenderAnimation {
+            width,
+            height,
+            frames,
+            fps,
+            out,
+            no_video,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::RenderAnimation {
+                width,
+                height,
+                frame_count: frames,
+                fps,
+                output_dir: out.clone(),
+            }));
+            let mut result = res;
+            if result["status"] == "ok" && !no_video {
+                let video = encode_video(&out, fps, width);
+                if let Some(obj) = result.as_object_mut() {
+                    obj.insert("video".to_string(), video);
+                }
+            }
+            print_output(&result, json);
         }
     }
 

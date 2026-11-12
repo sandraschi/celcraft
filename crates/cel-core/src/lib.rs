@@ -1,6 +1,7 @@
 //! cel-core: Document AST, palette models, X-sheet matrix, and universal command bus.
 #![forbid(unsafe_code)]
 
+pub mod animation;
 pub mod dispatch;
 pub mod layered_ingest;
 pub mod palette;

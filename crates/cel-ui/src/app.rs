@@ -112,7 +112,10 @@ impl Default for CelApp {
             total_frames: 24,
             current_frame: 1,
             selected_column: 0,
-            status_text: "CelCraft v1.1.0 Ready — Storytold Craft Menu Bar active".into(),
+            status_text: format!(
+                "CelCraft v{} Ready — Storytold Craft Menu Bar active",
+                env!("CARGO_PKG_VERSION")
+            ),
             selected_tool: "Pen".into(),
             autogap_enabled: true,
             normal_map_enabled: true,
@@ -145,7 +148,7 @@ impl CelApp {
     /// Headless smoke test: dispatches Tier 1-5 commands and asserts green status.
     pub fn smoke(rt: &Runtime) -> i32 {
         let status = rt.block_on(dispatch(Command::Status));
-        if status["status"] != "ok" || status["version"] != "1.1.0" {
+        if status["status"] != "ok" || status["version"] != env!("CARGO_PKG_VERSION") {
             eprintln!("smoke check failed: status invalid");
             return 1;
         }
@@ -171,7 +174,7 @@ impl CelApp {
 
         // Tofu guard verification on UI and Menu strings
         for label in &[
-            "CelCraft v1.1.0",
+            "CelCraft",
             "File",
             "Edit",
             "View",

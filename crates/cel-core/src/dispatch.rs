@@ -1,6 +1,7 @@
 //! Universal Command Bus for headless CLI, MCP, and egui in-process UI.
 #![forbid(unsafe_code)]
 
+use crate::animation;
 use crate::project::{Project, ProjectPreset};
 use crate::tnz_import::{export_project_to_tnz, import_tnz_to_project, parse_tnz};
 use cel_audio::analyze_dialogue_lip_sync;
@@ -142,6 +143,16 @@ pub enum Command {
         height: usize,
         frame_count: usize,
     },
+    /// Render a deterministic anime-style animation to real PNG frames on disk.
+    ///
+    /// Unlike `RenderFrame` (metadata only), this writes pixels.
+    RenderAnimation {
+        width: u32,
+        height: u32,
+        frame_count: u32,
+        fps: f32,
+        output_dir: String,
+    },
 }
 
 /// Global active project store for in-process and CLI dispatching.
@@ -197,7 +208,7 @@ pub async fn dispatch(cmd: Command) -> Value {
         Command::Status => json!({
             "status": "ok",
             "app": "celcraft",
-            "version": "1.1.0",
+            "version": env!("CARGO_PKG_VERSION"),
             "tier": "Tier 5: Studio Interoperability, Legacy Migration & 3D Multiplane Camera",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
@@ -496,7 +507,8 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "dag_nodes": graph.nodes.len(),
                 "normal_map_active": enable_normal_map,
                 "prores_pipe_command": prores_pipe,
-                "export": "success"
+                "export": "metadata_only",
+                "note": "RenderFrame computes the DAG and returns metadata; it writes no pixels. Use render-animation to write real PNG frames."
             })
         }
         Command::NormalMapSynthesize {
@@ -783,6 +795,62 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "pipeline": "Acme/Oxberry Affine Warp + O(1) Sauvola Binarization SAT"
             })
         }),
+        Command::RenderAnimation {
+            width,
+            height,
+            frame_count,
+            fps,
+            output_dir,
+        } => {
+            let palette = animation::composition_palette();
+            let dir = std::path::Path::new(&output_dir);
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                return json!({
+                    "status": "error",
+                    "error": format!("cannot create output dir: {e}")
+                });
+            }
+
+            let total = frame_count.max(1);
+            let mut written = 0u32;
+            let mut last = String::new();
+            for f in 0..total {
+                let canvas = animation::render_frame(f, total, width, height, &palette);
+                let rgba = animation::composite_rgba(&canvas, &palette);
+                let path = dir.join(format!("frame_{:04}.png", f + 1));
+                let Some(img) = image::RgbaImage::from_raw(width, height, rgba) else {
+                    return json!({
+                        "status": "error",
+                        "error": "rgba buffer did not match frame dimensions"
+                    });
+                };
+                match img.save(&path) {
+                    Ok(()) => {
+                        written += 1;
+                        last = path.display().to_string();
+                    }
+                    Err(e) => {
+                        return json!({
+                            "status": "error",
+                            "error": format!("failed to write {}: {e}", path.display())
+                        });
+                    }
+                }
+            }
+
+            json!({
+                "status": "ok",
+                "frames_written": written,
+                "output_dir": output_dir,
+                "width": width,
+                "height": height,
+                "fps": fps,
+                "first_frame": dir.join("frame_0001.png").display().to_string(),
+                "last_frame": last,
+                "palette_swatches": palette.len(),
+                "engine": "cel-tlv ink-over-paint composite -> PNG"
+            })
+        }
     }
 }
 
@@ -791,16 +859,22 @@ pub async fn dispatch(cmd: Command) -> Value {
 mod tests {
     use super::*;
 
+    // These tests share process-global ACTIVE_PROJECT/ACTIVE_CANVAS state, so the
+    // justfile runs the suite with `--test-threads=1` to keep them deterministic.
+
     #[tokio::test]
     async fn test_dispatch_status_tier5() {
+        // Shared global state; the suite runs single-threaded via the justfile.
+        // Shared global state; the suite runs single-threaded via the justfile.
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
-        assert_eq!(res["version"], "1.1.0");
+        assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
         assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 5"));
     }
 
     #[tokio::test]
     async fn test_dispatch_tier4_xsheet_clear_and_isolate_swatch() {
+        // Shared global state; the suite runs single-threaded via the justfile.
         // Set cell then clear it
         let set_res = dispatch(Command::XSheetSetCell {
             column: "Col_A".into(),
@@ -831,6 +905,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_deterministic_presets_snapshot() {
+        // Shared global state; the suite runs single-threaded via the justfile.
         let ghibli = dispatch(Command::DemoScene {
             preset: "ghibli".into(),
         })
@@ -855,6 +930,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_dispatch_tier3_render_and_normal_map() {
+        // Shared global state; the suite runs single-threaded via the justfile.
         let render_res = dispatch(Command::RenderFrame {
             frame_number: 1,
             format: "exr".into(),
@@ -862,7 +938,7 @@ mod tests {
         })
         .await;
         assert_eq!(render_res["status"], "rendered");
-        assert_eq!(render_res["export"], "success");
+        assert_eq!(render_res["export"], "metadata_only");
 
         let normal_res = dispatch(Command::NormalMapSynthesize {
             width: 30,
@@ -876,6 +952,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_dispatch_tier3_audio_and_optical_flow() {
+        // Shared global state; the suite runs single-threaded via the justfile.
         let audio_res = dispatch(Command::AudioLipSync {
             sample_rate: Some(16000),
             fps: Some(24.0),
@@ -897,6 +974,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_dispatch_tier5_tnz_and_multiplane() {
+        // Shared global state; the suite runs single-threaded via the justfile.
         let sample_tnz = r#"
 <generator> "OpenToonz 1.6" </generator>
 <version> 71 0 </version>
@@ -951,6 +1029,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_dispatch_tier5_scan_batch_and_tlv() {
+        // Shared global state; the suite runs single-threaded via the justfile.
         use cel_tlv::legacy_tlv::encode_tlv;
 
         // Test scan batch ingestion

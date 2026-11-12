@@ -440,6 +440,24 @@ fn tools() -> &'static [Tool] {
                 frame_count: req_u32(a, "frame_count")? as usize,
             }),
         },
+        Tool {
+            name: "cel_render_animation",
+            description: "Render a deterministic anime-style animation to real PNG frames on disk, then assemble MP4/GIF with ffmpeg when available. This is the tool that produces visible pixels; cel_render_frame only returns metadata.",
+            schema: || obj(json!({
+                "width": { "type": "integer", "description": "Frame width in pixels (default 640)" },
+                "height": { "type": "integer", "description": "Frame height in pixels (default 360)" },
+                "frame_count": { "type": "integer", "description": "Number of frames to render (default 48)" },
+                "fps": { "type": "number", "description": "Frame rate used for video assembly (default 24)" },
+                "output_dir": { "type": "string", "description": "Directory to write frame_0001.png ... into" }
+            }), &["output_dir"]),
+            build: |a| Ok(Command::RenderAnimation {
+                width: opt_u32(a, "width")?.unwrap_or(640),
+                height: opt_u32(a, "height")?.unwrap_or(360),
+                frame_count: opt_u32(a, "frame_count")?.unwrap_or(48),
+                fps: opt_f32(a, "fps")?.unwrap_or(24.0),
+                output_dir: req_str(a, "output_dir")?,
+            }),
+        },
     ]
 }
 
@@ -494,7 +512,7 @@ pub fn run_stdio(rt: &Runtime) -> Result<(), Box<dyn std::error::Error>> {
                     },
                     "serverInfo": {
                         "name": "cel-mcp",
-                        "version": "0.3.0"
+                        "version": env!("CARGO_PKG_VERSION")
                     }
                 }
             }),
