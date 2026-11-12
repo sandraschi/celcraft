@@ -1,8 +1,8 @@
 # CelCraft — System Architecture & Technical Specification
 
-**Document Version:** 1.0.0
-**Date:** 2026-11-11
-**Status:** Approved
+**Document Version:** 1.4.0
+**Date:** 2026-11-12
+**Status:** Active (capability claims match the implementation-status matrix in PRD §6)
 **Parent Standard:** [`standards/RUST_ARTCRAFT_STANDARD.md`](../../standards/RUST_ARTCRAFT_STANDARD.md)
 
 ---
@@ -27,7 +27,7 @@ CelCraft is built around three inviolable principles:
        │                               │
        ▼                               ▼
 ┌──────────────┐               ┌──────────────┐
-│    cel-ui    │               │  cel-render  │  (wgpu DAG & Export)
+│    cel-ui    │               │  cel-render  │  (CPU DAG & export)
 └──────┬───────┘               └──────┬───────┘
        │                              │
        └───────────────┬──────────────┘
@@ -47,13 +47,15 @@ CelCraft is built around three inviolable principles:
 
 | Crate | Layer | Primary Responsibilities |
 |---|---|---|
-| `cel-core` | L1 Core | Document AST, project seeder, palette models, X-sheet matrix, transaction log, BLAKE3 CAS, and the universal `Command` bus |
-| `cel-tlv` | L1 Engine | Dual-channel 32-bit packed raster canvas, ink-over-paint blending, SIMD scanline fill, autogap barriers, vector tape |
+| `cel-core` | L1 Core | Document AST, project seeder, palette models, X-sheet matrix, animation frame renderer, `.celcraft` project JSON persistence, and the universal `Command` bus. BLAKE3 CAS planned Tier 7. |
+| `cel-tlv` | L1 Engine | Dual-channel 32-bit packed raster canvas, ink-over-paint blending, scanline fill, autogap barriers, vector tape |
 | `cel-dsp` | L1 Signal | Acme/Oxberry peg registration, Sauvola adaptive binarization, SAT / Integral Images, optical flow |
-| `cel-render` | L1 Render | Evaluator DAG, `wgpu` compute shaders, 2.5D normal map synthesis, OpenEXR 16F and Apple ProRes 4444 streaming |
-| `cel-audio` | L1 Audio | CPAL playback, jog/shuttle scrub micro-bursts, vertical waveform cache, LPC formant acoustic lip-sync |
-| `cel-mcp` | L2 Driver | CLI-first binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2024-11-05 driver executing `cel_core::dispatch` |
-| `cel-ui` | L3 App | Native GPU desktop workstation (`egui` / `eframe`), spreadsheet X-sheet, canvas viewport, radial HUD |
+| `cel-render` | L1 Render | CPU evaluator DAG, 2.5D normal map synthesis, OpenEXR 16F exporter, ProRes 4444 FFmpeg argument/pixel conversion. Streaming (Tier 7) and wgpu compute DAG (Tier 8) planned. |
+| `cel-audio` | L1 Audio | LPC formant acoustic lip-sync DSP (A/I/U/E/O). CPAL playback and waveform cache planned Tier 7. |
+| `cel-mcp` | L2 Driver | CLI-first binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2024-11-05 driver executing `cel_core::dispatch` (29 tools) |
+| `cel-ui` | L3 App | `egui` / `eframe` workstation: Stage render, timeline, Pen painting, undo/redo, save/open, render export, X-sheet |
+
+Current delivery note: `wgpu` is present through `eframe` for window presentation; a compute-shader DAG is Tier 8. BLAKE3 CAS and CPAL playback are Tier 7. All three are required for parity and remain in scope.
 
 ---
 

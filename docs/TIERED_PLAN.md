@@ -1,4 +1,4 @@
-# CelCraft — Tiered Execution Plan (Tiers 1–6)
+# CelCraft — Tiered Execution Plan (Tiers 1–8)
 
 **Document Version:** 1.4.0
 **Date:** 2026-11-11
@@ -29,6 +29,12 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
       │
       ▼
 [ Tier 6: Persistence & Paint ]                   --> v1.4.0
+      │
+      ▼
+[ Tier 7: Audio & Master Delivery ]               --> planned
+      │
+      ▼
+[ Tier 8: GPU Render Parity & Hardening ]         --> planned
 ```
 
 ---
@@ -189,3 +195,49 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
   - Workspace tests, clippy `-D warnings`, and fmt all green; smoke test green.
 
 **Known limitation carried forward:** Open Project restores engine state but does not rebuild the on-screen preview paint overlay from the file.
+
+---
+
+### Tier 7: Audio & Master Delivery (planned)
+*Focus: full parity with the Toonz/OpenToonz delivery pipeline. These are required features, not optional extras.*
+
+- [ ] **Milestone 7.1: CPAL playback engine (`cel-audio`)**
+  - Sample-accurate playback device, jog/shuttle scrubbing with Hann-windowed micro-bursts.
+  - Depends on adding `cpal`; `cel-audio` is currently DSP-only.
+- [ ] **Milestone 7.2: Waveform cache (`cel-audio`, `cel-ui`)**
+  - Vertical waveform cache aligned to X-sheet frame intervals; timeline overlay.
+- [ ] **Milestone 7.3: ProRes 4444 streaming (`cel-render`, `cel-mcp`)**
+  - Open the FFmpeg stdin pipe and stream `yuva444p10le` frames; no temp disk writes.
+  - Current state: argument generation and pixel conversion exist; no stream is opened.
+- [ ] **Milestone 7.4: OpenEXR write command (`cel-render`, `cel-core`)**
+  - Wire `export_openexr_16f` to a `RenderFrame`/export command and the UI.
+  - Current state: exporter function exists; no command writes a file.
+- [ ] **Milestone 7.5: BLAKE3 content-addressable storage (`cel-core`)**
+  - Frame deduplication and loop storage; add `blake3` dependency.
+- [ ] **Milestone 7.6: Dialogue ingest in the workstation**
+  - Import audio, run LPC lip-sync, insert A/I/U/E/O exposures into the X-sheet.
+
+**Tier 7 Verification Gate:** a project with an audio track plays in sync, scrubs, exports ProRes 4444 through the pipe, writes a valid EXR, and deduplicates identical frames by hash.
+
+---
+
+### Tier 8: GPU Render Parity & Workstation Hardening (planned)
+*Focus: closing the remaining distance to a production workstation.*
+
+- [ ] **Milestone 8.1: wgpu compute evaluator DAG (`cel-render`)**
+  - Multiplane parallax and layer compositing on the GPU; CPU path retained as fallback.
+  - Current state: `wgpu` is present only through `eframe` window presentation.
+- [ ] **Milestone 8.2: `egui_kittest` golden snapshots (`cel-ui`)**
+  - Widget-level PNG regression tests alongside `--smoke`.
+- [ ] **Milestone 8.3: Window panel docking (`cel-ui`)**
+  - `Window` menu shows/hides panels; layout persistence.
+- [ ] **Milestone 8.4: Native file dialog (`cel-ui`)**
+  - `rfd` save/open/recent projects; removes the fixed `demo-output/project.celcraft` path.
+- [ ] **Milestone 8.5: Layer system and separate paint channel (`cel-core`, `cel-ui`)**
+  - Pen writes ink; Bucket fills the paint channel; multiple layers per frame composite in order.
+- [ ] **Milestone 8.6: Rebuild preview paint from an opened project (`cel-ui`)**
+  - Load `paint_<frame>` into the preview without a JSON-sized canvas round-trip.
+- [ ] **Milestone 8.7: Compact project format**
+  - Base64 + RLE for canvases; the current `.celcraft` JSON is uncompressed.
+
+**Tier 8 Verification Gate:** GPU and CPU renders match within tolerance, golden snapshots pass, layers composite correctly, and save/open round-trips including the preview.

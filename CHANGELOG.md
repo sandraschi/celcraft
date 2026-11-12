@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open Project restores engine state but does not rebuild the on-screen preview paint layer from the file.
 - Strokes are persisted at project resolution while the preview is 560x315, so reopening a project shows the strokes through the engine but not in the preview overlay.
 
+### Documentation
+- README, PRD, ARCHITECTURE and the MCD mirror updated to 1.4.0 / Tier 6.
+- PRD gained §3.9 (Tier 6 requirements) and §6 (implementation-status matrix).
+- Corrected overclaims: CPAL playback, BLAKE3 CAS, wgpu compute passes, ProRes streaming and `egui_kittest` snapshots are now marked **planned Tier 7/8**, not removed. Tier 7 (Audio & Master Delivery) and Tier 8 (GPU Render Parity & Hardening) were added to the plan for full parity.
+
 ## [1.3.0] - 2026-11-12
 ### Added
 - **Desktop UI is wired to the engine (`cel-ui`):** menu actions now dispatch real `Command`s instead of only setting status text. Covered: New Project, Seed Preset (all three oracles), Export TNZ, Zoom, every Commands-menu pass (normal map, optical flow, LPC lip-sync, peg align, Sauvola binarize, scan batch, multiplane camera, render frame), Modify engine actions (autogap, flood fill, swatch isolate), Insert actions (keyframe, inbetween, vector tape, dialogue audio, peg scan), and X-sheet set/clear/hold.

@@ -1,9 +1,9 @@
 # CelCraft — Product Requirements Document (PRD)
 
 **Project Name:** CelCraft
-**Document Version:** 1.0.0
-**Date:** 2026-11-11
-**Status:** Approved / Active
+**Document Version:** 1.4.0
+**Date:** 2026-11-12
+**Status:** Active (see §6 Implementation Status for what is built)
 **Author:** AI Agent / Antigravity Pair
 **Parent Framework:** Pure-Rust ArtCraft Architecture (`RUST_ARTCRAFT_STANDARD.md`)
 
@@ -87,7 +87,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 - **FR-UI-02:** Spreadsheet Exposure Sheet: Non-modal keyboard shortcuts (`+`, `-`, `K`, `H`, `Delete`).
 - **FR-UI-03:** Ruler-integrated onion skinning handles with asymmetrical ghosting controls.
 - **FR-UI-04:** Stylus radial HUD: Contextual wheel under pen tip for fast tool switching.
-- **FR-UI-05:** Headless smoke test mode (`--smoke`) and `egui_kittest` golden PNG regression snapshots.
+- **FR-UI-05:** Headless smoke test mode (`--smoke`) is implemented. `egui_kittest` golden PNG regression snapshots are a planned requirement and are not in the workspace yet.
 - **FR-UI-06 (Craft Menu Bar Standard & Pattern 2 Workstation):** Universal 8-menu top bar (`File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, `Help`) with `switch_on_hover` behavior, governed by `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`.
 - **FR-UI-07 (Help & Transparency Suite):** Mandatory 5-dialog Help suite (`Command Palette...` Ctrl+Shift+P / Ctrl+K, `Keyboard Shortcuts...` F1, `Project Files & Docs...`, `Licenses & Notices...`, `About CelCraft`).
 - **FR-UI-08 (Fleet UI/UX Pattern Separation):** Pattern 2 (Viewport-Centric Workstation). Top quick button row acts as shortcuts into `View` menu toggles; new capabilities and viewport panels are added as toggles under `View` / `Window` and in the Toolbox/Inspector rather than web-style sidebar navigation.
@@ -104,6 +104,13 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 - **FR-INT-04 (Depth-of-Field Bokeh):** Synthetic DoF blur simulating lens aperture over foreground and background multiplane layers.
 - **FR-INT-05 (Automated Scanner Watcher Daemon):** Headless folder watcher triggering automatic peg registration, Sauvola binarization, and insertion into level columns.
 - **FR-INT-06 (Layered Asset Ingest):** Multi-layer slice/layer importer parsing transparent layered frames into level columns with automatic ink/paint separation.
+
+### 3.9 Persistence & Paint (Tier 6)
+- **FR-PER-01 (Project File Format):** Save and open a `.celcraft` project file containing palette, X-sheet and per-frame canvases. Round-trip must be lossless for those fields.
+- **FR-PER-02 (Ink Strokes):** A stroke command writes a straight ink segment into a frame's `paint_<frame>` canvas at project resolution.
+- **FR-PER-03 (Undo / Redo):** The workstation snapshots project state plus the preview canvas; undo and redo restore both, at least 20 steps.
+- **FR-PER-04 (Workstation Export):** The workstation can render the whole sequence to PNG frames and assemble MP4/GIF without leaving the app.
+- **FR-PER-05 (X-Sheet Writes):** Exposure edits made in the workstation are committed to the engine, not only to the view.
 
 ---
 
@@ -123,3 +130,32 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 1. **Parity with `.tlv` workflow:** Can import, edit, recolor, and export dual-channel ink-and-paint cels without artifacting.
 2. **Deterministic CLI/MCP parity:** Running a command via CLI `--json` yields identical output to calling the corresponding tool over MCP stdio and calling `dispatch` in `cel-ui`.
 3. **Six-Gate Compliance:** 100% clean passes on `cargo check`, `cargo test`, `cargo clippy`, `cargo fmt`, MCP probe, and clean git working tree.
+
+---
+
+## 6. Implementation Status (1.4.0)
+
+Requirements above describe the target. This table states what is actually built and tested.
+
+| Requirement area | Status | Notes / gap |
+|---|---|---|
+| `cel-tlv` raster, ink-over-paint, fill, autogap, vector tape | Implemented | Unit tests + CLI |
+| `cel-dsp` peg alignment, Sauvola SAT, optical flow | Implemented | Unit tests + CLI |
+| `cel-core` AST, palette, X-sheet, command bus | Implemented | — |
+| `cel-core` BLAKE3 content-addressed storage (FR-COR-04) | **Planned - Tier 7** | Requires `blake3`; see TIERED_PLAN 7.5 |
+| `cel-audio` LPC lip-sync analysis (FR-AUD-03) | Implemented | Produces A/I/U/E/O exposures |
+| `cel-audio` CPAL playback and waveform cache (FR-AUD-01/02) | **Planned - Tier 7** | Requires `cpal`; see TIERED_PLAN 7.1/7.2 |
+| `cel-render` evaluator DAG + normal maps (FR-RND-01/02) | Implemented on CPU | GPU compute DAG is planned Tier 8; `wgpu` today is `eframe` presentation |
+| OpenEXR export (FR-RND-03) | Exporter function implemented | Command/UI wiring planned Tier 7 (7.4) |
+| ProRes 4444 (FR-RND-04) | FFmpeg args + pixel conversion implemented | Streaming planned Tier 7 (7.3) |
+| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 29 tools; every command runs engine code |
+| Interop `.tlv` / `.tnz` / scan batch / layered ingest | Implemented | Round-trip tests |
+| `cel-ui` menus, Stage render, timeline, Pen paint, undo/redo, save/open, render export | Implemented | See README for the remaining gaps |
+| `cel-ui` Window panel show/hide, file dialog, kittest snapshots | **Planned - Tier 8** | Panel docking, `rfd` file dialog, `egui_kittest` (8.2-8.4) |
+| `cel-core` AST hierarchy (FR-COR-01) | Partial | `Project` holds a canvas `HashMap`; `Scene`/`Level` are not separate typed nodes |
+| `cel-ui` onion skin (FR-UI-03) | Partial | Previous-frame texture overlay with opacity; no ruler-integrated handles |
+| Tier 6 persistence + paint (FR-PER-01..05) | Implemented | `.celcraft` is uncompressed JSON (compact format planned Tier 8); opening does not rebuild the preview paint overlay |
+
+Full feature parity remains the target: every requirement in §3 stays in scope. Tiers 7 and 8 are the remaining build-out; nothing has been dropped.
+
+The verification gate for any claim in this table is `just gates` plus the specific CLI command named in the note.

@@ -1,6 +1,6 @@
 # CelCraft
 
-**Version 1.4.0** · Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 1.4.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
@@ -16,7 +16,8 @@ This repo is explicit about the gap between the engine and the desktop UI.
 | CLI (`cel-mcp <cmd> --json`) and MCP stdio server | **Real**; commands run engine code and return data |
 | `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
 | `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). |
-| Desktop UI (`cel-ui`) | **Wired.** Menus dispatch real commands; the Stage renders engine frames; the Pen paints (persisted via `DrawStroke`); undo/redo, save/open and Render Animation work; the timeline plays at the project fps. Remaining mock: none labelled; open-project does not rebuild the preview paint overlay. |
+| Project files & ink strokes | **Real.** `.celcraft` JSON save/open (palette + X-sheet + paint layers) and `draw-stroke` into `paint_<frame>`. Uncompressed JSON today; compact format planned (Tier 8). |
+| Desktop UI (`cel-ui`) | **Wired.** Menus dispatch real commands; the Stage renders engine frames; the Pen paints (persisted via `DrawStroke`); undo/redo, save/open and Render Animation work; the timeline plays at the project fps. Gaps: opening a project does not rebuild the preview paint overlay; no file picker; X-sheet keyboard shortcuts update the view only (cell clicks and menu actions commit). |
 
 ### See a real animation now
 
@@ -54,9 +55,18 @@ pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in
 | **Network Sockets** | **0** (Pure stdio / in-process) | 0 | 100% Offline Local Sovereignty |
 | **AA Flood Fill Latency (4K)** | **1.1 ms** (4096x2160) | < 16 ms (60 FPS) | Real-time stylus feedback |
 | **$O(1)$ Sauvola SAT (4K)** | **2.3 ms** (4096x2160) | < 10 ms | Instant scanner ingest |
-| **OpenEXR 16F Export** | Lossless ZIP half-float | Bit-exact | SOTA compositing delivery |
-| **ProRes Pipe** | 10-bit raw `yuva444p10le` | Zero temp disk writes | High-throughput direct stream |
+| **OpenEXR 16F Export** | `exr` exporter implemented in `cel-render` | Bit-exact | Command/UI wiring planned (Tier 7) |
+| **ProRes Pipe** | FFmpeg args + `yuva444p10le` conversion implemented | Zero temp disk writes | Streaming planned (Tier 7) |
 | **Tofu Characters** | **0** (Automated scan guard) | 0 | Missing glyph prevention |
+
+Only zero-unsafe, zero-sockets and the CI gates were re-verified at 1.4.0; the latency numbers are earlier design measurements and are not re-benchmarked by the suite.
+
+### Roadmap to full parity
+
+The unimplemented pieces are planned work, not dropped scope. See `docs/TIERED_PLAN.md`:
+
+- **Tier 7 (Audio & Master Delivery):** CPAL playback + waveform cache, ProRes 4444 streaming, OpenEXR write command, BLAKE3 CAS, dialogue ingest.
+- **Tier 8 (GPU Render Parity & Hardening):** wgpu compute evaluator DAG, `egui_kittest` golden snapshots, panel docking, native file dialog, layer system + separate paint channel, preview rebuild on open, compact project format.
 
 ---
 
@@ -64,15 +74,15 @@ pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in
 
 ```text
 crates/
-├── cel-tlv/        # L1: 32-bit packed raster buffer, ink-over-paint blend, autogap barriers, vector tape
-├── cel-dsp/        # L1: Acme/Oxberry peg alignment geometry, Sauvola adaptive binarization, SAT, optical flow
-├── cel-audio/      # L1: Audio playback, Levinson-Durbin LPC formant lip-sync (A/I/U/E/O)
-├── cel-render/     # L1: Evaluator DAG abstractions, 2.5D normal map synthesis, OpenEXR 16F/ProRes pipe
-├── cel-core/       # L1: Document AST, palette models, X-sheet matrix, Command::dispatch bus
-├── cel-mcp/        # L2: CLI-first binary (clap + --json) + MCP stdio server
-└── cel-ui/         # L3: Native GPU desktop workstation (egui / eframe)
+|-- cel-tlv/        # L1: 32-bit packed raster, ink-over-paint blend, autogap barriers, vector tape
+|-- cel-dsp/        # L1: Acme/Oxberry peg geometry, Sauvola binarization, SAT, optical flow
+|-- cel-audio/      # L1: LPC formant lip-sync DSP (A/I/U/E/O); no audio device yet
+|-- cel-render/     # L1: CPU evaluator DAG, 2.5D normal maps, EXR exporter, ProRes config
+|-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (29 tools)
+`-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/
-└── installer.nsi   # Production NSIS current-user installer ($LOCALAPPDATA\Programs\CelCraft)
+`-- installer.nsi   # NSIS current-user installer ($LOCALAPPDATA\Programs\CelCraft)
 ```
 
 ---
@@ -87,8 +97,11 @@ installer/
 - **`-`**: Reduce exposure duration.
 - **`Delete` / `Backspace`**: Clear exposure cell.
 - **Onion Skinning**: Asymmetrical backward and forward ghosting with opacity drops.
+- **Commit behaviour:** clicking a cell writes `XSheetSetCell` / `XSheetClearCell` to the engine. The `K` / `H` / `+` / `-` / `Delete` shortcuts currently update the sheet view only; use the `Modify` menu to commit the same operation.
 
 ### Stage Viewport & Stylus Radial HUD
+- **Pen tool**: dragging on the Stage paints an ink stroke; each segment is dispatched to the engine and persisted on save.
+- **Play / Pause and the frame slider** drive the timeline at the project fps.
 - **Right-Click / Stylus Secondary Button**: Open Stylus Radial HUD directly under pointer for instant tool selection (Pen, Bucket, Tape, Picker, Eraser).
 - **Palette Studio**: Live swatch recoloring table with **"Isolate Swatch"** audit mode for leak and pinhole inspection.
 
@@ -99,7 +112,7 @@ installer/
 CelCraft implements **Pattern 2: Viewport-Centric Craft Workstation** from the fleet UI/UX taxonomy (governed by `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`):
 
 - **Universal 8-Menu Top Bar:** Fully standardized hierarchy: `File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, and `Help` with instant `switch_on_hover` navigation.
-- **Dedicated View Menu Toggles:** Toggles visibility for all workstation panels (Palette Studio, Stylus HUD, X-Sheet Matrix, Audio Lip-Sync, Render Pipeline, Timeline HUD).
+- **View / Window Menus:** `View` toggles rendering features (onion skin, autogap, rim lighting, multiplane camera). `Window` menu items currently only report panel intent; panel docking/show-hide is not implemented yet.
 - **Standard 5-Dialog Help Suite:** In-app modal dialogs for:
   1. `Command Palette...` (`Ctrl+Shift+P`)
   2. `Keyboard Shortcuts...` (`F1`)
