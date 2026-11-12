@@ -5,6 +5,31 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-11-12
+### Added
+- **Real animation renderer (`cel-core::animation`, `Command::RenderAnimation`, CLI `render-animation`, MCP `cel_render_animation`):**
+  - Deterministic anime-style composition per frame (banded sky, inked rolling hills, drifting clouds, bobbing sun, bouncing ball with squash/stretch and contact shadow) drawn through the dual-channel ink/paint canvas.
+  - Composites frames to RGBA and writes real `frame_NNNN.png` files; assembles `animation.mp4` (H.264) and `animation.gif` via ffmpeg when available.
+  - `just demo` / `just demo-open` convenience recipes.
+### Changed
+- **Honesty fix:** `RenderFrame` now reports `"export": "metadata_only"` with an explicit note; it never claimed to write pixels but previously said `"success"`.
+- Version now sourced from `env!("CARGO_PKG_VERSION")` in Status, MCP `serverInfo`, and the UI status line.
+- Workspace bumped to `1.2.0`.
+
+### Fixed
+- Pre-existing test race: tests share process-global state; suite now runs with `--test-threads=1`.
+- Removed an alpha hole in the demo composition (opaque base fill) caught by the new regression test.
+
+## [1.1.0] - 2026-11-11
+### Added
+- **Studio Interoperability & 3D Multiplane Camera (`cel-tlv`, `cel-core`, `cel-render`, `cel-mcp`, `cel-ui`):**
+  - Legacy OpenToonz binary `.tlv`/`.pli` decoder into `PackedPixel` buffers with round-trip fidelity checks.
+  - OpenToonz `.tnz` scene-tree migration (project settings, X-sheet columns, peg associations, cell exposures) with `import-tnz` / `export-tnz` CLI + MCP tools.
+  - 3D multiplane camera rig (3D translation, focal length, pan/tilt/zoom ease curves, per-level z-depth) with synthetic depth-of-field bokeh via `camera-multiplane`.
+  - Automated scanner watcher batch ingest (`scan-batch`): Acme/Oxberry peg deskew + O(1) Sauvola binarization into sequential level frames.
+  - Multi-layer slice/layer importer with automatic ink/paint separation.
+- **Version parity:** `dispatch(Command::Status)` reports `1.1.0` / Tier 5; workspace `Cargo.toml` bumped to match.
+
 ## [1.0.0] - 2026-11-11
 ### Added
 - **Spreadsheet Exposure Sheet (X-Sheet) Workstation (`cel-ui`):**

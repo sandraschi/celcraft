@@ -1,0 +1,133 @@
+{
+  "manifest_version": "0.2",
+  "name": "celcraft",
+  "display_name": "CelCraft",
+  "version": "__VERSION__",
+  "description": "CelCraft MCP server (25 tools).",
+  "author": {
+    "name": "Sandra Schipal",
+    "url": "https://github.com/sandraschi"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sandraschi/celcraft"
+  },
+  "license": "MIT OR Apache-2.0",
+  "server": {
+    "type": "binary",
+    "entry_point": "cel-mcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/cel-mcp.exe",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ]
+  },
+  "tools": [
+    {
+      "name": "cel_status",
+      "description": "Query CelCraft animation engine health, active crates, and memory status."
+    },
+    {
+      "name": "cel_project_new",
+      "description": "Create a new CelCraft animation project with name, resolution, and frame rate."
+    },
+    {
+      "name": "cel_palette_list",
+      "description": "List all swatches in the active animation palette LUT."
+    },
+    {
+      "name": "cel_palette_set",
+      "description": "Set or recolor a swatch in the active palette (swatch index 1..4095)."
+    },
+    {
+      "name": "cel_xsheet_get",
+      "description": "Read X-Sheet matrix exposures across frames and columns."
+    },
+    {
+      "name": "cel_xsheet_set_cell",
+      "description": "Assign an animation drawing/exposure to a specific frame and column in the X-Sheet."
+    },
+    {
+      "name": "cel_canvas_info",
+      "description": "Inspect 32-bit dual-channel packed canvas memory metrics for a given resolution."
+    },
+    {
+      "name": "cel_demo_scene",
+      "description": "Seed a complete deterministic animation production preset (ghibli, cyberpunk, retro80s)."
+    },
+    {
+      "name": "cel_autogap_bridge",
+      "description": "Detect unclosed line endpoints and bridge gaps with virtual directional barriers."
+    },
+    {
+      "name": "cel_flood_fill",
+      "description": "Execute anti-aliasing aware scanline flood fill bleeding underneath edges with autogap containment."
+    },
+    {
+      "name": "cel_vector_tape_add",
+      "description": "Place a non-destructive quadratic Bézier guide line to contain fills without modifying raster art."
+    },
+    {
+      "name": "cel_peg_align",
+      "description": "Compute Acme/Oxberry 3-peg registration and affine transformation matrix."
+    },
+    {
+      "name": "cel_binarize_scan",
+      "description": "Run constant-time O(1) Sauvola adaptive binarization on paper pencil line scans."
+    },
+    {
+      "name": "cel_render_frame",
+      "description": "Evaluate DAG and render a frame with optional 2.5D normal mapping and export format (exr, prores, png)."
+    },
+    {
+      "name": "cel_normal_map_synthesize",
+      "description": "Synthesize 2.5D surface normal vectors from 2D flat region mattes via Euclidean Distance Transforms and apply rim lighting."
+    },
+    {
+      "name": "cel_audio_lip_sync",
+      "description": "Analyze dialogue audio using Levinson-Durbin LPC formant estimation and map into standard 5-shape anime mouth tracks."
+    },
+    {
+      "name": "cel_optical_flow_propagate",
+      "description": "Calculate dense optical flow motion vectors between adjacent frames and forward-propagate region fill seeds."
+    },
+    {
+      "name": "cel_xsheet_clear_cell",
+      "description": "Clear an exposure cell at (column, frame) in the X-Sheet matrix."
+    },
+    {
+      "name": "cel_palette_isolate_swatch",
+      "description": "Isolate a specific swatch index for audit inspection or clear isolation."
+    },
+    {
+      "name": "cel_import_tnz",
+      "description": "Import an OpenToonz .tnz scene file directly into the project AST."
+    },
+    {
+      "name": "cel_export_tnz",
+      "description": "Export the active project as an OpenToonz .tnz scene file."
+    },
+    {
+      "name": "cel_import_tlv",
+      "description": "Decode and import an OpenToonz binary .tlv level into the project AST."
+    },
+    {
+      "name": "cel_configure_multiplane_camera",
+      "description": "Configure 3D multiplane camera rig and synthetic depth-of-field bokeh parameters."
+    },
+    {
+      "name": "cel_scan_ingest_batch",
+      "description": "Ingest a batch of scanned cels with automated peg deskew and O(1) Sauvola adaptive binarization."
+    },
+    {
+      "name": "cel_render_animation",
+      "description": "Render a deterministic anime-style animation to real PNG frames on disk, then assemble MP4/GIF with ffmpeg when available. This is the tool that produces visible pixels; cel_render_frame only returns metadata."
+    }
+  ]
+}

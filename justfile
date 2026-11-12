@@ -2,7 +2,7 @@
 set windows-powershell
 
 test:
-    cargo test --workspace
+    cargo test --workspace -- --test-threads=1
 
 lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -25,6 +25,14 @@ mcp:
 
 cli *ARGS:
     cargo run -p cel-mcp -- {{ARGS}}
+
+# Render the anime demo animation: real PNG frames + MP4/GIF (needs ffmpeg on PATH)
+demo:
+    cargo run -q -p cel-mcp -- render-animation --width 640 --height 360 --frames 48 --fps 24 --out demo-output\ghibli-animation --json
+
+# Open the rendered demo video in the default player
+demo-open:
+    Invoke-Item demo-output\ghibli-animation\animation.mp4
 
 # Build and stage dist/ (plain exes, installer, launcher zip, SHA256SUMS). Nothing is published.
 release-dry:

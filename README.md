@@ -6,6 +6,35 @@ Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio
 
 ---
 
+## Status: what is real, what is a shell (v1.2.0)
+
+This repo is explicit about the gap between the engine and the desktop UI.
+
+| Area | State |
+| :--- | :--- |
+| Rust engine (ink/paint raster, autogap fill, Sauvola binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` parse, multiplane math) | **Real**, unit-tested, zero unsafe |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server | **Real**; commands run engine code and return data |
+| `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
+| `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). |
+| Desktop UI (`cel-ui`) | **Prototype shell.** The 8-menu bar is styled, but menu actions only set a status string; they do not call the engine. The Stage viewport draws a placeholder circle, not the document. There is no timeline or playback yet. |
+
+### See a real animation now
+
+No external art assets required. Needs `ffmpeg` on `PATH`:
+
+```powershell
+just demo        # 48 frames -> demo-output/ghibli-animation/*.png + animation.mp4 + animation.gif
+just demo-open   # plays the MP4
+```
+
+### See the engine run the whole pipeline
+
+```powershell
+pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in demo-output/ghibli/
+```
+
+---
+
 ## Architecture & Tenets
 
 - **Separation of Concerns:** Headless core engine with functional, immutable frame states decoupled from the immediate-mode UI (`egui`).
@@ -84,8 +113,11 @@ CelCraft implements **Pattern 2: Viewport-Centric Craft Workstation** from the f
 ## Quick Start
 
 ```powershell
-# Run workspace tests
-cargo test --workspace
+# Re-render the anime demo animation (PNG + MP4/GIF)
+just demo
+
+# Run workspace tests (serialized: these tests share process-global state)
+cargo test --workspace -- --test-threads=1
 
 # Run clippy gates
 cargo clippy --workspace --all-targets --all-features -- -D warnings
