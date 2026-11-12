@@ -285,6 +285,42 @@ enum Cmd {
     },
     /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
     Mcp,
+    /// Save the active project to a .celcraft JSON file
+    SaveProject {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open a .celcraft project JSON file
+    OpenProject {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Paint a straight ink stroke onto a frame's paint layer
+    DrawStroke {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        x0: i32,
+        #[arg(long)]
+        y0: i32,
+        #[arg(long)]
+        x1: i32,
+        #[arg(long)]
+        y1: i32,
+        #[arg(long, default_value_t = 1)]
+        ink_style: u16,
+        #[arg(long, default_value_t = 255)]
+        ink_tone: u8,
+        /// Save the project to this .celcraft path after drawing (one process = one state)
+        #[arg(long)]
+        save: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Render a deterministic anime-style animation to real PNG frames (+ MP4/GIF via ffmpeg)
     RenderAnimation {
         #[arg(long, default_value_t = 640)]
@@ -681,6 +717,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let video = encode_video(&out, fps, width);
                 if let Some(obj) = result.as_object_mut() {
                     obj.insert("video".to_string(), video);
+                }
+            }
+            print_output(&result, json);
+        }
+        Cmd::SaveProject { path, json } => {
+            let res = rt().block_on(dispatch(Command::SaveProject { path }));
+            print_output(&res, json);
+        }
+        Cmd::OpenProject { path, json } => {
+            let res = rt().block_on(dispatch(Command::OpenProject { path }));
+            print_output(&res, json);
+        }
+        Cmd::DrawStroke {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            ink_style,
+            ink_tone,
+            save,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::DrawStroke {
+                frame,
+                x0,
+                y0,
+                x1,
+                y1,
+                ink_style,
+                ink_tone,
+            }));
+            let mut result = res;
+            if let Some(path) = save {
+                let saved = rt().block_on(dispatch(Command::SaveProject { path }));
+                if let Some(obj) = result.as_object_mut() {
+                    obj.insert("saved".to_string(), saved);
                 }
             }
             print_output(&result, json);

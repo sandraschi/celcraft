@@ -458,6 +458,54 @@ fn tools() -> &'static [Tool] {
                 output_dir: req_str(a, "output_dir")?,
             }),
         },
+        Tool {
+            name: "cel_save_project",
+            description: "Save the active project (palette, X-sheet, paint layers) to a .celcraft JSON file.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Destination .celcraft path" }
+            }), &["path"]),
+            build: |a| Ok(Command::SaveProject {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_open_project",
+            description: "Open a .celcraft project JSON file as the active project.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Source .celcraft path" }
+            }), &["path"]),
+            build: |a| Ok(Command::OpenProject {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_draw_stroke",
+            description: "Paint a straight ink stroke onto a frame's paint layer at project resolution.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "x0": { "type": "integer", "description": "Start X" },
+                "y0": { "type": "integer", "description": "Start Y" },
+                "x1": { "type": "integer", "description": "End X" },
+                "y1": { "type": "integer", "description": "End Y" },
+                "ink_style": { "type": "integer", "description": "Palette ink index (default 1)" },
+                "ink_tone": { "type": "integer", "description": "Ink coverage 0-255 (default 255)" }
+            }), &["frame", "x0", "y0", "x1", "y1"]),
+            build: |a| Ok(Command::DrawStroke {
+                frame: req_u32(a, "frame")?,
+                x0: req_i32(a, "x0")?,
+                y0: req_i32(a, "y0")?,
+                x1: req_i32(a, "x1")?,
+                y1: req_i32(a, "y1")?,
+                ink_style: req_u32(a, "ink_style").unwrap_or(1) as u16,
+                ink_tone: req_u32(a, "ink_tone").unwrap_or(255) as u8,
+            }),
+        },
+        Tool {
+            name: "cel_project_json",
+            description: "Return the active project as JSON (used for undo snapshots).",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::ProjectJson),
+        },
     ]
 }
 

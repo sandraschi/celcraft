@@ -153,6 +153,24 @@ pub enum Command {
         fps: f32,
         output_dir: String,
     },
+    /// Serialize the active project to JSON (used for undo snapshots).
+    ProjectJson,
+    /// Replace the active project from a JSON snapshot.
+    LoadProjectJson { project_json: String },
+    /// Save the active project to a `.celcraft` JSON file.
+    SaveProject { path: String },
+    /// Open a `.celcraft` project JSON file as the active project.
+    OpenProject { path: String },
+    /// Paint a straight ink stroke onto a frame's paint layer at project resolution.
+    DrawStroke {
+        frame: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        ink_style: u16,
+        ink_tone: u8,
+    },
 }
 
 /// Global active project store for in-process and CLI dispatching.
@@ -209,7 +227,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             "status": "ok",
             "app": "celcraft",
             "version": env!("CARGO_PKG_VERSION"),
-            "tier": "Tier 5: Studio Interoperability, Legacy Migration & 3D Multiplane Camera",
+            "tier": "Tier 6: Persistence & Paint (project files, ink strokes, undo)",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -851,6 +869,72 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "engine": "cel-tlv ink-over-paint composite -> PNG"
             })
         }
+        Command::ProjectJson => with_project(|p| match serde_json::to_value(p) {
+            Ok(v) => json!({ "status": "ok", "project": v }),
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        }),
+        Command::LoadProjectJson { project_json } => {
+            match serde_json::from_str::<Project>(&project_json) {
+                Ok(proj) => {
+                    let name = proj.name.clone();
+                    let frames = proj.canvases.len();
+                    let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
+                    *lock = Some(proj);
+                    json!({ "status": "ok", "project_name": name, "canvases": frames })
+                }
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            }
+        }
+        Command::SaveProject { path } => with_project(|p| match serde_json::to_string_pretty(p) {
+            Ok(text) => match std::fs::write(&path, text) {
+                Ok(()) => json!({
+                    "status": "ok",
+                    "path": path,
+                    "project_name": p.name,
+                    "canvases": p.canvases.len()
+                }),
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            },
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        }),
+        Command::OpenProject { path } => match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Project>(&text) {
+                Ok(proj) => {
+                    let name = proj.name.clone();
+                    let frames = proj.canvases.len();
+                    let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
+                    *lock = Some(proj);
+                    json!({ "status": "ok", "project_name": name, "canvases": frames, "path": path })
+                }
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            },
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
+        Command::DrawStroke {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            ink_style,
+            ink_tone,
+        } => with_project(|p| {
+            let (w, h) = (p.width, p.height);
+            let key = format!("paint_{frame}");
+            let canvas = p
+                .canvases
+                .entry(key.clone())
+                .or_insert_with(|| TlvCanvas::new(w, h));
+            canvas.draw_line(x0, y0, x1, y1, ink_style, ink_tone);
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": key,
+                "width": w,
+                "height": h,
+                "stroke": [x0, y0, x1, y1]
+            })
+        }),
     }
 }
 
@@ -869,7 +953,7 @@ mod tests {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
         assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
-        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 5"));
+        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 6"));
     }
 
     #[tokio::test]
@@ -1057,5 +1141,58 @@ mod tests {
         .await;
         assert_eq!(tlv_res["status"], "ok");
         assert_eq!(tlv_res["frames_imported"], 1);
+    }
+
+    #[tokio::test]
+    async fn test_project_save_open_roundtrip_and_draw_stroke() {
+        let _ = dispatch(Command::DemoScene {
+            preset: "ghibli".into(),
+        })
+        .await;
+
+        let stroke = dispatch(Command::DrawStroke {
+            frame: 3,
+            x0: 10,
+            y0: 10,
+            x1: 100,
+            y1: 40,
+            ink_style: 1,
+            ink_tone: 255,
+        })
+        .await;
+        assert_eq!(stroke["status"], "ok");
+        assert_eq!(stroke["canvas_key"], "paint_3");
+
+        let path =
+            std::env::temp_dir().join(format!("celcraft-test-{}.celcraft", std::process::id()));
+        let path_s = path.to_string_lossy().to_string();
+        let saved = dispatch(Command::SaveProject {
+            path: path_s.clone(),
+        })
+        .await;
+        assert_eq!(saved["status"], "ok");
+        assert!(saved["canvases"].as_u64().unwrap_or(0) >= 1);
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Blank".into(),
+            width: 640,
+            height: 360,
+            fps: 12.0,
+        })
+        .await;
+        let opened = dispatch(Command::OpenProject {
+            path: path_s.clone(),
+        })
+        .await;
+        assert_eq!(opened["status"], "ok");
+        assert!(opened["canvases"].as_u64().unwrap_or(0) >= 1);
+
+        let snap = dispatch(Command::ProjectJson).await;
+        assert_eq!(snap["status"], "ok");
+        let text = serde_json::to_string(&snap["project"]).unwrap_or_default();
+        let loaded = dispatch(Command::LoadProjectJson { project_json: text }).await;
+        assert_eq!(loaded["status"], "ok");
+
+        let _ = std::fs::remove_file(path);
     }
 }
