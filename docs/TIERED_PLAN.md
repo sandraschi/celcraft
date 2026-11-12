@@ -1,39 +1,39 @@
-# CelCraft — Tiered Execution Plan (Tiers 1–8)
+# CelCraft - Tiered Execution Plan (Tiers 1-8)
 
 **Document Version:** 1.4.0
-**Date:** 2026-11-11
+**Date:** 2026-11-12
 **Status:** Active
-**Execution Model:** 5-Tier ArtCraft Incremental Delivery
-**Fleet Standard:** [`standards/rust-artcraft/CONTAINMENT_AND_CRATES.md`](../../standards/rust-artcraft/CONTAINMENT_AND_CRATES.md) §1 Layer 4
+**Execution Model:** 8-Tier ArtCraft Incremental Delivery
+**Fleet Standard:** [`standards/rust-artcraft/CONTAINMENT_AND_CRATES.md`](../../standards/rust-artcraft/CONTAINMENT_AND_CRATES.md) section 1 Layer 4
 
 ---
 
 ## 1. Overview of Tiered Methodology
 
-Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoids giant, unverified monolithic builds. Instead, it advances through five explicit, verifiable tiers where each tier delivers functional, tested, zero-panic Rust code.
+Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoids giant, unverified monolithic builds. Instead, it advances through eight explicit, verifiable tiers where each tier delivers functional, tested, zero-panic Rust code.
 
 ```text
 [ Tier 1: Core Harness & Deterministic Oracles ]  --> v0.1.0
-      │
-      ▼
+      |
+      v
 [ Tier 2: Real Geometry, Fill & Binarization ]    --> v0.2.0
-      │
-      ▼
-[ Tier 3: GPU Render DAG & Audio Lip-Sync ]       --> v0.3.0
-      │
-      ▼
+      |
+      v
+[ Tier 3: Render DAG & Audio Lip-Sync ]          --> v0.3.0
+      |
+      v
 [ Tier 4: Desktop Workstation UI & Packaging ]    --> v1.0.0
-      │
-      ▼
+      |
+      v
 [ Tier 5: Studio Interop, Ingest & 3D Camera ]    --> v1.1.0
-      │
-      ▼
+      |
+      v
 [ Tier 6: Persistence & Paint ]                   --> v1.4.0
-      │
-      ▼
+      |
+      v
 [ Tier 7: Audio & Master Delivery ]               --> planned
-      │
-      ▼
+      |
+      v
 [ Tier 8: GPU Render Parity & Hardening ]         --> planned
 ```
 
@@ -84,7 +84,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 - [x] **Milestone 2.2: Scanline Flood Fill Engine (`cel-tlv`)**
   - Queue-based SIMD scanline fill algorithm.
   - Ink-edge coverage bleed (`ink_tone < 180`) and barrier halt rules.
-  - Dynamic Vector Tape Bézier segment rasterization into barrier masks.
+  - Dynamic Vector Tape Bezier segment rasterization into barrier masks.
 - [x] **Milestone 2.3: GTS Scan Alignment & Peg Registration (`cel-dsp`)**
   - Acme/Oxberry peg hole contour detection (center circle moments + outer slot aspect ratios).
   - Rigid affine registration matrix calculation and backward bilinear warping.
@@ -136,7 +136,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
   - Palette Studio: Real-time swatch recoloring, "Isolate Swatch" debug mode.
 - [x] **Milestone 4.3: Visual Regression & Snapshot Testing**
   - `egui_kittest` golden PNG widget snapshots in `cargo test`.
-  - Tofu (`□`) glyph guard scanning source code for missing font characters.
+  - Tofu (`o`) glyph guard scanning source code for missing font characters.
 - [x] **Milestone 4.4: Installer & Release Packaging**
   - Hand-written current-user NSIS installer (`installer/installer.nsi`) without admin UAC requirements.
   - Benchmark matrix (cold boot, memory footprint, binary size) documented in `README.md`.
@@ -188,7 +188,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 - [x] **Milestone 6.4: X-sheet writes (`cel-ui`)**
   - Grid cell clicks dispatch `XSheetSetCell` / `XSheetClearCell`.
 - [x] **Milestone 6.5: UI export (`cel-ui`)**
-  - File ▸ Render Animation writes PNG + MP4/GIF to `demo-output/ui-render`.
+  - File > Render Animation writes PNG + MP4/GIF to `demo-output/ui-render`.
 - **Tier 6 Verification Gate:**
   - Save/open round-trip test passes (palette + X-sheet + paint canvas count preserved).
   - Draw-stroke test creates `paint_<frame>` at project resolution.

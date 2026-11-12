@@ -1,8 +1,8 @@
-# CelCraft — System Architecture & Technical Specification
+# CelCraft - System Architecture & Technical Specification
 
 **Document Version:** 1.4.0
 **Date:** 2026-11-12
-**Status:** Active (capability claims match the implementation-status matrix in PRD §6)
+**Status:** Active (capability claims match the implementation-status matrix in PRD section 6)
 **Parent Standard:** [`standards/RUST_ARTCRAFT_STANDARD.md`](../../standards/RUST_ARTCRAFT_STANDARD.md)
 
 ---
@@ -19,30 +19,30 @@ CelCraft is built around three inviolable principles:
 ## 2. Workspace Crate Taxonomy
 
 ```text
-               ┌────────────────┐
-               │    cel-mcp     │  (L2: CLI + MCP stdio server)
-               └───────┬────────┘
-                       │
-       ┌───────────────┼───────────────┐
-       │                               │
-       ▼                               ▼
-┌──────────────┐               ┌──────────────┐
-│    cel-ui    │               │  cel-render  │  (CPU DAG & export)
-└──────┬───────┘               └──────┬───────┘
-       │                              │
-       └───────────────┬──────────────┘
-                       │
-                       ▼
-               ┌────────────────┐
-               │    cel-core    │  (L1: Document AST, Palettes, X-Sheet, Bus)
-               └───────┬────────┘
-                       │
-       ┌───────────────┼───────────────┐
-       │               │               │
-       ▼               ▼               ▼
-┌──────────────┐┌──────────────┐┌──────────────┐
-│   cel-tlv    ││   cel-dsp    ││  cel-audio   │
-└──────────────┘└──────────────┘└──────────────┘
+                 +----------------+
+                 |    cel-mcp     |  (L2: CLI + MCP stdio server)
+                 +-------+--------+
+                         |
+         +---------------+---------------+
+         |                               |
+         v                               v
+ +--------------+               +--------------+
+ |    cel-ui    |               |  cel-render  |  (CPU DAG & export)
+ +------+-------+               +------+-------+
+        |                              |
+        +--------------+---------------+
+                       |
+                       v
+               +----------------+
+               |    cel-core    |  (L1: Document AST, Palettes, X-Sheet, Bus)
+               +-------+--------+
+                       |
+       +---------------+---------------+
+       |               |               |
+       v               v               v
+ +--------------+ +--------------+ +--------------+
+ |   cel-tlv    | |   cel-dsp    | |  cel-audio   |
+ +--------------+ +--------------+ +--------------+
 ```
 
 | Crate | Layer | Primary Responsibilities |
@@ -70,10 +70,10 @@ Current delivery note: `wgpu` is present through `eframe` for window presentatio
  (0xF0000000) (0x0FF00000)        (0x000FFF00)          (0x000000FF)
 ```
 
-- **`ink_style` (Bits 0–11, 12 bits):** Swatch index from $1$ to $4095$. Value $0$ denotes empty / no line.
-- **`paint_style` (Bits 12–23, 12 bits):** Swatch index from $1$ to $4095$. Value $0$ denotes transparent / unpainted.
-- **`ink_tone` (Bits 24–27 + 28–31 overlap, 8 bits):** Anti-aliased edge coverage / alpha opacity ($0$ to $255$).
-- **`flags` (Bits 28–31, 4 bits):** Autogap barrier bit, region lock bit, protected contour bit.
+- **`ink_style` (Bits 0-11, 12 bits):** Swatch index from $1$ to $4095$. Value $0$ denotes empty / no line.
+- **`paint_style` (Bits 12-23, 12 bits):** Swatch index from $1$ to $4095$. Value $0$ denotes transparent / unpainted.
+- **`ink_tone` (Bits 24-27 + 28-31 overlap, 8 bits):** Anti-aliased edge coverage / alpha opacity ($0$ to $255$).
+- **`flags` (Bits 28-31, 4 bits):** Autogap barrier bit, region lock bit, protected contour bit.
 
 ### 3.2 Ink-Over-Paint Compositing Equation
 
@@ -112,7 +112,7 @@ The scanline fill algorithm traverses horizontal spans. For each pixel:
 ### 5.1 Acme / Oxberry Peg Registration
 Standard animation pegs use 3 punched holes:
 1. **Center Circular Hole:** Aspect ratio $\approx 1.0$, solidity $> 0.90$. Defines translation $(x_c, y_c)$.
-2. **Two Outer Rectangular Slots:** Aspect ratio $2.0–4.5$. The centroid line between slots defines rotation angle $\theta$.
+2. **Two Outer Rectangular Slots:** Aspect ratio $2.0-4.5$. The centroid line between slots defines rotation angle $\theta$.
 3. **Rigid Affine Warp:** Warps the scanned cel into absolute canvas coordinates with sub-pixel bilinear interpolation:
    $$\mathbf{M} = \begin{bmatrix} \cos\theta & -\sin\theta & x_c \\ \sin\theta & \cos\theta & y_c \\ 0 & 0 & 1 \end{bmatrix}$$
 

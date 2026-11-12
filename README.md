@@ -90,7 +90,7 @@ installer/
 ## Desktop Workstation Controls
 
 ### Spreadsheet Exposure Sheet (X-Sheet)
-- **`↑` / `↓`**: Move active frame selection.
+- **Up / Down**: Move active frame selection.
 - **`K`**: Mark active cell as Keyframe.
 - **`H`**: Toggle Hold status on exposure cell.
 - **`+` / `=`**: Extend exposure duration hold.

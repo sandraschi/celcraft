@@ -1,9 +1,9 @@
-# CelCraft — Product Requirements Document (PRD)
+# CelCraft - Product Requirements Document (PRD)
 
 **Project Name:** CelCraft
 **Document Version:** 1.4.0
 **Date:** 2026-11-12
-**Status:** Active (see §6 Implementation Status for what is built)
+**Status:** Active (see section 6 Implementation Status for what is built)
 **Author:** AI Agent / Antigravity Pair
 **Parent Framework:** Pure-Rust ArtCraft Architecture (`RUST_ARTCRAFT_STANDARD.md`)
 
@@ -12,7 +12,7 @@
 ## 1. Problem Statement & Opportunity
 
 ### 1.1 The Legacy OpenToonz Bottleneck
-For over two decades, high-end feature animation studios (most notably Studio Ghibli) relied on the Toonz Harlequin toolchain. In 2016, this was open-sourced as OpenToonz. While its core conceptual model—specifically the `.tlv` dual-channel indexed raster and scanned cel workflow—remains the gold standard for traditional 2D production, the software suffers from fatal legacy debt:
+For over two decades, high-end feature animation studios (most notably Studio Ghibli) relied on the Toonz Harlequin toolchain. In 2016, this was open-sourced as OpenToonz. While its core conceptual model-specifically the `.tlv` dual-channel indexed raster and scanned cel workflow-remains the gold standard for traditional 2D production, the software suffers from fatal legacy debt:
 - **Massive C/C++ Technical Debt:** Hundreds of thousands of lines of fragile, unmaintained C/C++ code with frequent crashes and unpredictable race conditions.
 - **Tightly Coupled UI Monolith:** The Qt-based interface is directly tangled with memory buffers and raster rendering, preventing headless automation, cloud rendering, or CLI pipelines.
 - **Painful User Experience:** Arcane menu systems, modal dialog traps, lack of keyboard-first ergonomics, and unintuitive exposure matrix editing.
@@ -40,9 +40,9 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 
 ### 3.1 Dual-Channel Raster Engine (`cel-tlv`)
 - **FR-TLV-01:** Pack each canvas pixel into a compact 32-bit bitfield:
-  - `ink_style` (12 bits: 1–4095; 0 = no line)
-  - `paint_style` (12 bits: 1–4095; 0 = transparent)
-  - `ink_tone` (8 bits: 0–255 anti-aliased edge coverage)
+  - `ink_style` (12 bits: 1-4095; 0 = no line)
+  - `paint_style` (12 bits: 1-4095; 0 = transparent)
+  - `ink_tone` (8 bits: 0-255 anti-aliased edge coverage)
   - `flags` (4 bits: barriers, edit locks)
 - **FR-TLV-02:** Provide constant-time ($O(1)$) palette lookup compositing using the ink-over-paint equation:
   $$\mathbf{C}_{\text{final}} = \operatorname{lerp}\left(\mathbf{C}_{\text{paint}}, \mathbf{C}_{\text{ink}}, \frac{\text{ink\_tone}}{255.0}\right)$$
@@ -51,12 +51,12 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
   - Bridge endpoints meeting distance ($d \le d_{\text{max}}$), forward cone ($\cos \theta_{\text{cone}}$), and opposing angle criteria.
   - Draw temporary virtual 1-bit barrier masks for flood fill containment.
 - **FR-TLV-04:** Queue-based scanline flood filling bleeding underneath anti-aliased edge pixels (`ink_tone < 180`) while halting on solid core lines or virtual barriers.
-- **FR-TLV-05:** Dynamic Vector Tape: Non-destructive quadratic Bézier guide segments projected into barrier masks during fills.
+- **FR-TLV-05:** Dynamic Vector Tape: Non-destructive quadratic Bezier guide segments projected into barrier masks during fills.
 
 ### 3.2 Digital Signal & Image Processing (`cel-dsp`)
 - **FR-DSP-01:** Automated Acme / Oxberry 3-peg registration:
   - Identify circular center hole (aspect ratio $\approx 1.0$, solidity $> 0.90$) for $(x_c, y_c)$ translation.
-  - Identify 2 horizontal outer slots (aspect ratio $2.0–4.5$) for baseline angle $\theta$.
+  - Identify 2 horizontal outer slots (aspect ratio $2.0-4.5$) for baseline angle $\theta$.
   - Apply rigid affine matrix $\mathbf{M}$ with bilinear backward sampling.
 - **FR-DSP-02:** Adaptive Sauvola Binarization:
   - Compute local mean $m(x,y)$ and standard deviation $s(x,y)$ in $O(1)$ constant time per pixel using vectorized Summed-Area Tables (SAT / Integral Images).
@@ -83,7 +83,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 - **FR-RND-04:** Apple ProRes 4444 export via high-throughput 10-bit raw (`yuva444p10le`) stdin streaming pipe to FFmpeg.
 
 ### 3.6 Desktop Workstation UI (`cel-ui`)
-- **FR-UI-01:** High-performance immediate-mode desktop UI (`egui` / `eframe`) rendering at 60–144 FPS via `wgpu`.
+- **FR-UI-01:** High-performance immediate-mode desktop UI (`egui` / `eframe`) rendering at 60-144 FPS via `wgpu`.
 - **FR-UI-02:** Spreadsheet Exposure Sheet: Non-modal keyboard shortcuts (`+`, `-`, `K`, `H`, `Delete`).
 - **FR-UI-03:** Ruler-integrated onion skinning handles with asymmetrical ghosting controls.
 - **FR-UI-04:** Stylus radial HUD: Contextual wheel under pen tip for fast tool switching.
@@ -141,7 +141,7 @@ Requirements above describe the target. This table states what is actually built
 |---|---|---|
 | `cel-tlv` raster, ink-over-paint, fill, autogap, vector tape | Implemented | Unit tests + CLI |
 | `cel-dsp` peg alignment, Sauvola SAT, optical flow | Implemented | Unit tests + CLI |
-| `cel-core` AST, palette, X-sheet, command bus | Implemented | — |
+| `cel-core` AST, palette, X-sheet, command bus | Implemented | - |
 | `cel-core` BLAKE3 content-addressed storage (FR-COR-04) | **Planned - Tier 7** | Requires `blake3`; see TIERED_PLAN 7.5 |
 | `cel-audio` LPC lip-sync analysis (FR-AUD-03) | Implemented | Produces A/I/U/E/O exposures |
 | `cel-audio` CPAL playback and waveform cache (FR-AUD-01/02) | **Planned - Tier 7** | Requires `cpal`; see TIERED_PLAN 7.1/7.2 |
@@ -156,6 +156,6 @@ Requirements above describe the target. This table states what is actually built
 | `cel-ui` onion skin (FR-UI-03) | Partial | Previous-frame texture overlay with opacity; no ruler-integrated handles |
 | Tier 6 persistence + paint (FR-PER-01..05) | Implemented | `.celcraft` is uncompressed JSON (compact format planned Tier 8); opening does not rebuild the preview paint overlay |
 
-Full feature parity remains the target: every requirement in §3 stays in scope. Tiers 7 and 8 are the remaining build-out; nothing has been dropped.
+Full feature parity remains the target: every requirement in section 3 stays in scope. Tiers 7 and 8 are the remaining build-out; nothing has been dropped.
 
 The verification gate for any claim in this table is `just gates` plus the specific CLI command named in the note.

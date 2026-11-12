@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 - README, PRD, ARCHITECTURE and the MCD mirror updated to 1.4.0 / Tier 6.
-- PRD gained §3.9 (Tier 6 requirements) and §6 (implementation-status matrix).
+- PRD gained section 3.9 (Tier 6 requirements) and section 6 (implementation-status matrix).
 - Corrected overclaims: CPAL playback, BLAKE3 CAS, wgpu compute passes, ProRes streaming and `egui_kittest` snapshots are now marked **planned Tier 7/8**, not removed. Tier 7 (Audio & Master Delivery) and Tier 8 (GPU Render Parity & Hardening) were added to the plan for full parity.
 
 ## [1.3.0] - 2026-11-12
@@ -67,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Spreadsheet Exposure Sheet (X-Sheet) Workstation (`cel-ui`):**
   - Interactive virtualized row/column grid displaying frame index, timecode (`MM:SS:FF`), level exposures, and audio mouth shapes.
-  - Non-modal studio hotkeys: `↑`/`↓` frame navigation, `K` keyframe mark, `H` hold toggle, `+`/`=` extend exposure hold, `-` contract exposure, `Delete`/`Backspace` clear exposure.
+  - Non-modal studio hotkeys: `Up`/`Down` frame navigation, `K` keyframe mark, `H` hold toggle, `+`/`=` extend exposure hold, `-` contract exposure, `Delete`/`Backspace` clear exposure.
   - Asymmetrical Onion Skinning overlay (backward red/amber ghosting, forward cyan/green ghosting) with distance-decayed alpha.
 - **Stage Viewport & Stylus Radial HUD (`cel-ui`):**
   - Contextual floating radial wheel menu opened under stylus/mouse pointer on secondary click for instant tool switching (Pen, Bucket, Tape, Picker, Eraser).
@@ -116,7 +116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Queue-based scanline flood fill bleeding underneath semi-transparent edge pixels (`ink_tone < 180`) to eliminate white fringing.
   - Halts upon solid ink cores (`ink_tone >= 180`) and virtual barrier mask pixels.
 - **Dynamic Vector Tape (`cel-tlv`):**
-  - Non-destructive quadratic Bézier guide segments projected into `BarrierMask` to guide fills without modifying raw raster linework.
+  - Non-destructive quadratic Bezier guide segments projected into `BarrierMask` to guide fills without modifying raw raster linework.
 - **Acme/Oxberry Peg Hole Registration & Affine Warping (`cel-dsp`):**
   - Rigid affine transformation matrix derivation $[a, b, tx, c, d, ty]$ from peg hole centroids.
   - Backward bilinear interpolation warping (`warp_affine_bilinear`) with sub-pixel sampling.
