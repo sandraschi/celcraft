@@ -5,6 +5,22 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-11-12
+### Added
+- **Project persistence (`cel-core`, `cel-mcp`):** `Command::SaveProject`, `OpenProject`, `ProjectJson`, `LoadProjectJson`. CLI `save-project` / `open-project`; MCP `cel_save_project`, `cel_open_project`, `cel_project_json`. Project (palette, X-sheet, paint layers) round-trips as `.celcraft` JSON; covered by a save/open test.
+- **Ink painting (`cel-core`, `cel-mcp`, `cel-ui`):** `Command::DrawStroke`, CLI `draw-stroke`, MCP `cel_draw_stroke`. The Pen tool paints on the Stage with a live preview and dispatches every segment to the engine at project resolution (`paint_<frame>` canvas).
+- **Undo / redo in the UI:** Ctrl+Z / Ctrl+Y (and Edit menu) snapshot the project JSON plus the preview canvas, 20 steps deep.
+- **File actions that do work:** Save Project, Open Project, and Render Animation (writes PNG frames + MP4/GIF to `demo-output/ui-render`).
+- **X-sheet cell clicks now write the engine** (`XSheetSetCell` / `XSheetClearCell`), not just the local mirror.
+
+### Changed
+- Fake File-menu export items removed: "Export OpenEXR" replaced by real Render Animation; the ProRes item is labelled metadata-only.
+- Version 1.4.0.
+
+### Known limitations
+- Open Project restores engine state but does not rebuild the on-screen preview paint layer from the file.
+- Strokes are persisted at project resolution while the preview is 560x315, so reopening a project shows the strokes through the engine but not in the preview overlay.
+
 ## [1.3.0] - 2026-11-12
 ### Added
 - **Desktop UI is wired to the engine (`cel-ui`):** menu actions now dispatch real `Command`s instead of only setting status text. Covered: New Project, Seed Preset (all three oracles), Export TNZ, Zoom, every Commands-menu pass (normal map, optical flow, LPC lip-sync, peg align, Sauvola binarize, scan batch, multiplane camera, render frame), Modify engine actions (autogap, flood fill, swatch isolate), Insert actions (keyframe, inbetween, vector tape, dialogue audio, peg scan), and X-sheet set/clear/hold.

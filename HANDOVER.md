@@ -1,42 +1,41 @@
 # CelCraft — Session Handover
 
 **Date:** 2026-11-12
-**Version:** 1.3.0
-**Status:** engine and desktop UI are both real; a few file/edit actions are still unimplemented (and say so)
+**Version:** 1.4.0
+**Status:** Tier 6 complete (persistence + paint). Engine, CLI, MCP and desktop UI are all real; one documented limitation remains around reopening the preview overlay.
 
 ---
 
 ## 1. What is real
 
-- **Engine crates** (`cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-core`): real, unit-tested, zero unsafe, clippy clean. Ink/paint raster, autogap fill, Sauvola binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` parse/export, multiplane math.
-- **CLI + MCP**: every subcommand runs engine code and returns data. `cel-mcp mcp` speaks JSON-RPC 2024-11-05 over stdio (25 tools).
-- **`render-animation`**: writes real `frame_NNNN.png` and assembles `animation.mp4` / `animation.gif` with ffmpeg.
-- **Desktop UI (`cel-ui`, since 1.3.0)**: menu actions dispatch real `Command`s; the Stage viewport renders engine frames; the timeline plays at the project fps; onion skin and zoom work.
+- **Engine crates** (`cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-core`): real, unit-tested, zero unsafe, clippy clean.
+- **CLI + MCP**: every subcommand/tool runs engine code. MCP has 29 tools (incl. `cel_save_project`, `cel_open_project`, `cel_draw_stroke`, `cel_project_json`, `cel_render_animation`).
+- **Persistence**: `.celcraft` JSON round-trips palette, X-sheet and paint layers (`SaveProject` / `OpenProject`, tested).
+- **Painting**: `DrawStroke` writes ink into `paint_<frame>` at project resolution; the UI Pen previews and dispatches each segment.
+- **Desktop UI**: menus dispatch real commands; Stage renders engine frames; timeline plays at project fps; undo/redo (project + preview, 20 deep); Save/Open; Render Animation writes PNG + MP4/GIF; X-sheet clicks write the engine.
+- **`render-animation`**: writes real PNG frames and assembles MP4/GIF via ffmpeg.
 
-## 2. What is still NOT real (do not claim otherwise)
+## 2. What is still NOT real
 
-- **Edit menu**: Undo / Redo / Cut / Copy / Paste / Select All are not implemented. They still only set a status string.
-- **File menu**: Open Project, Save, Save As, Import TNZ / TLV have no file dialog or project file format. They require a path and are not implemented in the UI (the CLI can do TNZ/TLV via `--path` / `--hex`).
-- **X-sheet grid cells** still edit the UI mirror; the engine is updated when you use the menu/hotkey exposure actions, not by clicking a cell.
-- `render-frame` writes no pixels; it returns `metadata_only` (use `render-animation`).
+- **Open Project does not rebuild the on-screen preview paint overlay.** Engine state (including strokes) is restored and persists on the next save, but the 560×315 preview canvas is cleared on open.
+- **No file picker.** Save/Open use the fixed path `demo-output/project.celcraft`.
+- **No layer system.** Painting writes one ink layer per frame at project resolution; there is no separate paint (colour) channel authored from the UI yet.
+- **`render-frame`** writes no pixels (`metadata_only`); use `render-animation`.
 
 ## 3. Last concrete actions (2026-11-12)
 
-- Committed the 1.2.0 work (renderer, honest render-frame, version single-source, docs, demo recipe, release artifacts).
-- **1.3.0: wired the UI to the engine.**
-  - New `CelApp::engine()` dispatches in-process via a lazy `Runtime`; menu actions report the command and result.
-  - `refresh_stage()` renders the current frame through `cel_core::animation` into an egui texture; the old placeholder circle and fake onion ghosts are gone.
-  - Timeline: play/pause, `|<` `<` `>` `>|`, frame slider, fps, timecode; playback advances the frame on `stable_dt` and calls `request_repaint`.
-  - Real onion skin uses a second texture for the previous frame; zoom controls the stage image size.
-  - Wired: Seed Preset ×3, New Project, Export TNZ, Zoom, all Commands-menu passes, Modify (autogap, flood fill, isolate), Insert (keyframe, inbetween, vector tape, audio, peg), X-sheet set/clear/hold.
+- Tier 6 (v1.4.0): added `ProjectJson`, `LoadProjectJson`, `SaveProject`, `OpenProject`, `DrawStroke` to the core command bus with tests; CLI and MCP surfaces for all of them.
+- UI: Pen painting with live preview and engine dispatch; undo/redo snapshots; Save/Open; Render Animation; X-sheet cell writes.
+- Fixed a README mojibake (middle dot) and version drift; README now states 1.4.0.
 
 ## 4. Next step
 
-- Implement a project file format (save/open) and undo/redo.
-- Make X-sheet cell clicks dispatch `XSheetSetCell` / `XSheetClearCell` directly so the grid is the document.
-- Optional: render the stage at the real project resolution with a GPU path instead of the fixed 560×315 CPU preview.
+- Rebuild the preview paint layer from a loaded project (read `paint_<frame>` through a lightweight canvas accessor instead of JSON).
+- Add a real file dialog (e.g. `rfd`) so Save/Open stop using a fixed path.
+- Split ink and paint channels in the UI: Bucket fills the paint channel, Pen writes ink.
+- Multi-layer compositing per frame.
 
 ## 5. Deliberately not done
 
 - No cloud/remote rendering; CelCraft stays 100% local.
-- No external art assets. The fal.ai key is currently rejected (`bad_settings`); the $5 asset budget is untouched. The demo uses the deterministic in-engine composition only.
+- No external art assets. The fal.ai key is currently rejected (`bad_settings`); the $5 asset budget is untouched.

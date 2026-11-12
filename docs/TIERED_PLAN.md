@@ -1,6 +1,6 @@
-# CelCraft — Tiered Execution Plan (Tiers 1–5)
+# CelCraft — Tiered Execution Plan (Tiers 1–6)
 
-**Document Version:** 1.1.0
+**Document Version:** 1.4.0
 **Date:** 2026-11-11
 **Status:** Active
 **Execution Model:** 5-Tier ArtCraft Incremental Delivery
@@ -26,6 +26,9 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
       │
       ▼
 [ Tier 5: Studio Interop, Ingest & 3D Camera ]    --> v1.1.0
+      │
+      ▼
+[ Tier 6: Persistence & Paint ]                   --> v1.4.0
 ```
 
 ---
@@ -162,3 +165,27 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
   - Multiplane camera renders foreground/background parallax with depth-of-field blur.
   - Headless scan batch watcher processes 10 frames in $< 500 \text{ ms}$.
   - All workspace tests and clippy gates green.
+
+---
+
+### Tier 6: Persistence & Paint (`v1.4.0`)
+*Focus: a project file format, real ink painting, undo/redo, and making the desktop UI's file/edit actions genuine.*
+
+- [x] **Milestone 6.1: Project file format (`cel-core`, `cel-mcp`)**
+  - `SaveProject` / `OpenProject` / `ProjectJson` / `LoadProjectJson` commands; `.celcraft` JSON round-trips palette, X-sheet, and paint layers.
+  - CLI `save-project` / `open-project`; MCP `cel_save_project` / `cel_open_project` / `cel_project_json`.
+- [x] **Milestone 6.2: Ink painting (`cel-core`, `cel-mcp`, `cel-ui`)**
+  - `DrawStroke` command writes a straight ink stroke into a frame's `paint_<frame>` canvas at project resolution.
+  - CLI `draw-stroke`; MCP `cel_draw_stroke`; Pen tool in the Stage previews and dispatches each segment.
+- [x] **Milestone 6.3: Undo / redo (`cel-ui`)**
+  - Project JSON + preview canvas snapshots, 20 deep; Ctrl+Z / Ctrl+Y and Edit menu.
+- [x] **Milestone 6.4: X-sheet writes (`cel-ui`)**
+  - Grid cell clicks dispatch `XSheetSetCell` / `XSheetClearCell`.
+- [x] **Milestone 6.5: UI export (`cel-ui`)**
+  - File ▸ Render Animation writes PNG + MP4/GIF to `demo-output/ui-render`.
+- **Tier 6 Verification Gate:**
+  - Save/open round-trip test passes (palette + X-sheet + paint canvas count preserved).
+  - Draw-stroke test creates `paint_<frame>` at project resolution.
+  - Workspace tests, clippy `-D warnings`, and fmt all green; smoke test green.
+
+**Known limitation carried forward:** Open Project restores engine state but does not rebuild the on-screen preview paint overlay from the file.

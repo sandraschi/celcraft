@@ -1,12 +1,12 @@
 # CelCraft
 
-**Version 1.3.0** · Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 1.4.0** · Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
 ---
 
-## Status: what is real, what is a shell (v1.3.0)
+## Status: what is real, what is a shell (v1.4.0)
 
 This repo is explicit about the gap between the engine and the desktop UI.
 
@@ -16,7 +16,7 @@ This repo is explicit about the gap between the engine and the desktop UI.
 | CLI (`cel-mcp <cmd> --json`) and MCP stdio server | **Real**; commands run engine code and return data |
 | `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
 | `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). |
-| Desktop UI (`cel-ui`) | **Wired (v1.3.0).** Menus dispatch real commands, the Stage renders engine frames, and the timeline plays at the project fps. Edit / save / open-file items are still unimplemented and say so. |
+| Desktop UI (`cel-ui`) | **Wired.** Menus dispatch real commands; the Stage renders engine frames; the Pen paints (persisted via `DrawStroke`); undo/redo, save/open and Render Animation work; the timeline plays at the project fps. Remaining mock: none labelled; open-project does not rebuild the preview paint overlay. |
 
 ### See a real animation now
 

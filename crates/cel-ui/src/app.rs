@@ -76,6 +76,18 @@ pub struct CelApp {
     onion_texture: Option<egui::TextureHandle>,
     tex_frame: u32,
     tex_total: u32,
+
+    // Tier 6: paint preview, undo/redo, persistence
+    paint: Option<cel_tlv::TlvCanvas>,
+    paint_frame: u32,
+    paint_rev: u32,
+    tex_rev: u32,
+    stroke_last: Option<Pos2>,
+    undo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
+    redo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
+    save_path: String,
+    project_w: u32,
+    project_h: u32,
 }
 
 impl Default for CelApp {
@@ -154,6 +166,16 @@ impl Default for CelApp {
             onion_texture: None,
             tex_frame: 0,
             tex_total: 0,
+            paint: None,
+            paint_frame: 0,
+            paint_rev: 0,
+            tex_rev: 0,
+            stroke_last: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            save_path: "demo-output/project.celcraft".into(),
+            project_w: 1920,
+            project_h: 1080,
         }
     }
 }
@@ -185,6 +207,7 @@ impl CelApp {
         if self.texture.is_some()
             && self.tex_frame == self.current_frame
             && self.tex_total == self.total_frames
+            && self.tex_rev == self.paint_rev
         {
             return;
         }
@@ -192,12 +215,32 @@ impl CelApp {
         let palette = animation::composition_palette();
         let idx = self.current_frame.saturating_sub(1);
         let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &palette);
-        let rgba = animation::composite_rgba(&canvas, &palette);
+        let mut rgba = animation::composite_rgba(&canvas, &palette);
+
+        // Tier 6: alpha-blend the painted layer over the procedural background.
+        if let Some(pc) = &self.paint {
+            if self.paint_frame == self.current_frame {
+                let overlay = animation::composite_rgba(pc, &palette);
+                for (dst, src) in rgba.chunks_mut(4).zip(overlay.chunks(4)) {
+                    let a = src[3] as u32;
+                    if a == 0 {
+                        continue;
+                    }
+                    let inv = 255 - a;
+                    dst[0] = ((dst[0] as u32 * inv + src[0] as u32 * a) / 255) as u8;
+                    dst[1] = ((dst[1] as u32 * inv + src[1] as u32 * a) / 255) as u8;
+                    dst[2] = ((dst[2] as u32 * inv + src[2] as u32 * a) / 255) as u8;
+                    dst[3] = 255;
+                }
+            }
+        }
+
         let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
         self.texture =
             Some(ctx.load_texture("celcraft-stage", image, egui::TextureOptions::LINEAR));
         self.tex_frame = self.current_frame;
         self.tex_total = self.total_frames;
+        self.tex_rev = self.paint_rev;
 
         // Onion skin: render the previous frame (if any) into its own texture.
         self.onion_texture = if self.onion_skin_enabled && self.current_frame > 1 {
@@ -211,6 +254,53 @@ impl CelApp {
         } else {
             None
         };
+    }
+
+    /// Snapshot the project + preview before an edit, for undo.
+    fn push_undo_snapshot(&mut self) {
+        if let Some(current) = self.current_project_json() {
+            self.undo_stack.push((current, self.paint.clone()));
+            if self.undo_stack.len() > 20 {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+    }
+
+    fn current_project_json(&mut self) -> Option<String> {
+        self.engine(Command::ProjectJson)
+            .and_then(|res| res.get("project").cloned())
+            .and_then(|p| serde_json::to_string(&p).ok())
+    }
+
+    fn undo(&mut self) {
+        let Some((json, paint)) = self.undo_stack.pop() else {
+            self.status_text = "Nothing to undo".into();
+            return;
+        };
+        if let Some(current) = self.current_project_json() {
+            self.redo_stack.push((current, self.paint.clone()));
+        }
+        let _ = self.engine(Command::LoadProjectJson { project_json: json });
+        self.paint = paint;
+        self.paint_frame = self.current_frame;
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        self.status_text = "Undo: project + preview restored".into();
+    }
+
+    fn redo(&mut self) {
+        let Some((json, paint)) = self.redo_stack.pop() else {
+            self.status_text = "Nothing to redo".into();
+            return;
+        };
+        if let Some(current) = self.current_project_json() {
+            self.undo_stack.push((current, self.paint.clone()));
+        }
+        let _ = self.engine(Command::LoadProjectJson { project_json: json });
+        self.paint = paint;
+        self.paint_frame = self.current_frame;
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        self.status_text = "Redo applied".into();
     }
 
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -269,7 +359,7 @@ impl CelApp {
         }
 
         eprintln!(
-            "cel-ui: smoke test green (Tier 1 + 2 + 3 + 4 + 5 in-process dispatch parity verified)"
+            "cel-ui: smoke test green (Tier 1 + 2 + 3 + 4 + 5 + 6 in-process dispatch parity verified)"
         );
         0
     }
@@ -614,6 +704,15 @@ impl eframe::App for CelApp {
             if i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::P) {
                 self.active_dialog = Some(ActiveDialog::CommandPalette);
             }
+            // Undo / redo
+            if i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z) {
+                self.undo();
+            }
+            if (i.modifiers.command && i.key_pressed(egui::Key::Y))
+                || (i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z))
+            {
+                self.redo();
+            }
             // Keyboard shortcuts cheat sheet: Ctrl+/ or F1
             if (i.modifiers.command && i.key_pressed(egui::Key::Slash))
                 || i.key_pressed(egui::Key::F1)
@@ -631,6 +730,10 @@ impl eframe::App for CelApp {
                         self.project_name = "Untitled".into();
                         self.total_frames = 24;
                         self.current_frame = 1;
+                        self.project_w = 1920;
+                        self.project_h = 1080;
+                        self.paint = None;
+                        self.paint_rev = self.paint_rev.wrapping_add(1);
                         let _ = self.engine(Command::ProjectNew {
                             name: "Untitled".into(),
                             width: 1920,
@@ -639,8 +742,23 @@ impl eframe::App for CelApp {
                         });
                         ui.close();
                     }
-                    if ui.button("Open Project...").clicked() {
-                        self.status_text = "File ▸ Open Project".into();
+                    if ui
+                        .button("Open Project... (demo-output/project.celcraft)")
+                        .clicked()
+                    {
+                        let path = self.save_path.clone();
+                        let res = self.engine(Command::OpenProject { path });
+                        if let Some(r) = res {
+                            if r["status"] == "ok" {
+                                self.paint = None;
+                                self.paint_frame = 0;
+                                self.paint_rev = self.paint_rev.wrapping_add(1);
+                                if let Some(name) = r["project_name"].as_str() {
+                                    self.project_name = name.to_string();
+                                }
+                                self.current_frame = 1;
+                            }
+                        }
                         ui.close();
                     }
                     ui.menu_button("Seed Preset", |ui| {
@@ -649,6 +767,10 @@ impl eframe::App for CelApp {
                             self.resolution = "1920x1080".into();
                             self.total_frames = 24;
                             self.current_frame = 1;
+                            self.project_w = 1920;
+                            self.project_h = 1080;
+                            self.paint = None;
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::DemoScene {
                                 preset: "ghibli".into(),
                             });
@@ -659,6 +781,10 @@ impl eframe::App for CelApp {
                             self.resolution = "3840x2160".into();
                             self.total_frames = 24;
                             self.current_frame = 1;
+                            self.project_w = 3840;
+                            self.project_h = 2160;
+                            self.paint = None;
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::DemoScene {
                                 preset: "cyberpunk".into(),
                             });
@@ -669,6 +795,10 @@ impl eframe::App for CelApp {
                             self.resolution = "1920x1080".into();
                             self.total_frames = 24;
                             self.current_frame = 1;
+                            self.project_w = 1920;
+                            self.project_h = 1080;
+                            self.paint = None;
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::DemoScene {
                                 preset: "retro80s".into(),
                             });
@@ -677,21 +807,35 @@ impl eframe::App for CelApp {
                     });
                     ui.separator();
                     if ui.button("Save Project (Ctrl+S)").clicked() {
-                        self.status_text = "Saved project in-place".into();
+                        let path = self.save_path.clone();
+                        let _ = self.engine(Command::SaveProject { path });
                         ui.close();
                     }
-                    if ui.button("Save As...").clicked() {
-                        self.status_text = "File ▸ Save As...".into();
+                    if ui
+                        .button("Save As... (demo-output/project.celcraft)")
+                        .clicked()
+                    {
+                        let path = self.save_path.clone();
+                        let _ = self.engine(Command::SaveProject { path });
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Export OpenEXR 16F... (Ctrl+E)").clicked() {
-                        self.status_text = "Exported composite frame to OpenEXR 16F".into();
+                    if ui.button("Render Animation (PNG + MP4)...").clicked() {
+                        let _ = self.engine(Command::RenderAnimation {
+                            width: 640,
+                            height: 360,
+                            frame_count: self.total_frames,
+                            fps: self.fps,
+                            output_dir: "demo-output/ui-render".into(),
+                        });
                         ui.close();
                     }
-                    if ui.button("Pipe ProRes 4444 to FFmpeg...").clicked() {
-                        self.status_text =
-                            "Streaming uncompressed 10-bit raw to FFmpeg stdin".into();
+                    if ui.button("ProRes pipe config (metadata only)").clicked() {
+                        let _ = self.engine(Command::RenderFrame {
+                            frame_number: self.current_frame,
+                            format: "prores".into(),
+                            enable_normal_map: self.normal_map_enabled,
+                        });
                         ui.close();
                     }
                     ui.separator();
@@ -716,11 +860,11 @@ impl eframe::App for CelApp {
                 // 2. Edit Menu
                 ui.menu_button("Edit", |ui| {
                     if ui.button("Undo (Ctrl+Z)").clicked() {
-                        self.status_text = "Edit ▸ Undo".into();
+                        self.undo();
                         ui.close();
                     }
                     if ui.button("Redo (Ctrl+Y)").clicked() {
-                        self.status_text = "Edit ▸ Redo".into();
+                        self.redo();
                         ui.close();
                     }
                     ui.separator();
@@ -1250,7 +1394,8 @@ impl eframe::App for CelApp {
 
             // Real engine pixels: render the current frame through cel_core::animation.
             self.refresh_stage(ui.ctx());
-            if let Some(tex) = &self.texture {
+            let tex_id = self.texture.as_ref().map(|t| t.id());
+            if let Some(tex_id) = tex_id {
                 let uv = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
                 let aspect = 16.0 / 9.0;
                 let mut draw_w = rect.width().min(rect.height() * aspect) * self.zoom;
@@ -1261,12 +1406,62 @@ impl eframe::App for CelApp {
                 }
                 let image_rect =
                     egui::Rect::from_center_size(rect.center(), Vec2::new(draw_w, draw_h));
-                painter.image(tex.id(), image_rect, uv, Color32::WHITE);
+                painter.image(tex_id, image_rect, uv, Color32::WHITE);
+
+                // Tier 6: pen drawing writes a real stroke into the project paint layer.
+                if self.selected_tool == "Pen" {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if response.drag_started() && image_rect.contains(pos) {
+                            self.push_undo_snapshot();
+                            self.stroke_last = None;
+                        }
+                        if (response.dragged() || response.drag_started())
+                            && image_rect.contains(pos)
+                        {
+                            let u =
+                                ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
+                            let v =
+                                ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
+                            let cx = (u * 559.0) as i32;
+                            let cy = (v * 314.0) as i32;
+                            if self.paint.is_none() || self.paint_frame != self.current_frame {
+                                self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
+                                self.paint_frame = self.current_frame;
+                                self.stroke_last = None;
+                            }
+                            let (lx, ly) = match self.stroke_last {
+                                Some(p) => (p.x as i32, p.y as i32),
+                                None => (cx, cy),
+                            };
+                            if let Some(pc) = self.paint.as_mut() {
+                                pc.draw_line(lx, ly, cx, cy, 1, 255);
+                            }
+                            self.stroke_last = Some(Pos2::new(cx as f32, cy as f32));
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
+
+                            let sx = self.project_w as f32 / 560.0;
+                            let sy = self.project_h as f32 / 315.0;
+                            let _ = self.engine(Command::DrawStroke {
+                                frame: self.current_frame,
+                                x0: (lx as f32 * sx) as i32,
+                                y0: (ly as f32 * sy) as i32,
+                                x1: (cx as f32 * sx) as i32,
+                                y1: (cy as f32 * sy) as i32,
+                                ink_style: 1,
+                                ink_tone: 255,
+                            });
+                        }
+                        if response.drag_stopped() {
+                            self.stroke_last = None;
+                        }
+                    }
+                }
+
                 // Real onion skin: the previous frame, drawn translucent on top.
                 if self.onion_skin_enabled {
-                    if let Some(prev) = &self.onion_texture {
+                    if let Some(prev) = self.onion_texture.as_ref().map(|t| t.id()) {
                         painter.image(
-                            prev.id(),
+                            prev,
                             image_rect,
                             uv,
                             Color32::from_rgba_unmultiplied(255, 255, 255, 70),
@@ -1459,7 +1654,26 @@ impl eframe::App for CelApp {
                             if btn.clicked() {
                                 self.current_frame = f;
                                 self.selected_column = c_idx;
-                                self.status_text = format!("Selected Frame {f}, Col {}", self.columns[c_idx]);
+                                let col = self
+                                    .columns
+                                    .get(c_idx)
+                                    .cloned()
+                                    .unwrap_or_else(|| "Col_A".to_string());
+                                if cell_info.is_some() {
+                                    self.exposures.remove(&(f, c_idx));
+                                    let _ = self.engine(Command::XSheetClearCell {
+                                        column: col,
+                                        frame: f,
+                                    });
+                                } else {
+                                    self.exposures.insert((f, c_idx), (f, false));
+                                    let _ = self.engine(Command::XSheetSetCell {
+                                        column: col,
+                                        frame: f,
+                                        level_frame: f,
+                                        is_hold: false,
+                                    });
+                                }
                             }
                         }
 
