@@ -7,6 +7,14 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod playback;
+pub mod wav;
+pub mod waveform;
+
+pub use playback::{is_playing, play, stop};
+pub use wav::{parse_wav, read_wav, write_demo_wav, WavAudio};
+pub use waveform::{peaks, WavePeak};
+
 #[derive(Error, Debug, Clone, PartialEq)]
 pub enum AudioError {
     #[error("audio sample buffer is empty")]
@@ -15,6 +23,12 @@ pub enum AudioError {
     InvalidSampleRate(u32),
     #[error("invalid frame rate: {0} fps")]
     InvalidFps(f32),
+    #[error("could not decode audio: {0}")]
+    DecodeFailed(String),
+    #[error("audio device unavailable: {0}")]
+    DeviceUnavailable(String),
+    #[error("playback failed: {0}")]
+    PlaybackFailed(String),
 }
 
 /// Traditional 5-shape anime mouth phoneme levels.

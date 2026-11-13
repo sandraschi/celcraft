@@ -321,6 +321,85 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Write one frame as OpenEXR 16-bit float
+    ExportExr {
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
+        #[arg(long, default_value_t = 24)]
+        total_frames: u32,
+        #[arg(long, default_value_t = 640)]
+        width: u32,
+        #[arg(long, default_value_t = 360)]
+        height: u32,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stream the rendered sequence to FFmpeg as ProRes 4444
+    ExportProRes {
+        #[arg(long, default_value_t = 640)]
+        width: u32,
+        #[arg(long, default_value_t = 360)]
+        height: u32,
+        #[arg(long, default_value_t = 48)]
+        frames: u32,
+        #[arg(long, default_value_t = 24.0)]
+        fps: f32,
+        #[arg(long, default_value = "demo-output/master.mov")]
+        out: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write a synthetic speech-like dialogue WAV
+    WriteDemoWav {
+        #[arg(long, default_value = "demo-output/dialogue.wav")]
+        path: String,
+        #[arg(long, default_value_t = 2.0)]
+        seconds: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Decode a WAV and print waveform peaks
+    AudioWaveform {
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value_t = 128)]
+        buckets: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Decode a WAV and write LPC lip-sync exposures into an X-sheet column
+    AudioLipSync {
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value_t = 24.0)]
+        fps: f32,
+        #[arg(long, default_value = "Dialogue")]
+        column: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Play a WAV through the default output device
+    PlayAudio {
+        #[arg(long)]
+        path: String,
+        /// Block for the clip duration so the process does not exit mid-playback
+        #[arg(long)]
+        wait: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop audio playback
+    StopAudio {
+        #[arg(long)]
+        json: bool,
+    },
+    /// BLAKE3 content-address the project canvases and report duplicates
+    CasIndex {
+        #[arg(long)]
+        json: bool,
+    },
     /// Render a deterministic anime-style animation to real PNG frames (+ MP4/GIF via ffmpeg)
     RenderAnimation {
         #[arg(long, default_value_t = 640)]
@@ -412,6 +491,20 @@ fn encode_video(dir: &str, fps: f32, width: u32) -> Value {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Clap's help tree for the full subcommand set needs more than the default
+    // Windows main-thread stack; run the CLI on a larger stack.
+    let handle = std::thread::Builder::new()
+        .name("cel-mcp-main".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| real_main().map_err(|e| e.to_string()))?;
+    match handle.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(e.into()),
+        Err(_) => Err("cel-mcp main thread panicked".into()),
+    }
+}
+
+fn real_main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Mcp => {
@@ -757,6 +850,83 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             print_output(&result, json);
+        }
+        Cmd::ExportExr {
+            frame,
+            total_frames,
+            width,
+            height,
+            path,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ExportExr {
+                frame,
+                total_frames,
+                width,
+                height,
+                path,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExportProRes {
+            width,
+            height,
+            frames,
+            fps,
+            out,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ExportProRes {
+                width,
+                height,
+                frame_count: frames,
+                fps,
+                output_path: out,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::WriteDemoWav {
+            path,
+            seconds,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::WriteDemoWav { path, seconds }));
+            print_output(&res, json);
+        }
+        Cmd::AudioWaveform {
+            path,
+            buckets,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AudioWaveform { path, buckets }));
+            print_output(&res, json);
+        }
+        Cmd::AudioLipSync {
+            path,
+            fps,
+            column,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AudioLipSyncWav { path, fps, column }));
+            print_output(&res, json);
+        }
+        Cmd::PlayAudio { path, wait, json } => {
+            let res = rt().block_on(dispatch(Command::PlayAudio { path }));
+            if wait && res["status"] == "ok" {
+                let samples = res["samples"].as_u64().unwrap_or(0) as f64;
+                let rate = res["sample_rate"].as_u64().unwrap_or(16_000).max(1) as f64;
+                let secs = (samples / rate).clamp(0.0, 60.0);
+                std::thread::sleep(std::time::Duration::from_secs_f64(secs));
+            }
+            print_output(&res, json);
+        }
+        Cmd::StopAudio { json } => {
+            let res = rt().block_on(dispatch(Command::StopAudio));
+            print_output(&res, json);
+        }
+        Cmd::CasIndex { json } => {
+            let res = rt().block_on(dispatch(Command::CasIndex));
+            print_output(&res, json);
         }
     }
 

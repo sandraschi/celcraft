@@ -506,6 +506,102 @@ fn tools() -> &'static [Tool] {
             schema: || obj(json!({}), &[]),
             build: |_| Ok(Command::ProjectJson),
         },
+        Tool {
+            name: "cel_export_exr",
+            description: "Write one rendered frame as OpenEXR 16-bit float.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Frame number (default 1)" },
+                "total_frames": { "type": "integer", "description": "Sequence length for the animation phase (default 24)" },
+                "width": { "type": "integer", "description": "Frame width (default 640)" },
+                "height": { "type": "integer", "description": "Frame height (default 360)" },
+                "path": { "type": "string", "description": "Output .exr path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ExportExr {
+                frame: opt_u32(a, "frame")?.unwrap_or(1),
+                total_frames: opt_u32(a, "total_frames")?.unwrap_or(24),
+                width: opt_u32(a, "width")?.unwrap_or(640),
+                height: opt_u32(a, "height")?.unwrap_or(360),
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_export_prores",
+            description: "Stream the rendered sequence to FFmpeg as ProRes 4444 (yuva444p10le stdin pipe).",
+            schema: || obj(json!({
+                "width": { "type": "integer", "description": "Frame width (default 640)" },
+                "height": { "type": "integer", "description": "Frame height (default 360)" },
+                "frame_count": { "type": "integer", "description": "Frames to stream (default 48)" },
+                "fps": { "type": "number", "description": "Frame rate (default 24)" },
+                "output_path": { "type": "string", "description": "Output .mov path" }
+            }), &["output_path"]),
+            build: |a| Ok(Command::ExportProRes {
+                width: opt_u32(a, "width")?.unwrap_or(640),
+                height: opt_u32(a, "height")?.unwrap_or(360),
+                frame_count: opt_u32(a, "frame_count")?.unwrap_or(48),
+                fps: opt_f32(a, "fps")?.unwrap_or(24.0),
+                output_path: req_str(a, "output_path")?,
+            }),
+        },
+        Tool {
+            name: "cel_write_demo_wav",
+            description: "Write a synthetic speech-like 16 kHz WAV for demo/test use.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Output .wav path" },
+                "seconds": { "type": "number", "description": "Duration in seconds (default 2.0)" }
+            }), &["path"]),
+            build: |a| Ok(Command::WriteDemoWav {
+                path: req_str(a, "path")?,
+                seconds: opt_f32(a, "seconds")?.unwrap_or(2.0),
+            }),
+        },
+        Tool {
+            name: "cel_audio_waveform",
+            description: "Decode a WAV and return timeline waveform peaks.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Input .wav path" },
+                "buckets": { "type": "integer", "description": "Number of peak buckets (default 128)" }
+            }), &["path"]),
+            build: |a| Ok(Command::AudioWaveform {
+                path: req_str(a, "path")?,
+                buckets: opt_u32(a, "buckets")?.unwrap_or(128) as usize,
+            }),
+        },
+        Tool {
+            name: "cel_audio_lipsync_wav",
+            description: "Decode a WAV, run LPC lip-sync, and write A/I/U/E/O exposures into an X-sheet column.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Input .wav path" },
+                "fps": { "type": "number", "description": "Project frame rate (default 24)" },
+                "column": { "type": "string", "description": "X-sheet column name (default Dialogue)" }
+            }), &["path"]),
+            build: |a| Ok(Command::AudioLipSyncWav {
+                path: req_str(a, "path")?,
+                fps: opt_f32(a, "fps")?.unwrap_or(24.0),
+                column: opt_str(a, "column")?.unwrap_or_else(|| "Dialogue".into()),
+            }),
+        },
+        Tool {
+            name: "cel_play_audio",
+            description: "Play a WAV through the default output device via CPAL.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Input .wav path" }
+            }), &["path"]),
+            build: |a| Ok(Command::PlayAudio {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_stop_audio",
+            description: "Stop CPAL playback.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::StopAudio),
+        },
+        Tool {
+            name: "cel_cas_index",
+            description: "BLAKE3 content-address every project canvas and report duplicate groups.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::CasIndex),
+        },
     ]
 }
 

@@ -21,6 +21,7 @@ use cel_tlv::vector_tape::VectorTapeSegment;
 use cel_tlv::{ColorRgba, PackedPixel, TlvCanvas};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Write;
 use std::sync::RwLock;
 
 /// Canonical command variants.
@@ -171,6 +172,38 @@ pub enum Command {
         ink_style: u16,
         ink_tone: u8,
     },
+    /// Write a frame as OpenEXR 16-bit float.
+    ExportExr {
+        frame: u32,
+        total_frames: u32,
+        width: u32,
+        height: u32,
+        path: String,
+    },
+    /// Stream the sequence to FFmpeg as ProRes 4444 (yuva444p10le stdin pipe).
+    ExportProRes {
+        width: u32,
+        height: u32,
+        frame_count: u32,
+        fps: f32,
+        output_path: String,
+    },
+    /// Write a synthetic speech-like WAV for demos and tests.
+    WriteDemoWav { path: String, seconds: f32 },
+    /// Decode a WAV and return timeline waveform peaks.
+    AudioWaveform { path: String, buckets: usize },
+    /// Decode a WAV, run LPC lip-sync, and write exposures into an X-sheet column.
+    AudioLipSyncWav {
+        path: String,
+        fps: f32,
+        column: String,
+    },
+    /// Play a WAV through the default output device.
+    PlayAudio { path: String },
+    /// Stop audio playback.
+    StopAudio,
+    /// BLAKE3 content-address the project canvases and report duplicates.
+    CasIndex,
 }
 
 /// Global active project store for in-process and CLI dispatching.
@@ -227,7 +260,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             "status": "ok",
             "app": "celcraft",
             "version": env!("CARGO_PKG_VERSION"),
-            "tier": "Tier 6: Persistence & Paint (project files, ink strokes, undo)",
+            "tier": "Tier 7: Audio & Master Delivery (CPAL, waveform, EXR, ProRes, BLAKE3)",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -935,6 +968,232 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "stroke": [x0, y0, x1, y1]
             })
         }),
+        Command::ExportExr {
+            frame,
+            total_frames,
+            width,
+            height,
+            path,
+        } => {
+            let palette = animation::composition_palette();
+            let canvas = animation::render_frame(
+                frame.saturating_sub(1),
+                total_frames.max(1),
+                width,
+                height,
+                &palette,
+            );
+            let rgba = animation::composite_rgba(&canvas, &palette);
+            let mut colors = Vec::with_capacity((width as usize).saturating_mul(height as usize));
+            for px in rgba.chunks(4) {
+                let r = px.first().copied().unwrap_or(0) as f32 / 255.0;
+                let g = px.get(1).copied().unwrap_or(0) as f32 / 255.0;
+                let b = px.get(2).copied().unwrap_or(0) as f32 / 255.0;
+                let a = px.get(3).copied().unwrap_or(255) as f32 / 255.0;
+                colors.push(ColorRgba::new(r, g, b, a));
+            }
+            if let Some(parent) = std::path::Path::new(&path).parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match cel_render::export_openexr_16f(&path, width as usize, height as usize, &colors) {
+                Ok(()) => json!({
+                    "status": "ok",
+                    "path": path,
+                    "frame": frame,
+                    "width": width,
+                    "height": height,
+                    "format": "OpenEXR 16F"
+                }),
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            }
+        }
+        Command::ExportProRes {
+            width,
+            height,
+            frame_count,
+            fps,
+            output_path,
+        } => {
+            let config = cel_render::ProResPipeConfig {
+                width,
+                height,
+                fps,
+                output_path: output_path.clone(),
+                profile: "4444".into(),
+            };
+            if let Some(parent) = std::path::Path::new(&output_path).parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let spawned = std::process::Command::new("ffmpeg")
+                .args(config.ffmpeg_command_args())
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn();
+            let mut child = match spawned {
+                Ok(c) => c,
+                Err(e) => {
+                    return json!({
+                        "status": "error",
+                        "error": format!("ffmpeg unavailable: {e}")
+                    });
+                }
+            };
+            let Some(mut stdin) = child.stdin.take() else {
+                return json!({ "status": "error", "error": "ffmpeg stdin unavailable" });
+            };
+            let palette = animation::composition_palette();
+            let total = frame_count.max(1);
+            let mut bytes_written: u64 = 0;
+            let mut write_error: Option<String> = None;
+            for f in 0..total {
+                let canvas = animation::render_frame(f, total, width, height, &palette);
+                let rgba = animation::composite_rgba(&canvas, &palette);
+                for px in rgba.chunks(4) {
+                    let r = px.first().copied().unwrap_or(0) as f32 / 255.0;
+                    let g = px.get(1).copied().unwrap_or(0) as f32 / 255.0;
+                    let b = px.get(2).copied().unwrap_or(0) as f32 / 255.0;
+                    let a = px.get(3).copied().unwrap_or(255) as f32 / 255.0;
+                    let yuva =
+                        cel_render::ProResPipeConfig::rgba_to_yuva10(ColorRgba::new(r, g, b, a));
+                    for v in yuva {
+                        if stdin.write_all(&v.to_le_bytes()).is_err() {
+                            write_error = Some("ffmpeg pipe closed".into());
+                            break;
+                        }
+                        bytes_written = bytes_written.saturating_add(2);
+                    }
+                    if write_error.is_some() {
+                        break;
+                    }
+                }
+                if write_error.is_some() {
+                    break;
+                }
+            }
+            drop(stdin);
+            let status = child.wait();
+            match (write_error, status) {
+                (None, Ok(s)) if s.success() => json!({
+                    "status": "ok",
+                    "path": output_path,
+                    "frames": total,
+                    "fps": fps,
+                    "bytes_written": bytes_written,
+                    "pipeline": "ProRes 4444 yuva444p10le -> ffmpeg stdin"
+                }),
+                (Some(e), _) => json!({ "status": "error", "error": e }),
+                (None, Ok(s)) => json!({
+                    "status": "error",
+                    "error": format!("ffmpeg exited with {s}")
+                }),
+                (None, Err(e)) => json!({ "status": "error", "error": e.to_string() }),
+            }
+        }
+        Command::WriteDemoWav { path, seconds } => {
+            if let Some(parent) = std::path::Path::new(&path).parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match cel_audio::write_demo_wav(&path, seconds) {
+                Ok(()) => json!({
+                    "status": "ok",
+                    "path": path,
+                    "seconds": seconds,
+                    "sample_rate": 16000,
+                    "encoding": "PCM 16-bit mono"
+                }),
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            }
+        }
+        Command::AudioWaveform { path, buckets } => match cel_audio::read_wav(&path) {
+            Ok(audio) => {
+                let list = cel_audio::peaks(&audio.samples, buckets);
+                let duration = audio.samples.len() as f32 / audio.sample_rate as f32;
+                json!({
+                    "status": "ok",
+                    "path": path,
+                    "sample_rate": audio.sample_rate,
+                    "channels": audio.channels,
+                    "duration_sec": duration,
+                    "buckets": list.len(),
+                    "peaks": list
+                })
+            }
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
+        Command::AudioLipSyncWav { path, fps, column } => match cel_audio::read_wav(&path) {
+            Ok(audio) => {
+                match cel_audio::analyze_dialogue_lip_sync(&audio.samples, audio.sample_rate, fps) {
+                    Ok(exposures) => {
+                        let inserted = with_project(|p| {
+                            let idx = p.xsheet.ensure_column(&column, &column);
+                            for e in &exposures {
+                                p.xsheet.set_cell_at(e.frame, idx, e.frame, false);
+                            }
+                            p.xsheet.column_count()
+                        });
+                        json!({
+                            "status": "ok",
+                            "path": path,
+                            "column": column,
+                            "fps": fps,
+                            "exposures": exposures,
+                            "columns": inserted
+                        })
+                    }
+                    Err(e) => json!({ "status": "error", "error": e.to_string() }),
+                }
+            }
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
+        Command::PlayAudio { path } => match cel_audio::read_wav(&path) {
+            Ok(audio) => match cel_audio::play(audio.samples.clone(), audio.sample_rate) {
+                Ok(()) => json!({
+                    "status": "ok",
+                    "path": path,
+                    "sample_rate": audio.sample_rate,
+                    "samples": audio.samples.len(),
+                    "playing": true
+                }),
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            },
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
+        Command::StopAudio => match cel_audio::stop() {
+            Ok(()) => json!({ "status": "ok", "playing": false }),
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
+        Command::CasIndex => with_project(|p| {
+            let mut by_hash: std::collections::HashMap<String, Vec<String>> =
+                std::collections::HashMap::new();
+            for (key, canvas) in &p.canvases {
+                let mut hasher = blake3::Hasher::new();
+                for px in canvas.pixels() {
+                    hasher.update(&px.to_u32().to_le_bytes());
+                }
+                let hash = hasher.finalize().to_hex().to_string();
+                by_hash.entry(hash).or_default().push(key.clone());
+            }
+            let unique = by_hash.len();
+            let duplicates: Vec<Vec<String>> = by_hash
+                .into_iter()
+                .filter(|(_, keys)| keys.len() > 1)
+                .map(|(hash, mut keys)| {
+                    keys.sort();
+                    let mut row = vec![format!("blake3:{hash}")];
+                    row.extend(keys);
+                    row
+                })
+                .collect();
+            json!({
+                "status": "ok",
+                "canvases": p.canvases.len(),
+                "unique": unique,
+                "duplicate_groups": duplicates.len(),
+                "duplicates": duplicates,
+                "algorithm": "BLAKE3"
+            })
+        }),
     }
 }
 
@@ -953,7 +1212,7 @@ mod tests {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
         assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
-        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 6"));
+        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 7"));
     }
 
     #[tokio::test]
@@ -1194,5 +1453,82 @@ mod tests {
         assert_eq!(loaded["status"], "ok");
 
         let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn test_tier7_audio_exr_and_cas() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let wav = dir.join(format!("celcraft-t7-{pid}.wav"));
+        let exr = dir.join(format!("celcraft-t7-{pid}.exr"));
+        let wav_s = wav.to_string_lossy().to_string();
+        let exr_s = exr.to_string_lossy().to_string();
+
+        let wrote = dispatch(Command::WriteDemoWav {
+            path: wav_s.clone(),
+            seconds: 1.0,
+        })
+        .await;
+        assert_eq!(wrote["status"], "ok");
+
+        let wf = dispatch(Command::AudioWaveform {
+            path: wav_s.clone(),
+            buckets: 64,
+        })
+        .await;
+        assert_eq!(wf["status"], "ok");
+        assert_eq!(wf["buckets"].as_u64().unwrap_or(0), 64);
+
+        let lip = dispatch(Command::AudioLipSyncWav {
+            path: wav_s.clone(),
+            fps: 24.0,
+            column: "Dialogue".into(),
+        })
+        .await;
+        assert_eq!(lip["status"], "ok");
+        assert!(lip["exposures"].as_array().map(|a| a.len()).unwrap_or(0) > 0);
+
+        let exr_res = dispatch(Command::ExportExr {
+            frame: 1,
+            total_frames: 24,
+            width: 64,
+            height: 36,
+            path: exr_s.clone(),
+        })
+        .await;
+        assert_eq!(exr_res["status"], "ok");
+        let size = std::fs::metadata(&exr).map(|m| m.len()).unwrap_or(0);
+        assert!(
+            size > 1000,
+            "EXR should contain pixel data, got {size} bytes"
+        );
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "CasTest".into(),
+            width: 64,
+            height: 36,
+            fps: 24.0,
+        })
+        .await;
+        for frame in 1..=2 {
+            let _ = dispatch(Command::DrawStroke {
+                frame,
+                x0: 1,
+                y0: 1,
+                x1: 30,
+                y1: 20,
+                ink_style: 1,
+                ink_tone: 255,
+            })
+            .await;
+        }
+        let cas = dispatch(Command::CasIndex).await;
+        assert_eq!(cas["status"], "ok");
+        assert_eq!(cas["canvases"].as_u64().unwrap_or(0), 2);
+        assert_eq!(cas["unique"].as_u64().unwrap_or(0), 1);
+        assert_eq!(cas["duplicate_groups"].as_u64().unwrap_or(0), 1);
+
+        let _ = std::fs::remove_file(wav);
+        let _ = std::fs::remove_file(exr);
     }
 }
