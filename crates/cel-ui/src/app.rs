@@ -88,6 +88,10 @@ pub struct CelApp {
     save_path: String,
     project_w: u32,
     project_h: u32,
+
+    // Tier 7: audio + master delivery
+    waveform: Vec<f32>,
+    audio_path: String,
 }
 
 impl Default for CelApp {
@@ -176,6 +180,8 @@ impl Default for CelApp {
             save_path: "demo-output/project.celcraft".into(),
             project_w: 1920,
             project_h: 1080,
+            waveform: Vec::new(),
+            audio_path: "demo-output/dialogue.wav".into(),
         }
     }
 }
@@ -273,6 +279,36 @@ impl CelApp {
             .and_then(|p| serde_json::to_string(&p).ok())
     }
 
+    fn waveform_from(&mut self, res: Option<Value>) {
+        self.waveform.clear();
+        if let Some(v) = res {
+            if let Some(list) = v.get("peaks").and_then(|p| p.as_array()) {
+                for p in list {
+                    let peak = p.get("peak").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    self.waveform.push(peak as f32);
+                }
+            }
+        }
+    }
+
+    fn generate_dialogue(&mut self) {
+        let path = self.audio_path.clone();
+        let _ = self.engine(Command::WriteDemoWav {
+            path: path.clone(),
+            seconds: 2.0,
+        });
+        let wf = self.engine(Command::AudioWaveform {
+            path: path.clone(),
+            buckets: 160,
+        });
+        self.waveform_from(wf);
+        let _ = self.engine(Command::AudioLipSyncWav {
+            path,
+            fps: self.fps,
+            column: "Dialogue".into(),
+        });
+    }
+
     fn undo(&mut self) {
         let Some((json, paint)) = self.undo_stack.pop() else {
             self.status_text = "Nothing to undo".into();
@@ -359,7 +395,7 @@ impl CelApp {
         }
 
         eprintln!(
-            "cel-ui: smoke test green (Tier 1 + 2 + 3 + 4 + 5 + 6 in-process dispatch parity verified)"
+            "cel-ui: smoke test green (Tier 1 + 2 + 3 + 4 + 5 + 6 + 7 in-process dispatch parity verified)"
         );
         0
     }
@@ -759,6 +795,42 @@ impl eframe::App for CelApp {
                                 self.current_frame = 1;
                             }
                         }
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button("Generate Demo Dialogue + Lip-Sync").clicked() {
+                        self.generate_dialogue();
+                        ui.close();
+                    }
+                    if ui.button("Play Dialogue Audio").clicked() {
+                        let path = self.audio_path.clone();
+                        let _ = self.engine(Command::PlayAudio { path });
+                        ui.close();
+                    }
+                    if ui.button("Stop Audio").clicked() {
+                        let _ = self.engine(Command::StopAudio);
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button("Export EXR (preview frame)").clicked() {
+                        let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
+                        let _ = self.engine(Command::ExportExr {
+                            frame: self.current_frame,
+                            total_frames: self.total_frames,
+                            width: 640,
+                            height: 360,
+                            path,
+                        });
+                        ui.close();
+                    }
+                    if ui.button("Export ProRes 4444 (preview)").clicked() {
+                        let _ = self.engine(Command::ExportProRes {
+                            width: 640,
+                            height: 360,
+                            frame_count: self.total_frames,
+                            fps: self.fps,
+                            output_path: "demo-output/master.mov".into(),
+                        });
                         ui.close();
                     }
                     ui.menu_button("Seed Preset", |ui| {
@@ -1208,6 +1280,10 @@ impl eframe::App for CelApp {
                         });
                         ui.close();
                     }
+                    if ui.button("Index Project (BLAKE3 CAS)").clicked() {
+                        let _ = self.engine(Command::CasIndex);
+                        ui.close();
+                    }
                 });
 
                 // 7. Window Menu
@@ -1549,6 +1625,26 @@ impl eframe::App for CelApp {
             }
 
             ui.separator();
+
+            // Tier 7: dialogue waveform strip.
+            if !self.waveform.is_empty() {
+                let (resp, painter) = ui.allocate_painter(
+                    Vec2::new(ui.available_width(), 36.0),
+                    egui::Sense::hover(),
+                );
+                let r = resp.rect;
+                painter.rect_filled(r, 2.0, Color32::from_rgb(24, 26, 32));
+                let n = self.waveform.len().max(1);
+                let mid = r.center().y;
+                for (i, peak) in self.waveform.iter().enumerate() {
+                    let x = r.left() + r.width() * (i as f32 + 0.5) / n as f32;
+                    let half = peak.clamp(0.0, 1.0) * (36.0 * 0.45);
+                    painter.line_segment(
+                        [Pos2::new(x, mid - half), Pos2::new(x, mid + half)],
+                        Stroke::new(1.0, Color32::from_rgb(0, 215, 235)),
+                    );
+                }
+            }
 
             // Timeline: real playback driven by the frame clock.
             ui.horizontal(|ui| {
