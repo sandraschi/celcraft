@@ -1,43 +1,52 @@
-# CelCraft - Session Handover
+# CelCraft — Session Handover
 
-**Date:** 2026-11-12
-**Version:** 1.4.0
-**Status:** Tier 6 complete (persistence + paint). Engine, CLI, MCP and desktop UI are all real; one documented limitation remains around reopening the preview overlay.
+**Date:** 2026-11-13
+**Version:** 1.5.0
+**Status:** Tier 7 complete (audio + master delivery). Engine, CLI, MCP and desktop UI are real; Tier 8 remains.
 
 ---
 
 ## 1. What is real
 
 - **Engine crates** (`cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-core`): real, unit-tested, zero unsafe, clippy clean.
-- **CLI + MCP**: every subcommand/tool runs engine code. MCP has 29 tools (incl. `cel_save_project`, `cel_open_project`, `cel_draw_stroke`, `cel_project_json`, `cel_render_animation`).
-- **Persistence**: `.celcraft` JSON round-trips palette, X-sheet and paint layers (`SaveProject` / `OpenProject`, tested).
-- **Painting**: `DrawStroke` writes ink into `paint_<frame>` at project resolution; the UI Pen previews and dispatches each segment.
-- **Desktop UI**: menus dispatch real commands; Stage renders engine frames; timeline plays at project fps; undo/redo (project + preview, 20 deep); Save/Open; Render Animation writes PNG + MP4/GIF; X-sheet clicks write the engine.
-- **`render-animation`**: writes real PNG frames and assembles MP4/GIF via ffmpeg.
+- **CLI + MCP**: every command runs engine code. MCP has **37 tools** at v1.5.0.
+- **Persistence**: `.celcraft` JSON save/open, ink strokes, undo/redo.
+- **Audio (Tier 7)**: dependency-free WAV reader, synthetic demo WAV writer, CPAL playback on a worker thread, waveform peak/RMS cache, LPC lip-sync from a real WAV into an X-sheet column.
+- **Master delivery (Tier 7)**: `export-exr` writes OpenEXR 16F; `export-pro-res` streams yuva444p10le into FFmpeg (verified 24-frame ProRes .mov); `cas-index` BLAKE3-hashes canvases and reports duplicates.
+- **Desktop UI**: menus dispatch; Stage renders engine frames; timeline plays; Pen paints; save/open; Render Animation; dialogue waveform strip; Generate/Play/Stop audio; Export EXR/ProRes; Index Project.
 
-## 2. What is still NOT real
+## 2. What is still NOT real (Tier 8, required for parity)
 
-- **Open Project does not rebuild the on-screen preview paint overlay.** Engine state (including strokes) is restored and persists on the next save, but the 560x315 preview canvas is cleared on open.
-- **No file picker.** Save/Open use the fixed path `demo-output/project.celcraft`.
-- **No layer system.** Painting writes one ink layer per frame at project resolution; there is no separate paint (colour) channel authored from the UI yet.
-- **`render-frame`** writes no pixels (`metadata_only`); use `render-animation`.
-- **Planned for full parity (Tier 7/8), not yet built:** CPAL playback + waveform cache, BLAKE3 CAS, ProRes 4444 streaming and an EXR write command (Tier 7); wgpu compute DAG, `egui_kittest` snapshots, panel docking, native file dialog, layer system + paint channel (Tier 8). These are required scope, not dropped. See `docs/TIERED_PLAN.md` and PRD section 6.
+- **wgpu compute evaluator DAG.** `wgpu` today is `eframe` presentation only; the DAG is CPU.
+- **`egui_kittest` golden snapshots.** Only `--smoke` exists.
+- **Window panel docking/show-hide.** Window menu items report intent.
+- **Native file dialog.** Save/Open use a fixed `demo-output/project.celcraft` path.
+- **Layer system + separate paint channel.** Pen writes ink; there is no Bucket paint channel or layer order.
+- **Preview paint rebuild on open.** Engine state restores; the 560x315 preview does not.
+- **Compact project format.** `.celcraft` is uncompressed JSON.
 
-## 3. Last concrete actions (2026-11-12)
+Also known: audio playback is fire-and-forget (no seek/scrub); CLI needs `play-audio --wait` to stay alive. UI ProRes/EXR export uses preview resolution (640x360).
 
-- Tier 6 (v1.4.0): added `ProjectJson`, `LoadProjectJson`, `SaveProject`, `OpenProject`, `DrawStroke` to the core command bus with tests; CLI and MCP surfaces for all of them.
-- UI: Pen painting with live preview and engine dispatch; undo/redo snapshots; Save/Open; Render Animation; X-sheet cell writes.
-- Fixed a README mojibake (middle dot) and version drift; README now states 1.4.0.
-- **Docs sync (2026-11-12):** README, PRD, ARCHITECTURE, docs/README and the MCD mirror updated to 1.4.0/Tier 6. PRD gained section 3.9 (Tier 6 FRs) and section 6 (implementation-status matrix). Corrected overclaims: CPAL, BLAKE3, wgpu compute, ProRes streaming and kittest are explicitly marked not implemented. `docs/HANDOVER.md` is now a pointer to this file to stop drift.
+## 3. Last concrete actions (2026-11-13)
 
-## 4. Next step
+- **Tier 7 implemented**:
+  - `cel-audio`: `wav.rs` (RIFF reader + demo writer), `waveform.rs` (peaks/RMS), `playback.rs` (CPAL worker thread with resampling and f32/i16/u16 formats). Added `cpal`.
+  - `cel-core`: `ExportExr`, `ExportProRes`, `WriteDemoWav`, `AudioWaveform`, `AudioLipSyncWav`, `PlayAudio`, `StopAudio`, `CasIndex`. Added `blake3`.
+  - `cel-mcp`: 8 new subcommands and 8 MCP tools (37 total).
+  - `cel-ui`: dialogue waveform strip, Generate Demo Dialogue + Lip-Sync, Play/Stop Audio, Export EXR, Export ProRes, Index Project.
+  - Tests: 12 core tests pass, including EXR file size, WAV waveform/lip-sync and BLAKE3 duplicate detection.
+- **Fixed** a debug-only clap stack overflow: the full subcommand tree exceeded the default Windows main-thread stack; `cel-mcp` now runs its body on a 32 MB worker stack.
 
-- Rebuild the preview paint layer from a loaded project (read `paint_<frame>` through a lightweight canvas accessor instead of JSON).
-- Add a real file dialog (e.g. `rfd`) so Save/Open stop using a fixed path.
-- Split ink and paint channels in the UI: Bucket fills the paint channel, Pen writes ink.
-- Multi-layer compositing per frame.
+## 4. Next step: Tier 8 (GPU Render Parity & Hardening)
+
+1. wgpu compute evaluator DAG with CPU fallback and an image-diff parity test.
+2. `egui_kittest` golden snapshots.
+3. Panel docking / Window menu show-hide.
+4. `rfd` file dialog for save/open.
+5. Layer system: Bucket fills the paint channel, Pen writes ink, ordered compositing.
+6. Rebuild the preview paint layer from an opened project; compact (base64+RLE) project format.
 
 ## 5. Deliberately not done
 
 - No cloud/remote rendering; CelCraft stays 100% local.
-- No external art assets. The fal.ai key is currently rejected (`bad_settings`); the $5 asset budget is untouched.
+- No external art assets. The fal.ai key is still rejected (`bad_settings`); the $5 asset budget is untouched.

@@ -5,6 +5,26 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-11-13
+### Added
+- **Tier 7: Audio & Master Delivery.**
+  - **CPAL playback (`cel-audio::playback`)** on a dedicated worker thread (device handle never crosses the command bus), with linear resampling to the device rate and f32/i16/u16 output formats. `play-audio --wait` keeps the CLI alive for the clip; `stop-audio` ends it.
+  - **WAV I/O (`cel-audio::wav`)**: dependency-free RIFF/WAVE reader (PCM 8/16-bit, float 32-bit, mono or downmixed) plus `write-demo-wav` generating a synthetic speech-like 16 kHz clip.
+  - **Waveform cache (`cel-audio::waveform`)**: peak/RMS buckets aligned to timeline buckets; the workstation draws the dialogue waveform strip.
+  - **Vocal lip-sync from a real WAV** (`AudioLipSyncWav`): LPC analysis writes A/I/U/E/O exposures into an X-sheet column.
+  - **OpenEXR write command** (`ExportExr`) wiring the existing `cel-render` exporter to the CLI/MCP/UI.
+  - **ProRes 4444 streaming** (`ExportProRes`): renders frames, packs `yuva444p10le`, and streams to FFmpeg stdin (no temp frames). Verified: 24 frames produce a valid ProRes .mov.
+  - **BLAKE3 content-addressable index** (`CasIndex`): hashes every canvas and reports duplicate groups.
+  - CLI subcommands and 8 MCP tools; MCP surface is now 37 tools.
+  - Workstation: Generate Demo Dialogue + Lip-Sync, Play/Stop Audio, Export EXR, Export ProRes, Index Project, and a waveform strip above the timeline.
+
+### Fixed
+- `cel-mcp` ran clap on a larger worker stack: the full subcommand tree overflowed the default Windows main-thread stack once Tier 7 commands were added.
+
+### Known limitations
+- Playback is fire-and-forget: the CLI needs `--wait` to stay alive; there is no seek/scrub yet.
+- ProRes output is 640x360 by default from the UI (preview resolution); CLI can request any size.
+
 ## [1.4.0] - 2026-11-12
 ### Added
 - **Project persistence (`cel-core`, `cel-mcp`):** `Command::SaveProject`, `OpenProject`, `ProjectJson`, `LoadProjectJson`. CLI `save-project` / `open-project`; MCP `cel_save_project`, `cel_open_project`, `cel_project_json`. Project (palette, X-sheet, paint layers) round-trips as `.celcraft` JSON; covered by a save/open test.

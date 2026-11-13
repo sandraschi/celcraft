@@ -1,7 +1,7 @@
 # CelCraft - Project Documentation Hub
 
 **Location:** `D:\Dev\repos\celcraft\`
-**Version:** 1.4.0 (Tier 6)
+**Version:** 1.5.0 (Tier 7 complete)
 **Architecture:** Pure-Rust ArtCraft workspace (`Cargo.toml` at root; no ports)
 **Parent Standard:** [`standards/RUST_ARTCRAFT_STANDARD.md`](../mcp-central-docs/standards/RUST_ARTCRAFT_STANDARD.md)
 **Created:** 2026-11-11
@@ -18,7 +18,7 @@ Current capability, stated plainly:
 - `.celcraft` project persistence, ink painting, undo/redo, and PNG/MP4 animation export.
 - An `egui` workstation whose menus, Stage, timeline and Pen are wired to the engine.
 
-Known gaps are listed in [README.md](../README.md#status-what-is-real-what-is-a-shell-v140) and [HANDOVER.md](../HANDOVER.md). Remaining gaps are planned Tier 7 (audio + master delivery) and Tier 8 (GPU parity + workstation hardening); they are required scope, not dropped.
+Known gaps are listed in [README.md](../README.md#status-what-is-real-what-is-a-shell-v140) and [HANDOVER.md](../HANDOVER.md). Remaining gaps are planned Tier 8 (GPU parity + workstation hardening); they are required scope, not dropped. Tier 7 (audio + master delivery) shipped in 1.5.0.
 
 ---
 

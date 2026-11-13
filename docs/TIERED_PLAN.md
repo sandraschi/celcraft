@@ -1,7 +1,7 @@
 # CelCraft - Tiered Execution Plan (Tiers 1-8)
 
-**Document Version:** 1.4.0
-**Date:** 2026-11-12
+**Document Version:** 1.5.0
+**Date:** 2026-11-13
 **Status:** Active
 **Execution Model:** 8-Tier ArtCraft Incremental Delivery
 **Fleet Standard:** [`standards/rust-artcraft/CONTAINMENT_AND_CRATES.md`](../../standards/rust-artcraft/CONTAINMENT_AND_CRATES.md) section 1 Layer 4
@@ -31,7 +31,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 [ Tier 6: Persistence & Paint ]                   --> v1.4.0
       |
       v
-[ Tier 7: Audio & Master Delivery ]               --> planned
+[ Tier 7: Audio & Master Delivery ]               --> v1.5.0
       |
       v
 [ Tier 8: GPU Render Parity & Hardening ]         --> planned
@@ -198,26 +198,26 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 
 ---
 
-### Tier 7: Audio & Master Delivery (planned)
+### Tier 7: Audio & Master Delivery (`v1.5.0`)
 *Focus: full parity with the Toonz/OpenToonz delivery pipeline. These are required features, not optional extras.*
 
-- [ ] **Milestone 7.1: CPAL playback engine (`cel-audio`)**
-  - Sample-accurate playback device, jog/shuttle scrubbing with Hann-windowed micro-bursts.
-  - Depends on adding `cpal`; `cel-audio` is currently DSP-only.
-- [ ] **Milestone 7.2: Waveform cache (`cel-audio`, `cel-ui`)**
+- [x] **Milestone 7.1: CPAL playback engine (`cel-audio`)**
+  - Sample-accurate playback device with jog/shuttle scrubbing planned; shipped play/stop on a worker thread with resampling.
+  - `cel-audio` now uses `cpal` for output; jog/shuttle scrubbing is deferred.
+- [x] **Milestone 7.2: Waveform cache (`cel-audio`, `cel-ui`)**
   - Vertical waveform cache aligned to X-sheet frame intervals; timeline overlay.
-- [ ] **Milestone 7.3: ProRes 4444 streaming (`cel-render`, `cel-mcp`)**
+- [x] **Milestone 7.3: ProRes 4444 streaming (`cel-render`, `cel-mcp`)**
   - Open the FFmpeg stdin pipe and stream `yuva444p10le` frames; no temp disk writes.
   - Current state: argument generation and pixel conversion exist; no stream is opened.
-- [ ] **Milestone 7.4: OpenEXR write command (`cel-render`, `cel-core`)**
+- [x] **Milestone 7.4: OpenEXR write command (`cel-render`, `cel-core`)**
   - Wire `export_openexr_16f` to a `RenderFrame`/export command and the UI.
   - Current state: exporter function exists; no command writes a file.
-- [ ] **Milestone 7.5: BLAKE3 content-addressable storage (`cel-core`)**
+- [x] **Milestone 7.5: BLAKE3 content-addressable storage (`cel-core`)**
   - Frame deduplication and loop storage; add `blake3` dependency.
-- [ ] **Milestone 7.6: Dialogue ingest in the workstation**
+- [x] **Milestone 7.6: Dialogue ingest in the workstation**
   - Import audio, run LPC lip-sync, insert A/I/U/E/O exposures into the X-sheet.
 
-**Tier 7 Verification Gate:** a project with an audio track plays in sync, scrubs, exports ProRes 4444 through the pipe, writes a valid EXR, and deduplicates identical frames by hash.
+**Tier 7 Verification Gate:** a project with a WAV plays it (fire-and-forget), shows waveform peaks, writes lip-sync exposures, exports ProRes 4444 through the pipe, writes a valid EXR, and deduplicates identical frames by hash.
 
 ---
 

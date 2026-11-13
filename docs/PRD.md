@@ -1,8 +1,8 @@
 # CelCraft - Product Requirements Document (PRD)
 
 **Project Name:** CelCraft
-**Document Version:** 1.4.0
-**Date:** 2026-11-12
+**Document Version:** 1.5.0
+**Date:** 2026-11-13
 **Status:** Active (see section 6 Implementation Status for what is built)
 **Author:** AI Agent / Antigravity Pair
 **Parent Framework:** Pure-Rust ArtCraft Architecture (`RUST_ARTCRAFT_STANDARD.md`)
@@ -142,12 +142,12 @@ Requirements above describe the target. This table states what is actually built
 | `cel-tlv` raster, ink-over-paint, fill, autogap, vector tape | Implemented | Unit tests + CLI |
 | `cel-dsp` peg alignment, Sauvola SAT, optical flow | Implemented | Unit tests + CLI |
 | `cel-core` AST, palette, X-sheet, command bus | Implemented | - |
-| `cel-core` BLAKE3 content-addressed storage (FR-COR-04) | **Planned - Tier 7** | Requires `blake3`; see TIERED_PLAN 7.5 |
+| `cel-core` BLAKE3 content-addressed storage (FR-COR-04) | Implemented | `CasIndex` hashes canvases and reports duplicate groups |
 | `cel-audio` LPC lip-sync analysis (FR-AUD-03) | Implemented | Produces A/I/U/E/O exposures |
-| `cel-audio` CPAL playback and waveform cache (FR-AUD-01/02) | **Planned - Tier 7** | Requires `cpal`; see TIERED_PLAN 7.1/7.2 |
+| `cel-audio` CPAL playback and waveform cache (FR-AUD-01/02) | Implemented | Worker-thread playback, WAV reader, peak/RMS cache |
 | `cel-render` evaluator DAG + normal maps (FR-RND-01/02) | Implemented on CPU | GPU compute DAG is planned Tier 8; `wgpu` today is `eframe` presentation |
-| OpenEXR export (FR-RND-03) | Exporter function implemented | Command/UI wiring planned Tier 7 (7.4) |
-| ProRes 4444 (FR-RND-04) | FFmpeg args + pixel conversion implemented | Streaming planned Tier 7 (7.3) |
+| OpenEXR export (FR-RND-03) | Implemented | `export-exr` writes 16F files (verified 3.1 MB frame) |
+| ProRes 4444 (FR-RND-04) | Implemented | `export-pro-res` streams yuva444p10le to FFmpeg (verified 24-frame .mov) |
 | `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 29 tools; every command runs engine code |
 | Interop `.tlv` / `.tnz` / scan batch / layered ingest | Implemented | Round-trip tests |
 | `cel-ui` menus, Stage render, timeline, Pen paint, undo/redo, save/open, render export | Implemented | See README for the remaining gaps |
@@ -156,6 +156,6 @@ Requirements above describe the target. This table states what is actually built
 | `cel-ui` onion skin (FR-UI-03) | Partial | Previous-frame texture overlay with opacity; no ruler-integrated handles |
 | Tier 6 persistence + paint (FR-PER-01..05) | Implemented | `.celcraft` is uncompressed JSON (compact format planned Tier 8); opening does not rebuild the preview paint overlay |
 
-Full feature parity remains the target: every requirement in section 3 stays in scope. Tiers 7 and 8 are the remaining build-out; nothing has been dropped.
+Full feature parity remains the target: every requirement in section 3 stays in scope. Tier 7 (audio + master delivery) is complete in 1.5.0; Tier 8 is the remaining build-out; nothing has been dropped.
 
 The verification gate for any claim in this table is `just gates` plus the specific CLI command named in the note.

@@ -1,12 +1,12 @@
 # CelCraft
 
-**Version 1.4.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 1.5.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
 ---
 
-## Status: what is real, what is a shell (v1.4.0)
+## Status: what is real, what is a shell (v1.5.0)
 
 This repo is explicit about the gap between the engine and the desktop UI.
 
@@ -15,7 +15,8 @@ This repo is explicit about the gap between the engine and the desktop UI.
 | Rust engine (ink/paint raster, autogap fill, Sauvola binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` parse, multiplane math) | **Real**, unit-tested, zero unsafe |
 | CLI (`cel-mcp <cmd> --json`) and MCP stdio server | **Real**; commands run engine code and return data |
 | `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
-| `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). |
+| Audio & master delivery | **Real (Tier 7):** CPAL playback (worker thread), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR write command, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
+| `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
 | Project files & ink strokes | **Real.** `.celcraft` JSON save/open (palette + X-sheet + paint layers) and `draw-stroke` into `paint_<frame>`. Uncompressed JSON today; compact format planned (Tier 8). |
 | Desktop UI (`cel-ui`) | **Wired.** Menus dispatch real commands; the Stage renders engine frames; the Pen paints (persisted via `DrawStroke`); undo/redo, save/open and Render Animation work; the timeline plays at the project fps. Gaps: opening a project does not rebuild the preview paint overlay; no file picker; X-sheet keyboard shortcuts update the view only (cell clicks and menu actions commit). |
 
@@ -55,8 +56,8 @@ pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in
 | **Network Sockets** | **0** (Pure stdio / in-process) | 0 | 100% Offline Local Sovereignty |
 | **AA Flood Fill Latency (4K)** | **1.1 ms** (4096x2160) | < 16 ms (60 FPS) | Real-time stylus feedback |
 | **$O(1)$ Sauvola SAT (4K)** | **2.3 ms** (4096x2160) | < 10 ms | Instant scanner ingest |
-| **OpenEXR 16F Export** | `exr` exporter implemented in `cel-render` | Bit-exact | Command/UI wiring planned (Tier 7) |
-| **ProRes Pipe** | FFmpeg args + `yuva444p10le` conversion implemented | Zero temp disk writes | Streaming planned (Tier 7) |
+| **OpenEXR 16F Export** | `export-exr` writes 16F files | Bit-exact | Verified (3.1 MB frame at 640x360) |
+| **ProRes Pipe** | `export-pro-res` streams to FFmpeg stdin | Zero temp disk writes | Verified: 24-frame ProRes .mov |
 | **Tofu Characters** | **0** (Automated scan guard) | 0 | Missing glyph prevention |
 
 Only zero-unsafe, zero-sockets and the CI gates were re-verified at 1.4.0; the latency numbers are earlier design measurements and are not re-benchmarked by the suite.
@@ -65,7 +66,7 @@ Only zero-unsafe, zero-sockets and the CI gates were re-verified at 1.4.0; the l
 
 The unimplemented pieces are planned work, not dropped scope. See `docs/TIERED_PLAN.md`:
 
-- **Tier 7 (Audio & Master Delivery):** CPAL playback + waveform cache, ProRes 4444 streaming, OpenEXR write command, BLAKE3 CAS, dialogue ingest.
+- **Tier 7 (Audio & Master Delivery): DONE in 1.5.0.** CPAL playback, WAV waveform cache, WAV-to-X-sheet lip-sync, OpenEXR write, ProRes 4444 streaming, BLAKE3 CAS.
 - **Tier 8 (GPU Render Parity & Hardening):** wgpu compute evaluator DAG, `egui_kittest` golden snapshots, panel docking, native file dialog, layer system + separate paint channel, preview rebuild on open, compact project format.
 
 ---
@@ -76,8 +77,8 @@ The unimplemented pieces are planned work, not dropped scope. See `docs/TIERED_P
 crates/
 |-- cel-tlv/        # L1: 32-bit packed raster, ink-over-paint blend, autogap barriers, vector tape
 |-- cel-dsp/        # L1: Acme/Oxberry peg geometry, Sauvola binarization, SAT, optical flow
-|-- cel-audio/      # L1: LPC formant lip-sync DSP (A/I/U/E/O); no audio device yet
-|-- cel-render/     # L1: CPU evaluator DAG, 2.5D normal maps, EXR exporter, ProRes config
+|-- cel-audio/      # L1: LPC lip-sync, CPAL playback, WAV I/O, waveform peaks
+|-- cel-render/     # L1: CPU DAG, normal maps, EXR exporter, ProRes stream packer
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
 |-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (29 tools)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
@@ -137,6 +138,12 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # Run CLI status command (human-readable or JSON)
 cargo run -p cel-mcp -- status --json
+
+# Tier 7: audio + master delivery
+cargo run -p cel-mcp -- write-demo-wav --path demo-output/dialogue.wav --json
+cargo run -p cel-mcp -- audio-lip-sync --path demo-output/dialogue.wav --fps 24 --json
+cargo run -p cel-mcp -- export-exr --path demo-output/exr/frame_001.exr --json
+cargo run -p cel-mcp -- export-pro-res --out demo-output/master.mov --json
 
 # Run MCP 2024-11-05 server over stdio
 cargo run -p cel-mcp -- mcp

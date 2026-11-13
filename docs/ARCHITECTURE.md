@@ -47,15 +47,15 @@ CelCraft is built around three inviolable principles:
 
 | Crate | Layer | Primary Responsibilities |
 |---|---|---|
-| `cel-core` | L1 Core | Document AST, project seeder, palette models, X-sheet matrix, animation frame renderer, `.celcraft` project JSON persistence, and the universal `Command` bus. BLAKE3 CAS planned Tier 7. |
+| `cel-core` | L1 Core | Document AST, project seeder, palette models, X-sheet matrix, animation frame renderer, `.celcraft` project JSON persistence, BLAKE3 canvas index, and the universal `Command` bus. |
 | `cel-tlv` | L1 Engine | Dual-channel 32-bit packed raster canvas, ink-over-paint blending, scanline fill, autogap barriers, vector tape |
 | `cel-dsp` | L1 Signal | Acme/Oxberry peg registration, Sauvola adaptive binarization, SAT / Integral Images, optical flow |
-| `cel-render` | L1 Render | CPU evaluator DAG, 2.5D normal map synthesis, OpenEXR 16F exporter, ProRes 4444 FFmpeg argument/pixel conversion. Streaming (Tier 7) and wgpu compute DAG (Tier 8) planned. |
-| `cel-audio` | L1 Audio | LPC formant acoustic lip-sync DSP (A/I/U/E/O). CPAL playback and waveform cache planned Tier 7. |
+| `cel-render` | L1 Render | CPU evaluator DAG, 2.5D normal map synthesis, OpenEXR 16F exporter (command wired), ProRes 4444 FFmpeg streaming. wgpu compute DAG planned Tier 8. |
+| `cel-audio` | L1 Audio | LPC formant acoustic lip-sync DSP (A/I/U/E/O), WAV reader/writer, waveform peak cache, CPAL playback on a worker thread (Tier 7 done). No scrub yet. |
 | `cel-mcp` | L2 Driver | CLI-first binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2024-11-05 driver executing `cel_core::dispatch` (29 tools) |
 | `cel-ui` | L3 App | `egui` / `eframe` workstation: Stage render, timeline, Pen painting, undo/redo, save/open, render export, X-sheet |
 
-Current delivery note: `wgpu` is present through `eframe` for window presentation; a compute-shader DAG is Tier 8. BLAKE3 CAS and CPAL playback are Tier 7. All three are required for parity and remain in scope.
+Current delivery note: `wgpu` is present through `eframe` for window presentation; a compute-shader DAG is Tier 8. BLAKE3 CAS (`blake3` crate) and CPAL playback shipped in 1.5.0. Everything remains in scope for the full-parity target.
 
 ---
 
