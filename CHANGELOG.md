@@ -5,6 +5,16 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-11-13
+### Added
+- Every remaining dead menu entry is now connected. File imports the bundled `assets/fixtures/sample.tnz` / `sample.tlv` through the real engine; Edit Cut/Copy/Paste/Select All operate a real X-sheet clipboard backed by `XSheetSetCell` / `XSheetClearCell` (with Ctrl+X/C/V/A shortcuts); the command palette dispatches instead of printing; all `Ctrl+N/S/E/0` shortcuts work.
+- Detailed Help: versioned About dialog (`CARGO_PKG_VERSION`, 37 MCP tools), accurate shortcuts sheet, corrected project-docs blurbs, and complete crate credits (cpal, blake3, image).
+- Anime reference plates (`assets/reference/`, fal.ai, $0.60 total): Ghibli meadow, Neo-Tokyo alley, OVA cockpit - for palette inspiration and scan-batch demos.
+
+### Fixed
+- Palette entries no longer claim execution without dispatching.
+- Shortcuts sheet no longer lists unbound `Ctrl+N/S/E/0` as if they worked - they now do.
+
 ## [1.5.1] - 2026-11-13
 ### Fixed
 - FFmpeg's stderr is now drained on a dedicated thread during ProRes streaming. Without it, the encoder deadlocked once its log pipe filled: 24-frame exports passed by luck, 120-frame exports stalled mid-stream and produced a `.mov` without a moov atom. `ExportProRes` now returns FFmpeg's error tail when the pipe fails.

@@ -1,7 +1,7 @@
 # CelCraft - Product Requirements Document (PRD)
 
 **Project Name:** CelCraft
-**Document Version:** 1.5.1
+**Document Version:** 1.5.2
 **Date:** 2026-11-13
 **Status:** Active (see section 6 Implementation Status for what is built)
 **Author:** AI Agent / Antigravity Pair
@@ -133,7 +133,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 
 ---
 
-## 6. Implementation Status (1.5.0)
+## 6. Implementation Status (1.5.2)
 
 Requirements above describe the target. This table states what is actually built and tested.
 

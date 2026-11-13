@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-13
-**Version:** 1.5.1
-**Status:** Tier 7 complete (audio + master delivery). Engine, CLI, MCP and desktop UI are real; Tier 8 remains; 1.5.1 fixes the ProRes stderr deadlock on long sequences.
+**Version:** 1.5.2
+**Status:** Tier 7 complete; 1.5.2 connects the last dead menus and documents the fal.ai plates. Engine, CLI, MCP and desktop UI are real; Tier 8 remains.
 
 ---
 
@@ -28,6 +28,13 @@
 Also known: audio playback is fire-and-forget (no seek/scrub); CLI needs `play-audio --wait` to stay alive. UI ProRes/EXR export uses preview resolution (640x360).
 
 ## 3. Last concrete actions (2026-11-13)
+
+- **1.5.2: connected every dead menu entry.**
+  - File imports the bundled `assets/fixtures/sample.tnz` / `sample.tlv` through the real engine (ProRes/TNZ/EXR verified via CLI first).
+  - Edit Cut/Copy/Paste/Select All operate a real X-sheet clipboard backed by `XSheetSetCell` / `XSheetClearCell`, plus `Ctrl+X/C/V/A` hotkeys.
+  - The command palette dispatches instead of printing; `Ctrl+N/S/E/0` now work (new/save/export-render/fit).
+  - Help is now detailed and honest: versioned About, accurate shortcuts, corrected project-docs blurbs, complete crate credits.
+- **Assets:** three fal.ai anime plates ($0.60, key in OS keychain, never in the repo) plus deterministic TNZ/TLV fixtures with documented formats.
 
 - **Tier 7 implemented**:
   - `cel-audio`: `wav.rs` (RIFF reader + demo writer), `waveform.rs` (peaks/RMS), `playback.rs` (CPAL worker thread with resampling and f32/i16/u16 formats). Added `cpal`.
