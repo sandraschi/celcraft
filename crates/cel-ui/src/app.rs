@@ -92,6 +92,9 @@ pub struct CelApp {
     // Tier 7: audio + master delivery
     waveform: Vec<f32>,
     audio_path: String,
+    // Tier 7.1: X-sheet clipboard (column, frame, level_frame, is_hold)
+    clipboard: Vec<(String, u32, u32, bool)>,
+    select_all_scope: bool,
 }
 
 impl Default for CelApp {
@@ -180,11 +183,22 @@ impl Default for CelApp {
             save_path: "demo-output/project.celcraft".into(),
             project_w: 1920,
             project_h: 1080,
+            clipboard: Vec::new(),
+            select_all_scope: false,
             waveform: Vec::new(),
             audio_path: "demo-output/dialogue.wav".into(),
         }
     }
 }
+
+const SAMPLE_TNZ: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../assets/fixtures/sample.tnz"
+));
+const SAMPLE_TLV: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../assets/fixtures/sample.tlv"
+));
 
 impl CelApp {
     /// Lazily-created runtime for in-process engine dispatch.
@@ -260,6 +274,218 @@ impl CelApp {
         } else {
             None
         };
+    }
+
+    /// Copy exposures to the clipboard; with cut=true also clear them via the engine.
+    fn copy_exposures(&mut self, cut: bool) {
+        if cut {
+            self.push_undo_snapshot();
+        }
+        let cols: Vec<(usize, String)> = if self.select_all_scope {
+            self.columns
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, c.clone()))
+                .collect()
+        } else {
+            vec![(
+                self.selected_column,
+                self.columns
+                    .get(self.selected_column)
+                    .cloned()
+                    .unwrap_or_else(|| "Col_A".to_string()),
+            )]
+        };
+        let mut items = Vec::new();
+        for frame in 1..=self.total_frames {
+            for (c_idx, col) in &cols {
+                if let Some((lf, hold)) = self.exposures.get(&(frame, *c_idx)).copied() {
+                    if cut {
+                        self.exposures.remove(&(frame, *c_idx));
+                        let _ = self.engine(Command::XSheetClearCell {
+                            column: col.clone(),
+                            frame,
+                        });
+                    }
+                    items.push((col.clone(), frame, lf, hold));
+                }
+            }
+        }
+        let n = items.len();
+        self.clipboard = items;
+        self.status_text = if cut {
+            format!("Cut {n} exposure(s) to clipboard")
+        } else {
+            format!("Copied {n} exposure(s) to clipboard")
+        };
+    }
+
+    /// Paste the clipboard at the current frame into the selected column.
+    fn paste_clipboard(&mut self) {
+        if self.clipboard.is_empty() {
+            self.status_text = "Clipboard is empty".into();
+            return;
+        }
+        self.push_undo_snapshot();
+        let min_frame = self
+            .clipboard
+            .iter()
+            .map(|(_, f, _, _)| *f)
+            .min()
+            .unwrap_or(1);
+        let offset = self.current_frame as i32 - min_frame as i32;
+        let target_col = self
+            .columns
+            .get(self.selected_column)
+            .cloned()
+            .unwrap_or_else(|| "Col_A".to_string());
+        let snapshot = self.clipboard.clone();
+        let mut n = 0;
+        for (_, f, lf, hold) in snapshot {
+            let t = f as i32 + offset;
+            if t >= 1 && (t as u32) <= self.total_frames {
+                let tf = t as u32;
+                self.exposures
+                    .insert((tf, self.selected_column), (lf, hold));
+                let _ = self.engine(Command::XSheetSetCell {
+                    column: target_col.clone(),
+                    frame: tf,
+                    level_frame: lf,
+                    is_hold: hold,
+                });
+                n += 1;
+            }
+        }
+        self.status_text = format!("Pasted {n} exposure(s) at frame {}", self.current_frame);
+    }
+
+    /// Command palette: every entry runs a real engine command (or switches tool).
+    fn run_palette(&mut self, name: &str) {
+        match name {
+            "Render: Export OpenEXR 16F" => {
+                let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
+                let _ = self.engine(Command::ExportExr {
+                    frame: self.current_frame,
+                    total_frames: self.total_frames,
+                    width: 640,
+                    height: 360,
+                    path,
+                });
+            }
+            "Render: Pipe ProRes 4444 to FFmpeg" => {
+                let _ = self.engine(Command::ExportProRes {
+                    width: 640,
+                    height: 360,
+                    frame_count: self.total_frames,
+                    fps: self.fps,
+                    output_path: "demo-output/master.mov".into(),
+                });
+            }
+            "Shader: Synthesize 2.5D Normal Map" => {
+                self.normal_map_enabled = true;
+                let _ = self.engine(Command::NormalMapSynthesize {
+                    width: 200,
+                    height: 200,
+                    light_dir: [0.577, 0.577, 0.577],
+                    ambient: Some(0.35),
+                });
+            }
+            "DSP: Block Optical Flow Seed Propagation" => {
+                let _ = self.engine(Command::OpticalFlowPropagate {
+                    seed_x: 10,
+                    seed_y: 10,
+                    shift_x: 2,
+                    shift_y: 1,
+                });
+            }
+            "Audio: Levinson-Durbin LPC Lip-Sync" => {
+                self.lip_sync_active = true;
+                let _ = self.engine(Command::AudioLipSync {
+                    sample_rate: Some(16000),
+                    fps: Some(self.fps),
+                    duration_sec: Some(1.0),
+                });
+            }
+            "DSP: Align Acme/Oxberry Peg Holes" => {
+                let _ = self.engine(Command::PegAlign {
+                    center_x: 960.0,
+                    center_y: 540.0,
+                    angle_deg: 0.5,
+                });
+            }
+            "DSP: Sauvola Adaptive Binarization" => {
+                let _ = self.engine(Command::BinarizeScan {
+                    width: 200,
+                    height: 200,
+                    window_radius: None,
+                    k: None,
+                });
+            }
+            "Geometry: Directional Autogap Bridge" => {
+                let _ = self.engine(Command::AutogapBridge {
+                    max_gap_distance: None,
+                    cone_angle_deg: None,
+                });
+            }
+            "Tool: Select Pen" => {
+                self.selected_tool = "Pen".into();
+                self.status_text = "Active Tool: Pen (drag on the Stage to paint)".into();
+            }
+            "Tool: Select Bucket" => {
+                self.selected_tool = "Bucket".into();
+                self.status_text = "Active Tool: Bucket (fill is Modify-menu driven)".into();
+            }
+            "Tool: Select Vector Tape" => {
+                self.selected_tool = "Tape".into();
+                let _ = self.engine(Command::VectorTapeAdd {
+                    p0: (10.0, 70.0),
+                    p1: (35.0, 90.0),
+                    p2: (60.0, 70.0),
+                });
+            }
+            "Preset: Seed Ghibli Pastoral" => {
+                self.project_name = "Ghibli Pastoral Meadow".into();
+                self.resolution = "1920x1080".into();
+                self.total_frames = 24;
+                self.current_frame = 1;
+                self.project_w = 1920;
+                self.project_h = 1080;
+                self.paint = None;
+                self.paint_rev = self.paint_rev.wrapping_add(1);
+                let _ = self.engine(Command::DemoScene {
+                    preset: "ghibli".into(),
+                });
+            }
+            "Preset: Seed Cyberpunk Neon" => {
+                self.project_name = "Neo-Tokyo Alley".into();
+                self.resolution = "3840x2160".into();
+                self.total_frames = 24;
+                self.current_frame = 1;
+                self.project_w = 3840;
+                self.project_h = 2160;
+                self.paint = None;
+                self.paint_rev = self.paint_rev.wrapping_add(1);
+                let _ = self.engine(Command::DemoScene {
+                    preset: "cyberpunk".into(),
+                });
+            }
+            "Preset: Seed Retro 80s OVA" => {
+                self.project_name = "OVA Mecha Cockpit".into();
+                self.resolution = "1920x1080".into();
+                self.total_frames = 24;
+                self.current_frame = 1;
+                self.project_w = 1920;
+                self.project_h = 1080;
+                self.paint = None;
+                self.paint_rev = self.paint_rev.wrapping_add(1);
+                let _ = self.engine(Command::DemoScene {
+                    preset: "retro80s".into(),
+                });
+            }
+            _ => {
+                self.status_text = format!("Unknown palette entry: {name}");
+            }
+        }
     }
 
     /// Snapshot the project + preview before an edit, for undo.
@@ -340,7 +566,15 @@ impl CelApp {
     }
 
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        let mut visuals = egui::Visuals::dark();
+        let ink = egui::Color32::from_rgb(242, 246, 252);
+        visuals.override_text_color = Some(ink);
+        visuals.weak_text_color = Some(egui::Color32::from_rgb(203, 213, 225));
+        visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, ink);
+        visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, ink);
+        visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, egui::Color32::WHITE);
+        visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5, egui::Color32::WHITE);
+        cc.egui_ctx.set_visuals(visuals);
         Self::default()
     }
 
@@ -486,7 +720,7 @@ impl CelApp {
                                                 .button(RichText::new(*cmd_name).strong())
                                                 .clicked()
                                             {
-                                                self.status_text = format!("Executed: {cmd_name}");
+                                                self.run_palette(cmd_name);
                                                 self.active_dialog = None;
                                             }
                                             ui.label(
@@ -540,6 +774,10 @@ impl CelApp {
                                         ("Ctrl/Cmd + E", "Export OpenEXR / ProRes", "File"),
                                         ("Ctrl/Cmd + Z", "Undo Action", "Edit"),
                                         ("Ctrl/Cmd + Y", "Redo Action", "Edit"),
+                                        ("Ctrl/Cmd + X", "Cut exposures to clipboard", "Edit"),
+                                        ("Ctrl/Cmd + C", "Copy exposures to clipboard", "Edit"),
+                                        ("Ctrl/Cmd + V", "Paste clipboard at frame", "Edit"),
+                                        ("Ctrl/Cmd + A", "Select all cells", "Edit"),
                                         ("Ctrl/Cmd + 0", "Fit Canvas to Window", "View"),
                                         ("Ctrl/Cmd + Shift + P", "Open Command Palette", "Help"),
                                         ("Ctrl/Cmd + /", "Open Keyboard Shortcuts", "Help"),
@@ -582,11 +820,11 @@ impl CelApp {
                                 ),
                                 (
                                     "ARCHITECTURE.md",
-                                    "Packed 32-bit pixel format, autogap geometry, SAT, wgpu DAG",
+                                    "Packed 32-bit pixel format, autogap geometry, SAT, CPU render DAG",
                                 ),
                                 (
                                     "TIERED_PLAN.md",
-                                    "5-Tier delivery plan from harness to studio interoperability",
+                                    "8-Tier delivery plan (Tier 7 shipped; Tier 8 GPU parity planned)",
                                 ),
                                 (
                                     "HANDOVER.md",
@@ -631,7 +869,9 @@ impl CelApp {
                             ui.label("Third-Party Safe Rust Crates:");
                             ui.label("• eframe / egui 0.37 (Emilk / egui contributors)");
                             ui.label("• exr 1.74 (Pure-Rust OpenEXR encoder / decoder by Jannis Bär)");
-                            ui.label("• wgpu 30.0 (WebGPU ecosystem in pure Rust)");
+                            ui.label("• cpal 0.15 (cross-platform audio I/O)");
+                            ui.label("• blake3 1.x (content-addressable canvas hashing)");
+                            ui.label("• image 0.25 (PNG frame encode / decode)");
                             ui.label("• tokio 1.44 (Asynchronous command dispatch runtime)");
                         });
                     if !open {
@@ -646,13 +886,21 @@ impl CelApp {
                         .resizable(false)
                         .default_width(420.0)
                         .show(ctx, |ui| {
-                            ui.heading(RichText::new("CelCraft v1.1.0").color(Color32::from_rgb(0, 215, 235)));
+                            ui.heading(
+                                RichText::new(format!(
+                                    "CelCraft v{}",
+                                    env!("CARGO_PKG_VERSION")
+                                ))
+                                .color(Color32::from_rgb(0, 215, 235)),
+                            );
                             ui.label("Digital Ink-and-Paint Classical Animation Workstation in Pure Safe Rust");
                             ui.separator();
                             ui.label("Architecture: Pure-Rust ArtCraft / Storytold Standard (L1 core, L2 mcp, L3 egui)");
                             ui.label("Safety: 0 unsafe blocks (#![forbid(unsafe_code)]) • 0 panics • 0 tofus");
                             ui.label("Dual-Channel Engine: 32-bit packed raster (12b ink, 12b paint, 8b tone)");
-                            ui.label("Render Pipelines: 16F Lossless ZIP OpenEXR & 10-bit Raw ProRes FFmpeg Pipe");
+                            ui.label("Render Pipelines: 16F Lossless ZIP OpenEXR & ProRes 4444 FFmpeg stream");
+                            ui.label("MCP: 37 tools over stdio JSON-RPC (save/open, strokes, audio, render, CAS)");
+                            ui.label("Tier 7: CPAL playback, WAV waveform, LPC lip-sync, EXR + ProRes delivery, BLAKE3 index");
                             ui.separator();
                             ui.label(RichText::new("Crafted with pair programming on the fleet workspace.").weak());
                         });
@@ -707,34 +955,90 @@ impl eframe::App for CelApp {
                     (self.current_frame, self.selected_column),
                     (self.current_frame, true),
                 );
-                self.status_text = format!("Extended hold at Frame {}", self.current_frame);
+                let col = self
+                    .columns
+                    .get(self.selected_column)
+                    .cloned()
+                    .unwrap_or_else(|| "Col_A".to_string());
+                let _ = self.engine(Command::XSheetSetCell {
+                    column: col,
+                    frame: self.current_frame,
+                    level_frame: self.current_frame,
+                    is_hold: true,
+                });
             }
             if i.key_pressed(egui::Key::Minus) {
                 self.exposures
                     .remove(&(self.current_frame, self.selected_column));
-                self.status_text = format!("Reduced exposure at Frame {}", self.current_frame);
+                let col = self
+                    .columns
+                    .get(self.selected_column)
+                    .cloned()
+                    .unwrap_or_else(|| "Col_A".to_string());
+                let _ = self.engine(Command::XSheetClearCell {
+                    column: col,
+                    frame: self.current_frame,
+                });
             }
             if i.key_pressed(egui::Key::K) {
                 self.exposures.insert(
                     (self.current_frame, self.selected_column),
                     (self.current_frame, false),
                 );
-                self.status_text = format!("Marked Keyframe at Frame {}", self.current_frame);
+                let col = self
+                    .columns
+                    .get(self.selected_column)
+                    .cloned()
+                    .unwrap_or_else(|| "Col_A".to_string());
+                let _ = self.engine(Command::XSheetSetCell {
+                    column: col,
+                    frame: self.current_frame,
+                    level_frame: self.current_frame,
+                    is_hold: false,
+                });
             }
             if i.key_pressed(egui::Key::H) {
-                if let Some((_, is_hold)) = self
-                    .exposures
-                    .get_mut(&(self.current_frame, self.selected_column))
-                {
-                    *is_hold = !*is_hold;
-                    self.status_text =
-                        format!("Toggled Hold at Frame {} ({})", self.current_frame, is_hold);
+                let key = (self.current_frame, self.selected_column);
+                let new_hold = match self.exposures.get(&key) {
+                    Some((_, h)) => !*h,
+                    None => true,
+                };
+                if let Some((_, h)) = self.exposures.get_mut(&key) {
+                    *h = new_hold;
+                } else {
+                    self.exposures.insert(key, (self.current_frame, new_hold));
+                }
+                let col = self
+                    .columns
+                    .get(self.selected_column)
+                    .cloned()
+                    .unwrap_or_else(|| "Col_A".to_string());
+                if new_hold {
+                    let _ = self.engine(Command::XSheetSetCell {
+                        column: col,
+                        frame: self.current_frame,
+                        level_frame: self.current_frame,
+                        is_hold: true,
+                    });
+                } else {
+                    let _ = self.engine(Command::XSheetClearCell {
+                        column: col,
+                        frame: self.current_frame,
+                    });
                 }
             }
             if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
                 self.exposures
                     .remove(&(self.current_frame, self.selected_column));
-                self.status_text = format!("Cleared exposure at Frame {}", self.current_frame);
+                let col = self
+                    .columns
+                    .get(self.selected_column)
+                    .cloned()
+                    .unwrap_or_else(|| "Col_A".to_string());
+                let _ = self.engine(Command::XSheetClearCell {
+                    column: col,
+                    frame: self.current_frame,
+                });
             }
             // Command palette shortcut: Ctrl+Shift+P
             if i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::P) {
@@ -754,6 +1058,55 @@ impl eframe::App for CelApp {
                 || i.key_pressed(egui::Key::F1)
             {
                 self.active_dialog = Some(ActiveDialog::KeyboardShortcuts);
+            }
+            // File shortcuts: New / Save / Export / Fit
+            if i.modifiers.command && i.key_pressed(egui::Key::N) {
+                self.project_name = "Untitled".into();
+                self.total_frames = 24;
+                self.current_frame = 1;
+                self.project_w = 1920;
+                self.project_h = 1080;
+                self.paint = None;
+                self.paint_rev = self.paint_rev.wrapping_add(1);
+                let _ = self.engine(Command::ProjectNew {
+                    name: "Untitled".into(),
+                    width: 1920,
+                    height: 1080,
+                    fps: 24.0,
+                });
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::S) {
+                let path = self.save_path.clone();
+                let _ = self.engine(Command::SaveProject { path });
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::E) {
+                let _ = self.engine(Command::RenderAnimation {
+                    width: 640,
+                    height: 360,
+                    frame_count: self.total_frames,
+                    fps: self.fps,
+                    output_dir: "demo-output/ui-render".into(),
+                });
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::Num0) {
+                self.zoom = 1.0;
+                self.status_text = "Zoom fit".into();
+            }
+            // X-sheet clipboard shortcuts (inactive while a dialog captures typing).
+            if self.active_dialog.is_none() {
+                if i.modifiers.command && i.key_pressed(egui::Key::X) {
+                    self.copy_exposures(true);
+                }
+                if i.modifiers.command && i.key_pressed(egui::Key::C) {
+                    self.copy_exposures(false);
+                }
+                if i.modifiers.command && i.key_pressed(egui::Key::V) {
+                    self.paste_clipboard();
+                }
+                if i.modifiers.command && i.key_pressed(egui::Key::A) {
+                    self.select_all_scope = true;
+                    self.status_text = "Selected all cells (copy scope: all columns)".into();
+                }
             }
         });
 
@@ -912,7 +1265,22 @@ impl eframe::App for CelApp {
                     }
                     ui.separator();
                     if ui.button("Import OpenToonz Scene (.tnz)...").clicked() {
-                        self.status_text = "File ▸ Imported OpenToonz .tnz scene hierarchy".into();
+                        let res = self.engine(Command::ImportTnz {
+                            tnz_content: SAMPLE_TNZ.into(),
+                        });
+                        if let Some(r) = res {
+                            if r["status"] == "ok" {
+                                if let Some(name) = r["project_name"].as_str() {
+                                    self.project_name = name.to_string();
+                                }
+                                if let Some(tf) = r["total_frames"].as_u64() {
+                                    self.total_frames = tf.max(1) as u32;
+                                }
+                                self.current_frame = 1;
+                                self.paint = None;
+                                self.paint_rev = self.paint_rev.wrapping_add(1);
+                            }
+                        }
                         ui.close();
                     }
                     if ui.button("Export OpenToonz Scene (.tnz)...").clicked() {
@@ -920,7 +1288,11 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     if ui.button("Import Toonz Level (.tlv)...").clicked() {
-                        self.status_text = "File ▸ Decoded and imported binary .tlv level".into();
+                        let hex: String = SAMPLE_TLV.iter().map(|b| format!("{:02X}", b)).collect();
+                        let _ = self.engine(Command::ImportTlv {
+                            level_name: "SampleLevel".into(),
+                            tlv_hex: hex,
+                        });
                         ui.close();
                     }
                     ui.separator();
@@ -941,19 +1313,20 @@ impl eframe::App for CelApp {
                     }
                     ui.separator();
                     if ui.button("Cut (Ctrl+X)").clicked() {
-                        self.status_text = "Edit ▸ Cut".into();
+                        self.copy_exposures(true);
                         ui.close();
                     }
                     if ui.button("Copy (Ctrl+C)").clicked() {
-                        self.status_text = "Edit ▸ Copy".into();
+                        self.copy_exposures(false);
                         ui.close();
                     }
                     if ui.button("Paste (Ctrl+V)").clicked() {
-                        self.status_text = "Edit ▸ Paste".into();
+                        self.paste_clipboard();
                         ui.close();
                     }
                     if ui.button("Select All (Ctrl+A)").clicked() {
-                        self.status_text = "Edit ▸ Select All".into();
+                        self.select_all_scope = true;
+                        self.status_text = "Selected all cells (copy scope: all columns)".into();
                         ui.close();
                     }
                     ui.separator();
@@ -1750,6 +2123,7 @@ impl eframe::App for CelApp {
                             if btn.clicked() {
                                 self.current_frame = f;
                                 self.selected_column = c_idx;
+                                self.select_all_scope = false;
                                 let col = self
                                     .columns
                                     .get(c_idx)

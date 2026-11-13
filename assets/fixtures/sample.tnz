@@ -1,0 +1,22 @@
+<generator> "OpenToonz 1.6" </generator>
+<version> 71 0 </version>
+<camera>
+  <cameraName> "Fixture Shot 01" </cameraName>
+  <cameraRes> 1920 1080 </cameraRes>
+  <frameRate> 24.0 </frameRate>
+</camera>
+<levels>
+  <level id="1">
+    <levelName> "Fixture_Ink" </levelName>
+    <levelPath> "levels/fixture.tlv" </levelPath>
+  </level>
+</levels>
+<columns>
+  <column type="level">
+    <levelId> 1 </levelId>
+    <cells>
+      <cell frame="1" count="3"/>
+      <cell frame="4" count="2"/>
+    </cells>
+  </column>
+</columns>
