@@ -80,7 +80,7 @@ crates/
 |-- cel-audio/      # L1: LPC lip-sync, CPAL playback, WAV I/O, waveform peaks
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR exporter, ProRes stream packer
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (29 tools)
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (37 tools)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/
 `-- installer.nsi   # NSIS current-user installer ($LOCALAPPDATA\Programs\CelCraft)

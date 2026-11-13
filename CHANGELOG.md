@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `cel-mcp` ran clap on a larger worker stack: the full subcommand tree overflowed the default Windows main-thread stack once Tier 7 commands were added.
+- The WAV lip-sync MCP tool is named `cel_audio_lipsync_wav` to avoid colliding with the older synthetic-analysis `cel_audio_lip_sync`.
+- CLI kebab-case: the correct invocations are `audio-lip-sync` and `export-pro-res`, not `audio-lipsync` / `export-pro-res`.
 
 ### Known limitations
 - Playback is fire-and-forget: the CLI needs `--wait` to stay alive; there is no seek/scrub yet.

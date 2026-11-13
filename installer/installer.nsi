@@ -1,5 +1,5 @@
 ; ==============================================================================
-; CelCraft — Production NSIS Current-User Installer
+; CelCraft - Production NSIS Current-User Installer
 ; SOTA Desktop Craft Standard: RequestExecutionLevel user (No Admin UAC required)
 ; Target install location: $LOCALAPPDATA\Programs\CelCraft
 ; ==============================================================================

@@ -133,7 +133,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 
 ---
 
-## 6. Implementation Status (1.4.0)
+## 6. Implementation Status (1.5.0)
 
 Requirements above describe the target. This table states what is actually built and tested.
 
@@ -148,7 +148,7 @@ Requirements above describe the target. This table states what is actually built
 | `cel-render` evaluator DAG + normal maps (FR-RND-01/02) | Implemented on CPU | GPU compute DAG is planned Tier 8; `wgpu` today is `eframe` presentation |
 | OpenEXR export (FR-RND-03) | Implemented | `export-exr` writes 16F files (verified 3.1 MB frame) |
 | ProRes 4444 (FR-RND-04) | Implemented | `export-pro-res` streams yuva444p10le to FFmpeg (verified 24-frame .mov) |
-| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 29 tools; every command runs engine code |
+| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 37 tools; every command runs engine code. WAV lip-sync tool is named `cel_audio_lipsync_wav` (the older synthetic `cel_audio_lip_sync` still exists). |
 | Interop `.tlv` / `.tnz` / scan batch / layered ingest | Implemented | Round-trip tests |
 | `cel-ui` menus, Stage render, timeline, Pen paint, undo/redo, save/open, render export | Implemented | See README for the remaining gaps |
 | `cel-ui` Window panel show/hide, file dialog, kittest snapshots | **Planned - Tier 8** | Panel docking, `rfd` file dialog, `egui_kittest` (8.2-8.4) |

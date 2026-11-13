@@ -1,4 +1,4 @@
-# CelCraft — Session Handover
+# CelCraft - Session Handover
 
 **Date:** 2026-11-13
 **Version:** 1.5.0
@@ -36,6 +36,7 @@ Also known: audio playback is fire-and-forget (no seek/scrub); CLI needs `play-a
   - `cel-ui`: dialogue waveform strip, Generate Demo Dialogue + Lip-Sync, Play/Stop Audio, Export EXR, Export ProRes, Index Project.
   - Tests: 12 core tests pass, including EXR file size, WAV waveform/lip-sync and BLAKE3 duplicate detection.
 - **Fixed** a debug-only clap stack overflow: the full subcommand tree exceeded the default Windows main-thread stack; `cel-mcp` now runs its body on a 32 MB worker stack.
+  - Naming to remember: clap kebab-cases multi-word subcommands, so use `audio-lip-sync` and `export-pro-res` (not `audio-lipsync` / `export-pro-res`). The WAV lip-sync MCP tool is `cel_audio_lipsync_wav` to avoid colliding with the older synthetic `cel_audio_lip_sync`.
 
 ## 4. Next step: Tier 8 (GPU Render Parity & Hardening)
 
