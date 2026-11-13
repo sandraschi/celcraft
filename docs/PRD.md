@@ -1,7 +1,7 @@
 # CelCraft - Product Requirements Document (PRD)
 
 **Project Name:** CelCraft
-**Document Version:** 1.5.0
+**Document Version:** 1.5.1
 **Date:** 2026-11-13
 **Status:** Active (see section 6 Implementation Status for what is built)
 **Author:** AI Agent / Antigravity Pair

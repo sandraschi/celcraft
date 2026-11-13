@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-13
-**Version:** 1.5.0
-**Status:** Tier 7 complete (audio + master delivery). Engine, CLI, MCP and desktop UI are real; Tier 8 remains.
+**Version:** 1.5.1
+**Status:** Tier 7 complete (audio + master delivery). Engine, CLI, MCP and desktop UI are real; Tier 8 remains; 1.5.1 fixes the ProRes stderr deadlock on long sequences.
 
 ---
 

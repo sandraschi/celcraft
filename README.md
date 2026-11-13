@@ -1,12 +1,12 @@
 # CelCraft
 
-**Version 1.5.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 1.5.1** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
 ---
 
-## Status: what is real, what is a shell (v1.5.0)
+## Status: what is real, what is a shell (v1.5.1)
 
 This repo is explicit about the gap between the engine and the desktop UI.
 

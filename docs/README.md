@@ -1,7 +1,7 @@
 # CelCraft - Project Documentation Hub
 
 **Location:** `D:\Dev\repos\celcraft\`
-**Version:** 1.5.0 (Tier 7 complete)
+**Version:** 1.5.1 (Tier 7 complete)
 **Architecture:** Pure-Rust ArtCraft workspace (`Cargo.toml` at root; no ports)
 **Parent Standard:** [`standards/RUST_ARTCRAFT_STANDARD.md`](../mcp-central-docs/standards/RUST_ARTCRAFT_STANDARD.md)
 **Created:** 2026-11-11

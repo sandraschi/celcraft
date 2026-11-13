@@ -5,6 +5,10 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-11-13
+### Fixed
+- FFmpeg's stderr is now drained on a dedicated thread during ProRes streaming. Without it, the encoder deadlocked once its log pipe filled: 24-frame exports passed by luck, 120-frame exports stalled mid-stream and produced a `.mov` without a moov atom. `ExportProRes` now returns FFmpeg's error tail when the pipe fails.
+
 ## [1.5.0] - 2026-11-13
 ### Added
 - **Tier 7: Audio & Master Delivery.**
