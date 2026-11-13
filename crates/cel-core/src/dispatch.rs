@@ -1039,6 +1039,27 @@ pub async fn dispatch(cmd: Command) -> Value {
                     });
                 }
             };
+            // Drain FFmpeg's stderr on a thread; an undrained pipe deadlocks the encoder.
+            let err_pipe = child.stderr.take();
+            let mut err_thread: Option<std::thread::JoinHandle<String>> = None;
+            if err_pipe.is_some() {
+                if let Ok(handle) = std::thread::Builder::new()
+                    .name("celcraft-ffmpeg-stderr".into())
+                    .spawn(move || {
+                        use std::io::Read;
+                        let mut buf = Vec::new();
+                        if let Some(mut pipe) = err_pipe {
+                            let _ = pipe.read_to_end(&mut buf);
+                        }
+                        let text = String::from_utf8_lossy(&buf);
+                        let chars: Vec<char> = text.chars().collect();
+                        let start = chars.len().saturating_sub(2048);
+                        chars[start..].iter().collect::<String>()
+                    })
+                {
+                    err_thread = Some(handle);
+                }
+            }
             let Some(mut stdin) = child.stdin.take() else {
                 return json!({ "status": "error", "error": "ffmpeg stdin unavailable" });
             };
@@ -1073,6 +1094,13 @@ pub async fn dispatch(cmd: Command) -> Value {
             }
             drop(stdin);
             let status = child.wait();
+            let mut err_tail = String::new();
+            if let Some(handle) = err_thread {
+                match handle.join() {
+                    Ok(text) => err_tail = text,
+                    Err(_) => err_tail = "stderr thread failed".into(),
+                }
+            }
             match (write_error, status) {
                 (None, Ok(s)) if s.success() => json!({
                     "status": "ok",
@@ -1085,7 +1113,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 (Some(e), _) => json!({ "status": "error", "error": e }),
                 (None, Ok(s)) => json!({
                     "status": "error",
-                    "error": format!("ffmpeg exited with {s}")
+                    "error": format!("ffmpeg exited with {s}: {err_tail}")
                 }),
                 (None, Err(e)) => json!({ "status": "error", "error": e.to_string() }),
             }
