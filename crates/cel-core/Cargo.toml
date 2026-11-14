@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 cel-tlv = { path = "../cel-tlv" }
+cel-cutout = { path = "../cel-cutout" }
 cel-dsp = { path = "../cel-dsp" }
 cel-audio = { path = "../cel-audio" }
 cel-render = { path = "../cel-render" }
