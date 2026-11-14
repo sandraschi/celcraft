@@ -11,10 +11,16 @@ path = "src/main.rs"
 [dependencies]
 cel-core = { path = "../cel-core" }
 cel-tlv = { path = "../cel-tlv" }
+cel-ink = { path = "../cel-ink" }
 eframe = { workspace = true }
+rfd = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+raw-window-handle = "0.6"
+
+[build-dependencies]
+embed-resource = "3"
 
 [lints]
 workspace = true
