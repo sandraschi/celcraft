@@ -26,8 +26,10 @@ Pure-Rust workspace (`crates/cel-core` L1, `crates/cel-tlv` L1, `crates/cel-dsp`
 - `crates/cel-core/`: L1 document AST, project seeder, levels, palettes, X-sheet matrix, and universal `Command::dispatch` bus.
 - `crates/cel-tlv/`: L1 32-bit packed dual-channel pixel format (`PackedPixel`), `TlvCanvas` raster, ink-over-paint blend, autogap barriers.
 - `crates/cel-dsp/`: L1 Acme/Oxberry peg alignment geometry, Sauvola adaptive binarization, Integral Images (SAT).
-- `crates/cel-render/`: L1 evaluator DAG abstractions, palette LUT resolver, OpenEXR and ProRes export definitions.
+- `crates/cel-render/`: L1 evaluator DAG, palette LUT resolver, OpenEXR and ProRes export, a Dx12 over-blend, and a Dx12 parallax resample. Both match the CPU pixels.
 - `crates/cel-audio/`: L1 audio playback and waveform abstractions, LPC formant phoneme mapping (A, I, U, E, O).
+- `crates/cel-cutout/`: L1 figure masks. `foreground-v1` needs no weights. `isnet-onnx` reads SkyTNT ISNet from the user cache. `toonout-onnx` reads BiRefNet ToonOut through ONNX Runtime (DirectML, then CPU).
+- `crates/cel-ink/`: Windows-only `WM_POINTER` pressure shim. The only crate that calls Win32.
 - `crates/cel-mcp/`: L2 CLI binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2024-11-05 server.
 - `crates/cel-ui/`: L3 native `egui`/`eframe` workstation desktop app.
 - `docs/`: PRD, Tiered Plan, Architecture specification, and Handover docs.

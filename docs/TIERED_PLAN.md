@@ -1,6 +1,6 @@
 # CelCraft - Tiered Execution Plan (Tiers 1-8)
 
-**Document Version:** 1.5.2
+**Document Version:** 1.6.0
 **Date:** 2026-11-13
 **Status:** Active
 **Execution Model:** 8-Tier ArtCraft Incremental Delivery
@@ -34,7 +34,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 [ Tier 7: Audio & Master Delivery ]               --> v1.5.2
       |
       v
-[ Tier 8: GPU Render Parity & Hardening ]         --> planned
+[ Tier 8: Scene workstation, then GPU ]            --> v1.6.0 (8.1-8.5)
 ```
 
 ---
@@ -186,7 +186,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 - [x] **Milestone 6.3: Undo / redo (`cel-ui`)**
   - Project JSON + preview canvas snapshots, 20 deep; Ctrl+Z / Ctrl+Y and Edit menu.
 - [x] **Milestone 6.4: X-sheet writes (`cel-ui`)**
-  - Grid cell clicks dispatch `XSheetSetCell` / `XSheetClearCell`.
+  - Grid cell clicks, the Modify menu, and `K` / `H` / `+` / `-` / `Delete` dispatch `XSheetSetCell` / `XSheetClearCell`.
 - [x] **Milestone 6.5: UI export (`cel-ui`)**
   - File > Render Animation writes PNG + MP4/GIF to `demo-output/ui-render`.
 - **Tier 6 Verification Gate:**
@@ -194,7 +194,7 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
   - Draw-stroke test creates `paint_<frame>` at project resolution.
   - Workspace tests, clippy `-D warnings`, and fmt all green; smoke test green.
 
-**Known limitation carried forward:** Open Project restores engine state but does not rebuild the on-screen preview paint overlay from the file.
+**Known limitation carried forward:** Open Project rebuilds the stage preview from the character cel (Tier 8.2). Tape, Picker, and Eraser on the Stage only change the tool label. The Window menu does not hide panels.
 
 ---
 
@@ -236,34 +236,48 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 
 ---
 
-### Tier 8: GPU Render Parity & Workstation Hardening (planned)
-*Focus: closing the distance between "renders a short" and "edits a production shot". Prioritised by daily friction: file I/O first, then real scene composition, then GPU and test hardening.*
+### Tier 8: Scene workstation, then GPU (8.1-8.5 in v1.6.0)
+*Focus: file I/O and a real cel first. GPU, snapshots, docking, and scrub follow.*
 
-- [ ] **Milestone 8.1: Native file dialog (`cel-ui`)**
-  - `rfd` save/open/recent projects; retires the fixed `demo-output/project.celcraft` path.
-  - Highest daily-friction item: every save/open currently hardcodes one path.
-- [ ] **Milestone 8.2: Rebuild preview paint from an opened project (`cel-ui`)**
-  - Load `paint_<frame>` into the 560x315 preview without a JSON-sized canvas round-trip.
-- [ ] **Milestone 8.3: Compact project format (`cel-core`)**
-  - Base64 + RLE for canvases; the current `.celcraft` JSON is uncompressed (a 1080p layer is ~22 MB).
-- [ ] **Milestone 8.4: Layer system and separate paint channel (`cel-core`, `cel-ui`)**
-  - Pen writes ink; Bucket fills the paint channel; ordered compositing per frame.
-  - Prerequisite for scene composition below.
-- [ ] **Milestone 8.5: Scene and character system (`cel-core`, `cel-ui`)**
-  - The first short is a procedural composition (sky, hills, sun, clouds, ball). There is no way to put an imported or drawn character on screen.
-  - Import a background plate (the fal.ai plates in `assets/reference/` are the first candidates) as a fixed layer.
-  - Cel/character levels with per-frame canvases, driven from the X-sheet and lip-sync exposures.
-  - Shots: group levels + camera + frame range so a short is edited as scenes, not a single implicit project.
+- [x] **Milestone 8.1: Native file dialog (`cel-ui`)**
+  - `rfd` save/open. Open Recent lists up to 8 paths from `demo-output/recent-projects.txt`.
+  - `Ctrl+S` still writes the current path. `Ctrl+O` opens the dialog.
+- [x] **Milestone 8.2: Rebuild preview paint from an opened project (`cel-ui`)**
+  - `StagePreview` loads the character cel into the 560x315 stage. Bin sampling keeps ink that would otherwise fall between nearest-neighbor samples.
+- [x] **Milestone 8.3: Compact project format (`cel-core`)**
+  - Canvases serialize as base64 RLE. Legacy files with a `pixels` array still deserialize.
+- [x] **Milestone 8.4: Layer system and separate paint channel (`cel-core`, `cel-ui`)**
+  - Pen writes ink as 1-pixel links between pointer samples (a curve is that chain; width stays 1 pixel). On Windows, `cel-ink` maps `WM_POINTER` pressure from any active digitizer to ink coverage. A mouse or a capacitive screen stays solid. Bucket fills the paint channel (`PaintFill`). The stage composites plate, then cel, over the procedural meadow where the plate is transparent.
+- [x] **Milestone 8.5: Scene and character system (`cel-core`, `cel-ui`)**
+  - `ImportPlate` stores a PNG plate, long edge at most 640, as RLE.
+  - Character cels are `paint_<level frame>`. A `Col_A` hold shows that drawing.
+  - Projects carry one shot, `Shot 01` (frame range, character column, background column). There is no multi-shot editor yet.
 - [ ] **Milestone 8.6: wgpu compute evaluator DAG (`cel-render`)**
-  - Multiplane parallax and layer compositing on the GPU; CPU path retained as fallback.
-  - Current state: `wgpu` is present only through `eframe` window presentation.
+  - [x] Over-composite of the plate and the character cel runs as a wgpu compute shader. The integer blend matches the CPU path (`gpu_over_matches_the_cpu_blend`). This machine reported NVIDIA GeForce RTX 4090 / Dx12. No adapter returns the CPU buffer and records the reason. `render-animation` reports `composite_device` and `composite_detail`. The compute backend in this crate is dx12.
+  - [x] Multiplane parallax resample runs as a wgpu compute shader. Nearest neighbour, fixed point Q=64, matches the CPU buffer (`gpu_parallax_matches_the_cpu_and_foreground_shifts_more`). A foreground layer pans farther than a background layer. This machine reported NVIDIA GeForce RTX 4090 / Dx12. No adapter returns the CPU resample. `ConfigureMultiplaneCamera` reports `parallax_device` and `parallax_matches_cpu`.
+  - [ ] Bokeh blur stays the CPU box filter. Normal-map lighting and the rest of the evaluator DAG stay on the CPU.
 - [ ] **Milestone 8.7: `egui_kittest` golden snapshots (`cel-ui`)**
   - Widget-level PNG regression tests alongside `--smoke`.
 - [ ] **Milestone 8.8: Window panel docking (`cel-ui`)**
   - `Window` menu shows/hides panels; layout persistence.
 - [ ] **Milestone 8.9: Audio scrub/seek (`cel-audio`, `cel-ui`)**
   - Deferred from Milestone 7.1: jog/shuttle scrubbing with Hann-windowed micro-bursts, and timeline seek in sync with playback.
+- [x] **Milestone 8.10: Weight-free character cutout (`cel-cutout`, `cel-core`, `cel-ui`)**
+  - `CutoutCharacter` is a `Command`, with `cutout-character` and `cel_cutout_character`. The still is stored as the plate. The matte sits beside it. Runner name: `foreground-v1`.
+  - The four corners estimate the background. The largest connected region that differs is the figure. A flat field returns an error.
+  - The stage keeps the figure and fades the field (about a quarter of the plate strength). `TraceContour` writes the boundary as 1-pixel ink. File menu: Cut Character from Still, Trace Character Outline.
+  - The mask round-trips in the project file. Tests use a red blob on a blue field. No weights are downloaded.
+  - Out of this milestone: a separate face layer, a separate body layer, tracking a character through a shot, and any cloud call.
+- [x] **Milestone 8.11: ISNet ONNX on CPU (`cel-cutout`)**
+  - Same `CutoutCharacter` command. `runner=isnet` records `isnet-onnx`. The graph is SkyTNT `isnetis.onnx` (1024 square, RGB 0..1, letterboxed) run with `tract`.
+  - Weights live at `%LOCALAPPDATA%\CelCraft\models\isnetis.onnx`, or `CELCRAFT_ISNET_ONNX`. They are not committed and not shipped in the installer. The app does not download them.
+  - Checked on one character still: the figures were the mask and the painted background stayed out. A landscape with no character returned an empty figure. A debug run took about a minute.
+- [ ] **Milestone 8.12: ToonOut and SAM**
+  - [x] ToonOut is the same `CutoutCharacter` command. `runner=toonout` records `toonout-onnx`. The graph is `birefnet-toonout-fp16.onnx` (stretch to a 1024 square, ImageNet mean and std, sigmoid mask, threshold 0.5) run with `ort` 2.0.0-rc.15. DirectML is tried first. If that session does not load, the CPU provider is used. The command JSON reports `cutout_device` as `directml` or `cpu`.
+  - Weights live at `%LOCALAPPDATA%\CelCraft\models\birefnet-toonout-fp16.onnx`, or `CELCRAFT_TOONOUT_ONNX`. They are not committed and not shipped in the installer. The app does not download them. File menu: Cut Character (ToonOut).
+  - Checked on the same character collage as ISNet. The plate was 640x558. `cutout_device` was `directml`. 279946 of 357120 pixels were the figure. A warm debug run took about 20 seconds (about 28 seconds the first time, including the session load). The mask kept most of the painted plate and left the letterbox out. It was not a tight cut of the three figures.
+  - [ ] A click-prompted SAM is the correction when the automatic mask grabs the wrong region.
 
-**Tier 8 Verification Gate:** a short with an imported background plate and a character level (driven by X-sheet exposures) saves, reopens with its preview intact, plays with scrubbable audio, and exports ProRes; GPU and CPU renders match within tolerance; golden snapshots pass.
+**Tier 8 Verification Gate:** a short with an imported background plate and a character level (driven by X-sheet exposures) saves, reopens with its preview intact, plays with scrubbable audio, and exports ProRes; GPU and CPU renders match within tolerance; golden snapshots pass. Milestone 8.10, checked on a flat-color blob: the mask covers the figure, the corners stay empty, the outline becomes ink, and the mask survives save/open.
 
-**Carried asset gap:** the pipeline can now render and deliver, but it still cannot *draw a character*. Tier 8.5 is the blocking milestone; until it lands, every short is a procedural composition. Reference plates exist; character art, or a cel-drawing workflow, does not.
+**Carried gap:** 8.1-8.5, the weight-free cutout (8.10), and ISNet ONNX (8.11) shipped in 1.6.0. The 8.6 over-blend and the parallax resample match the CPU pixels on Dx12 (RTX 4090 here) and fall back to the CPU when no adapter is present. Bokeh, snapshots, docking, and scrub remain. ToonOut runs (DirectML on this machine, CPU if that session does not load). SAM is still 8.12. There is no multi-shot editor.

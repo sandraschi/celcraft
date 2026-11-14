@@ -1,7 +1,7 @@
 # CelCraft - Product Requirements Document (PRD)
 
 **Project Name:** CelCraft
-**Document Version:** 1.5.2
+**Document Version:** 1.6.0
 **Date:** 2026-11-13
 **Status:** Active (see section 6 Implementation Status for what is built)
 **Author:** AI Agent / Antigravity Pair
@@ -33,6 +33,8 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
    - Requires dynamic palette re-coloring across thousands of frames with zero line fringing or white haloing.
 3. **The Technical Director / Pipeline Agent:**
    - Automates batch scene ingestion, peg alignment verification, lip-sync audio track exposure insertion, and lossless OpenEXR / ProRes 4444 master rendering via MCP stdio tools.
+4. **The Reference Tracer:**
+   - Parks on a frame in FilmCraft, exports a still, and wants the character lifted off the background so the cel can be traced instead of drawn from a blank stage.
 
 ---
 
@@ -84,7 +86,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 
 ### 3.6 Desktop Workstation UI (`cel-ui`)
 - **FR-UI-01:** High-performance immediate-mode desktop UI (`egui` / `eframe`) rendering at 60-144 FPS via `wgpu`.
-- **FR-UI-02:** Spreadsheet Exposure Sheet: Non-modal keyboard shortcuts (`+`, `-`, `K`, `H`, `Delete`).
+- **FR-UI-02:** Spreadsheet Exposure Sheet: Non-modal keyboard shortcuts (`+`, `-`, `K`, `H`, `Delete`). Those keys and the Modify menu write `XSheetSetCell` / `XSheetClearCell`. The menu titles `F7`, `F5`, and `T` are not bound keys.
 - **FR-UI-03:** Ruler-integrated onion skinning handles with asymmetrical ghosting controls.
 - **FR-UI-04:** Stylus radial HUD: Contextual wheel under pen tip for fast tool switching.
 - **FR-UI-05:** Headless smoke test mode (`--smoke`) is implemented. `egui_kittest` golden PNG regression snapshots are a planned requirement and are not in the workspace yet.
@@ -112,6 +114,13 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 - **FR-PER-04 (Workstation Export):** The workstation can render the whole sequence to PNG frames and assemble MP4/GIF without leaving the app.
 - **FR-PER-05 (X-Sheet Writes):** Exposure edits made in the workstation are committed to the engine, not only to the view.
 
+### 3.10 Anime character cutout (Tier 8.10 weight-free, Tier 8.11 ISNet, Tier 8.12 ToonOut)
+- **FR-CUT-01:** `CutoutCharacter` accepts a still (a FilmCraft Export Frame PNG or any local image) and returns a matte of the foreground figure. The command is on the same bus as every other feature, with a CLI subcommand and an MCP tool.
+- **FR-CUT-02:** `foreground` runs `foreground-v1`: the four corners estimate the background, and the largest connected region that differs is the figure. `isnet` runs SkyTNT ISNet through ONNX on CPU (`tract`) and records `isnet-onnx`. `toonout` runs BiRefNet ToonOut through ONNX Runtime (`ort`, DirectML first, CPU if that session does not load) and records `toonout-onnx`. The command JSON reports `cutout_device`. A click-prompted SAM is a later correction and is not linked in 1.6.0.
+- **FR-CUT-03:** The still is stored as the shot plate. The matte is stored beside it. The stage keeps the figure and fades the field, then the pen draws on top. `TraceContour` writes that outline as 1-pixel ink on the current cel.
+- **FR-CUT-04:** ISNet weights live in the user cache (`%LOCALAPPDATA%\CelCraft\models\isnetis.onnx` or `CELCRAFT_ISNET_ONNX`). ToonOut weights live beside them (`birefnet-toonout-fp16.onnx` or `CELCRAFT_TOONOUT_ONNX`). They are not in the git tree and not in the installer. The app does not download them. Tests do not download weights. The default suite does not require the files.
+- **FR-CUT-05 (later):** Face layers, body-part layers, and tracking one character across a shot are a later requirement.
+
 ---
 
 ## 4. Non-Functional Requirements (NFRs)
@@ -133,7 +142,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 
 ---
 
-## 6. Implementation Status (1.5.2)
+## 6. Implementation Status (1.6.0)
 
 Requirements above describe the target. This table states what is actually built and tested.
 
@@ -145,17 +154,18 @@ Requirements above describe the target. This table states what is actually built
 | `cel-core` BLAKE3 content-addressed storage (FR-COR-04) | Implemented | `CasIndex` hashes canvases and reports duplicate groups |
 | `cel-audio` LPC lip-sync analysis (FR-AUD-03) | Implemented | Produces A/I/U/E/O exposures |
 | `cel-audio` CPAL playback and waveform cache (FR-AUD-01/02) | Implemented | Worker-thread playback, WAV reader, peak/RMS cache |
-| `cel-render` evaluator DAG + normal maps (FR-RND-01/02) | Implemented on CPU | GPU compute DAG is planned Tier 8; `wgpu` today is `eframe` presentation |
+| `cel-render` evaluator DAG + normal maps (FR-RND-01/02) | Partial | The plate/cel over-blend and the multiplane parallax resample run as wgpu compute shaders and match the CPU pixels. Checked on NVIDIA GeForce RTX 4090 / Dx12. No adapter uses the CPU path. Bokeh and normal maps stay on the CPU. |
 | OpenEXR export (FR-RND-03) | Implemented | `export-exr` writes 16F files (verified 3.1 MB frame) |
 | ProRes 4444 (FR-RND-04) | Implemented | `export-pro-res` streams yuva444p10le to FFmpeg (verified 24-frame .mov) |
-| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 37 tools; every command runs engine code. WAV lip-sync tool is named `cel_audio_lipsync_wav` (the older synthetic `cel_audio_lip_sync` still exists). |
+| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 42 tools; every command runs engine code. WAV lip-sync tool is named `cel_audio_lipsync_wav` (the older synthetic `cel_audio_lip_sync` still exists). |
 | Interop `.tlv` / `.tnz` / scan batch / layered ingest | Implemented | Round-trip tests |
-| `cel-ui` menus, Stage render, timeline, Pen paint, undo/redo, save/open, render export | Implemented | See README for the remaining gaps |
-| `cel-ui` Window panel show/hide, file dialog, kittest snapshots | **Planned - Tier 8** | Panel docking, `rfd` file dialog, `egui_kittest` (8.2-8.4) |
-| `cel-core` AST hierarchy (FR-COR-01) | Partial | `Project` holds a canvas `HashMap`; `Scene`/`Level` are not separate typed nodes |
+| `cel-ui` menus, Stage render, timeline, Pen paint, undo/redo, save/open, render export | Partial | Pen and Bucket draw. Seed Preset loads Ghibli, Neo-Tokyo, and OVA Mecha Cockpit. X-sheet keys write the engine. Tape, Picker, and Eraser are labels. Several Insert and Commands items run a fixed call. The Window menu does not hide panels. `Ctrl+E` renders PNG/MP4 |
+| `cel-ui` file dialog | Implemented | `rfd` save/open/recent. Panel docking and `egui_kittest` remain 8.7-8.8 |
+| `cel-core` AST hierarchy (FR-COR-01) | Partial | `Project` holds canvases, one plate, and a shot list. `Scene`/`Level` are still not separate typed nodes |
 | `cel-ui` onion skin (FR-UI-03) | Partial | Previous-frame texture overlay with opacity; no ruler-integrated handles |
-| Tier 6 persistence + paint (FR-PER-01..05) | Implemented | `.celcraft` is uncompressed JSON (compact format planned Tier 8); opening does not rebuild the preview paint overlay |
+| Tier 6 persistence + paint (FR-PER-01..05) | Implemented | Canvases are base64 RLE. Open rebuilds the stage preview from the character cel |
+| Anime character cutout (FR-CUT-01..04) | Partial | `foreground-v1`, SkyTNT ISNet (`isnet-onnx`), and ToonOut (`toonout-onnx`, DirectML on this machine) all run. On one collage still ToonOut kept the painted plate rather than a tight figure. SAM is the rest of Tier 8.12. Face and body layers are out of scope |
 
-Full feature parity remains the target: every requirement in section 3 stays in scope. Tier 7 (audio + master delivery) is complete in 1.5.0; Tier 8 is the remaining build-out; nothing has been dropped.
+Full feature parity remains the target: every requirement in section 3 stays in scope. Tier 8.1-8.5, the weight-free cutout (8.10), ISNet ONNX (8.11), and ToonOut shipped in 1.6.0. The Tier 8.6 over-blend and parallax resample are in (Dx12, CPU fallback). Bokeh, snapshots, docking, audio scrub, and a click-prompted SAM are the remaining build-out. Nothing has been dropped.
 
 The verification gate for any claim in this table is `just gates` plus the specific CLI command named in the note.
