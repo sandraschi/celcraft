@@ -1,8 +1,8 @@
 //! Universal Command Bus for headless CLI, MCP, and egui in-process UI.
 #![forbid(unsafe_code)]
 
-use crate::animation;
 use crate::project::{Project, ProjectPreset};
+use crate::scene;
 use crate::tnz_import::{export_project_to_tnz, import_tnz_to_project, parse_tnz};
 use cel_audio::analyze_dialogue_lip_sync;
 use cel_dsp::{
@@ -12,7 +12,10 @@ use cel_dsp::{
 use cel_render::normal_map::{
     apply_cel_lighting, compute_distance_field, synthesize_normal_map, SurfaceNormal,
 };
-use cel_render::{ExportFormat, FrameRenderGraph, MultiplaneCamera, ProResPipeConfig, RenderNode};
+use cel_render::{
+    cpu_parallax_rgba, parallax_rgba, ExportFormat, FrameRenderGraph, MultiplaneCamera,
+    ProResPipeConfig, RenderNode,
+};
 use cel_tlv::autogap::{generate_autogap_barriers, AutogapConfig};
 use cel_tlv::barrier::BarrierMask;
 use cel_tlv::fill::flood_fill;
@@ -204,6 +207,24 @@ pub enum Command {
     StopAudio,
     /// BLAKE3 content-address the project canvases and report duplicates.
     CasIndex,
+    /// Flood-fill the paint channel of `paint_{frame}` at project resolution.
+    PaintFill {
+        frame: u32,
+        x: u32,
+        y: u32,
+        paint_style: u16,
+    },
+    /// Import a PNG plate as the shot background. Resampled to a 640px long edge.
+    ImportPlate { path: String },
+    /// Downsample the character cel and plate for the workstation preview.
+    StagePreview { frame: u32, width: u32, height: u32 },
+    /// Import a still, store it as the plate, and mask the figure.
+    ///
+    /// The runner is the weight-free corner-background mask (`foreground-v1`).
+    /// `runner` is `foreground`, `isnet`, or `toonout`. Neural weights are read from the user cache.
+    CutoutCharacter { path: String, runner: String },
+    /// Write the figure outline onto the character cel as 1-pixel ink.
+    TraceContour { frame: u32 },
 }
 
 /// Global active project store for in-process and CLI dispatching.
@@ -260,7 +281,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             "status": "ok",
             "app": "celcraft",
             "version": env!("CARGO_PKG_VERSION"),
-            "tier": "Tier 7: Audio & Master Delivery (CPAL, waveform, EXR, ProRes, BLAKE3)",
+            "tier": "Tier 8: Scene workstation (file dialog, compact cels, paint fill, background plate)",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -774,9 +795,12 @@ pub async fn dispatch(cmd: Command) -> Value {
                 fov_deg: 60.0,
             };
 
-            let (scale_fg, coc_fg) = cam.evaluate_depth((focal_distance / 2.0).max(10.0));
+            let fg_z = (focal_distance / 2.0).max(10.0);
+            let bg_z = focal_distance * 2.0;
+            let (scale_fg, coc_fg) = cam.evaluate_depth(fg_z);
             let (scale_focal, coc_focal) = cam.evaluate_depth(focal_distance);
-            let (scale_bg, coc_bg) = cam.evaluate_depth(focal_distance * 2.0);
+            let (scale_bg, coc_bg) = cam.evaluate_depth(bg_z);
+            let probe = parallax_probe(&cam, fg_z, bg_z);
 
             json!({
                 "status": "ok",
@@ -791,6 +815,13 @@ pub async fn dispatch(cmd: Command) -> Value {
                     "foreground": { "scale": scale_fg, "coc_blur": coc_fg },
                     "focal_plane": { "scale": scale_focal, "coc_blur": coc_focal },
                     "background": { "scale": scale_bg, "coc_blur": coc_bg }
+                },
+                "parallax_device": probe.device,
+                "parallax_detail": probe.detail,
+                "parallax_matches_cpu": probe.matches_cpu,
+                "parallax_marker": {
+                    "foreground_x": probe.foreground_x,
+                    "background_x": probe.background_x
                 }
             })
         }
@@ -853,7 +884,6 @@ pub async fn dispatch(cmd: Command) -> Value {
             fps,
             output_dir,
         } => {
-            let palette = animation::composition_palette();
             let dir = std::path::Path::new(&output_dir);
             if let Err(e) = std::fs::create_dir_all(dir) {
                 return json!({
@@ -863,11 +893,13 @@ pub async fn dispatch(cmd: Command) -> Value {
             }
 
             let total = frame_count.max(1);
+            let source = with_project(|project| scene::delivery_source(project, 1));
             let mut written = 0u32;
             let mut last = String::new();
             for f in 0..total {
-                let canvas = animation::render_frame(f, total, width, height, &palette);
-                let rgba = animation::composite_rgba(&canvas, &palette);
+                let rgba = with_project(|project| {
+                    scene::compose_delivery_rgba(project, f + 1, width, height)
+                });
                 let path = dir.join(format!("frame_{:04}.png", f + 1));
                 let Some(img) = image::RgbaImage::from_raw(width, height, rgba) else {
                     return json!({
@@ -898,8 +930,10 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "fps": fps,
                 "first_frame": dir.join("frame_0001.png").display().to_string(),
                 "last_frame": last,
-                "palette_swatches": palette.len(),
-                "engine": "cel-tlv ink-over-paint composite -> PNG"
+                "source": source,
+                "engine": "plate + character cel over meadow -> PNG",
+                "composite_device": cel_render::last_composite().0,
+                "composite_detail": cel_render::last_composite().1
             })
         }
         Command::ProjectJson => with_project(|p| match serde_json::to_value(p) {
@@ -918,26 +952,42 @@ pub async fn dispatch(cmd: Command) -> Value {
                 Err(e) => json!({ "status": "error", "error": e.to_string() }),
             }
         }
-        Command::SaveProject { path } => with_project(|p| match serde_json::to_string_pretty(p) {
-            Ok(text) => match std::fs::write(&path, text) {
-                Ok(()) => json!({
-                    "status": "ok",
-                    "path": path,
-                    "project_name": p.name,
-                    "canvases": p.canvases.len()
-                }),
+        Command::SaveProject { path } => with_project(|p| {
+            scene::ensure_shot(p);
+            match serde_json::to_string_pretty(p) {
+                Ok(text) => match std::fs::write(&path, text) {
+                    Ok(()) => json!({
+                        "status": "ok",
+                        "path": path,
+                        "format": p.file_format,
+                        "project_name": p.name,
+                        "canvases": p.canvases.len(),
+                        "has_plate": p.plate.is_some(),
+                        "has_matte": p.matte.is_some()
+                    }),
+                    Err(e) => json!({ "status": "error", "error": e.to_string() }),
+                },
                 Err(e) => json!({ "status": "error", "error": e.to_string() }),
-            },
-            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            }
         }),
         Command::OpenProject { path } => match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Project>(&text) {
-                Ok(proj) => {
+                Ok(mut proj) => {
+                    scene::ensure_shot(&mut proj);
                     let name = proj.name.clone();
                     let frames = proj.canvases.len();
+                    let has_plate = proj.plate.is_some();
+                    let has_matte = proj.matte.is_some();
                     let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
                     *lock = Some(proj);
-                    json!({ "status": "ok", "project_name": name, "canvases": frames, "path": path })
+                    json!({
+                        "status": "ok",
+                        "project_name": name,
+                        "canvases": frames,
+                        "path": path,
+                        "has_plate": has_plate,
+                        "has_matte": has_matte
+                    })
                 }
                 Err(e) => json!({ "status": "error", "error": e.to_string() }),
             },
@@ -975,15 +1025,10 @@ pub async fn dispatch(cmd: Command) -> Value {
             height,
             path,
         } => {
-            let palette = animation::composition_palette();
-            let canvas = animation::render_frame(
-                frame.saturating_sub(1),
-                total_frames.max(1),
-                width,
-                height,
-                &palette,
-            );
-            let rgba = animation::composite_rgba(&canvas, &palette);
+            let rgba = with_project(|project| {
+                scene::compose_delivery_rgba(project, frame.max(1), width, height)
+            });
+            let source = with_project(|project| scene::delivery_source(project, frame.max(1)));
             let mut colors = Vec::with_capacity((width as usize).saturating_mul(height as usize));
             for px in rgba.chunks(4) {
                 let r = px.first().copied().unwrap_or(0) as f32 / 255.0;
@@ -1002,7 +1047,9 @@ pub async fn dispatch(cmd: Command) -> Value {
                     "frame": frame,
                     "width": width,
                     "height": height,
-                    "format": "OpenEXR 16F"
+                    "format": "OpenEXR 16F",
+                    "source": source,
+                    "total_frames": total_frames
                 }),
                 Err(e) => json!({ "status": "error", "error": e.to_string() }),
             }
@@ -1063,13 +1110,14 @@ pub async fn dispatch(cmd: Command) -> Value {
             let Some(mut stdin) = child.stdin.take() else {
                 return json!({ "status": "error", "error": "ffmpeg stdin unavailable" });
             };
-            let palette = animation::composition_palette();
             let total = frame_count.max(1);
+            let source = with_project(|project| scene::delivery_source(project, 1));
             let mut bytes_written: u64 = 0;
             let mut write_error: Option<String> = None;
             for f in 0..total {
-                let canvas = animation::render_frame(f, total, width, height, &palette);
-                let rgba = animation::composite_rgba(&canvas, &palette);
+                let rgba = with_project(|project| {
+                    scene::compose_delivery_rgba(project, f + 1, width, height)
+                });
                 for px in rgba.chunks(4) {
                     let r = px.first().copied().unwrap_or(0) as f32 / 255.0;
                     let g = px.get(1).copied().unwrap_or(0) as f32 / 255.0;
@@ -1108,7 +1156,8 @@ pub async fn dispatch(cmd: Command) -> Value {
                     "frames": total,
                     "fps": fps,
                     "bytes_written": bytes_written,
-                    "pipeline": "ProRes 4444 yuva444p10le -> ffmpeg stdin"
+                    "pipeline": "ProRes 4444 yuva444p10le -> ffmpeg stdin",
+                    "source": source
                 }),
                 (Some(e), _) => json!({ "status": "error", "error": e }),
                 (None, Ok(s)) => json!({
@@ -1222,7 +1271,133 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "algorithm": "BLAKE3"
             })
         }),
+        Command::PaintFill {
+            frame,
+            x,
+            y,
+            paint_style,
+        } => with_project(|p| match scene::paint_fill(p, frame, x, y, paint_style) {
+            Ok(filled) => json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": format!("paint_{frame}"),
+                "pixels_filled": filled,
+                "paint_style": paint_style
+            }),
+            Err(e) => json!({ "status": "error", "error": e }),
+        }),
+        Command::ImportPlate { path } => match scene::import_plate_file(&path) {
+            Ok(plate) => with_project(|p| {
+                let width = plate.width;
+                let height = plate.height;
+                p.plate = Some(plate);
+                p.matte = None;
+                scene::ensure_shot(p);
+                json!({
+                    "status": "ok",
+                    "path": path,
+                    "width": width,
+                    "height": height,
+                    "max_edge": scene::PLATE_MAX_EDGE
+                })
+            }),
+            Err(e) => json!({ "status": "error", "error": e }),
+        },
+        Command::StagePreview {
+            frame,
+            width,
+            height,
+        } => with_project(|p| match scene::stage_preview(p, frame, width, height) {
+            Ok(preview) => json!({
+                "status": "ok",
+                "frame": frame,
+                "width": width.max(1),
+                "height": height.max(1),
+                "cel_key": preview.cel_key,
+                "shot": preview.shot,
+                "paint_rle": preview.paint_rle,
+                "plate_rle": preview.plate_rle,
+                "has_plate": preview.has_plate,
+                "matte_rle": preview.matte_rle,
+                "has_matte": preview.has_matte
+            }),
+            Err(e) => json!({ "status": "error", "error": e }),
+        }),
+        Command::CutoutCharacter { path, runner } => match scene::cutout_still(&path, &runner) {
+            Ok((plate, matte, figure_pixels)) => with_project(|p| {
+                let width = plate.width;
+                let height = plate.height;
+                let runner = matte.runner.clone();
+                p.plate = Some(plate);
+                p.matte = Some(matte);
+                scene::ensure_shot(p);
+                json!({
+                    "status": "ok",
+                    "path": path,
+                    "width": width,
+                    "height": height,
+                    "runner": runner,
+                    "figure_pixels": figure_pixels,
+                    "cutout_device": cel_cutout::last_toonout_device()
+                })
+            }),
+            Err(e) => json!({ "status": "error", "error": e }),
+        },
+        Command::TraceContour { frame } => with_project(|p| match scene::trace_contour(p, frame) {
+            Ok((cel_key, ink_pixels, runner)) => json!({
+                "status": "ok",
+                "frame": frame,
+                "cel_key": cel_key,
+                "ink_pixels": ink_pixels,
+                "runner": runner
+            }),
+            Err(e) => json!({ "status": "error", "error": e }),
+        }),
     }
+}
+
+struct ParallaxProbe {
+    device: String,
+    detail: String,
+    matches_cpu: bool,
+    foreground_x: i32,
+    background_x: i32,
+}
+
+fn parallax_probe(
+    camera: &MultiplaneCamera,
+    foreground_z: f32,
+    background_z: f32,
+) -> ParallaxProbe {
+    let width = 32u32;
+    let mut row = vec![0u8; (width as usize).saturating_mul(4)];
+    let marker = 16usize.saturating_mul(4);
+    if let Some(slot) = row.get_mut(marker) {
+        *slot = 255;
+    }
+    if let Some(slot) = row.get_mut(marker.saturating_add(3)) {
+        *slot = 255;
+    }
+    let foreground = parallax_rgba(&row, width, 1, camera, foreground_z);
+    let foreground_cpu = cpu_parallax_rgba(&row, width, 1, camera, foreground_z);
+    let background = parallax_rgba(&row, width, 1, camera, background_z);
+    let background_cpu = cpu_parallax_rgba(&row, width, 1, camera, background_z);
+    ParallaxProbe {
+        device: background.device,
+        detail: background.detail,
+        matches_cpu: foreground.pixels == foreground_cpu && background.pixels == background_cpu,
+        foreground_x: first_red(&foreground.pixels),
+        background_x: first_red(&background.pixels),
+    }
+}
+
+fn first_red(rgba: &[u8]) -> i32 {
+    for (index, px) in rgba.chunks(4).enumerate() {
+        if px.first().copied().unwrap_or(0) == 255 {
+            return index as i32;
+        }
+    }
+    -1
 }
 
 #[cfg(test)]
@@ -1240,7 +1415,7 @@ mod tests {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
         assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
-        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 7"));
+        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 8"));
     }
 
     #[tokio::test]
@@ -1395,6 +1570,16 @@ mod tests {
                 .as_f64()
                 .unwrap()
                 > 0.0
+        );
+        assert_eq!(cam_res["parallax_matches_cpu"], true);
+        let device = cam_res["parallax_device"].as_str().unwrap_or("");
+        assert!(
+            device == "gpu" || device == "cpu",
+            "parallax device should be gpu or cpu, got {cam_res}"
+        );
+        assert!(
+            !cam_res["parallax_detail"].as_str().unwrap_or("").is_empty(),
+            "parallax detail should name the adapter or the CPU fallback"
         );
     }
 
@@ -1558,5 +1743,380 @@ mod tests {
 
         let _ = std::fs::remove_file(wav);
         let _ = std::fs::remove_file(exr);
+    }
+
+    #[tokio::test]
+    async fn test_tier8_compact_fill_plate_and_xsheet_cel() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let path = dir.join(format!("celcraft-t8-{pid}.celcraft"));
+        let png = dir.join(format!("celcraft-t8-{pid}.png"));
+        let path_s = path.to_string_lossy().to_string();
+        let png_s = png.to_string_lossy().to_string();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Tier8".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+        let stroke = dispatch(Command::DrawStroke {
+            frame: 2,
+            x0: 1,
+            y0: 1,
+            x1: 20,
+            y1: 1,
+            ink_style: 1,
+            ink_tone: 255,
+        })
+        .await;
+        assert_eq!(stroke["status"], "ok");
+
+        let filled = dispatch(Command::PaintFill {
+            frame: 2,
+            x: 4,
+            y: 8,
+            paint_style: 2,
+        })
+        .await;
+        assert_eq!(filled["status"], "ok");
+        assert!(filled["pixels_filled"].as_u64().unwrap_or(0) > 10);
+
+        let held = dispatch(Command::XSheetSetCell {
+            column: "Col_A".into(),
+            frame: 5,
+            level_frame: 2,
+            is_hold: true,
+        })
+        .await;
+        assert_eq!(held["status"], "ok");
+
+        let preview = dispatch(Command::StagePreview {
+            frame: 5,
+            width: 16,
+            height: 12,
+        })
+        .await;
+        assert_eq!(preview["status"], "ok");
+        assert_eq!(preview["cel_key"], "paint_2");
+        assert_eq!(preview["shot"], "Shot 01");
+        let rle = preview["paint_rle"].as_str().unwrap_or("");
+        let cel = cel_tlv::canvas_from_rle(16, 12, rle).unwrap_or_else(|_| TlvCanvas::new(1, 1));
+        assert!(
+            cel.pixels().iter().any(|px| px.ink_style() > 0),
+            "held frame must show the level-2 cel"
+        );
+
+        let mut img = image::RgbaImage::new(4, 2);
+        for px in img.pixels_mut() {
+            *px = image::Rgba([180, 20, 20, 255]);
+        }
+        img.save(&png).unwrap();
+        let plate = dispatch(Command::ImportPlate {
+            path: png_s.clone(),
+        })
+        .await;
+        assert_eq!(plate["status"], "ok");
+        assert_eq!(plate["width"].as_u64().unwrap_or(0), 4);
+
+        let saved = dispatch(Command::SaveProject {
+            path: path_s.clone(),
+        })
+        .await;
+        assert_eq!(saved["status"], "ok");
+        assert_eq!(saved["has_plate"], true);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(text.contains("\"rle\""));
+        assert!(!text.contains("\"pixels\""));
+        let bytes = std::fs::metadata(&path)
+            .map(|m| m.len())
+            .unwrap_or(u64::MAX);
+        assert!(
+            bytes < 80_000,
+            "compact project should stay small, got {bytes} bytes"
+        );
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Blank".into(),
+            width: 8,
+            height: 8,
+            fps: 12.0,
+        })
+        .await;
+        let opened = dispatch(Command::OpenProject { path: path_s }).await;
+        assert_eq!(opened["status"], "ok");
+        assert_eq!(opened["has_plate"], true);
+        let again = dispatch(Command::StagePreview {
+            frame: 5,
+            width: 16,
+            height: 12,
+        })
+        .await;
+        assert_eq!(again["has_plate"], true);
+        assert_eq!(again["cel_key"], "paint_2");
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&png);
+    }
+
+    #[tokio::test]
+    async fn test_delivery_uses_plate_and_cel() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let png = dir.join(format!("celcraft-plate-{pid}.png"));
+        let frame = dir.join(format!("celcraft-out-{pid}"));
+        let png_s = png.to_string_lossy().to_string();
+        let out_s = frame.to_string_lossy().to_string();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Delivery".into(),
+            width: 16,
+            height: 12,
+            fps: 24.0,
+        })
+        .await;
+        let mut img = image::RgbaImage::new(4, 2);
+        for px in img.pixels_mut() {
+            *px = image::Rgba([220, 10, 10, 255]);
+        }
+        img.save(&png).unwrap();
+        let plate = dispatch(Command::ImportPlate { path: png_s }).await;
+        assert_eq!(plate["status"], "ok");
+        let stroke = dispatch(Command::DrawStroke {
+            frame: 1,
+            x0: 0,
+            y0: 0,
+            x1: 15,
+            y1: 0,
+            ink_style: 1,
+            ink_tone: 255,
+        })
+        .await;
+        assert_eq!(stroke["status"], "ok");
+
+        let rendered = dispatch(Command::RenderAnimation {
+            width: 8,
+            height: 4,
+            frame_count: 1,
+            fps: 24.0,
+            output_dir: out_s.clone(),
+        })
+        .await;
+        assert_eq!(rendered["status"], "ok");
+        assert_eq!(rendered["source"], "plate+cel");
+        let device = rendered["composite_device"].as_str().unwrap_or("");
+        assert!(
+            device == "gpu" || device == "cpu",
+            "composite device should be gpu or cpu, got {rendered}"
+        );
+        assert!(
+            !rendered["composite_detail"]
+                .as_str()
+                .unwrap_or("")
+                .is_empty(),
+            "composite detail should name the adapter or the CPU fallback"
+        );
+        let written = frame.join("frame_0001.png");
+        let out = image::open(&written)
+            .map(|im| im.to_rgba8())
+            .unwrap_or_default();
+        let corner = out
+            .get_pixel_checked(0, 3)
+            .copied()
+            .unwrap_or(image::Rgba([0, 0, 0, 0]));
+        assert!(
+            corner[0] > 150 && corner[1] < 80,
+            "plate should cover the meadow, got {corner:?}"
+        );
+        let mut saw_ink = false;
+        for px in out.pixels() {
+            if px[0] < 40 && px[1] < 40 && px[2] < 40 {
+                saw_ink = true;
+            }
+        }
+        assert!(saw_ink, "character ink should land in the exported frame");
+
+        let _ = std::fs::remove_file(&png);
+        let _ = std::fs::remove_dir_all(&frame);
+    }
+
+    #[tokio::test]
+    async fn test_cutout_masks_a_blob_and_traces_ink() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let png = dir.join(format!("celcraft-cutout-{pid}.png"));
+        let project = dir.join(format!("celcraft-cutout-{pid}.celcraft"));
+        let png_s = png.to_string_lossy().to_string();
+        let project_s = project.to_string_lossy().to_string();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Cutout".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+
+        let mut img = image::RgbaImage::new(32, 24);
+        for px in img.pixels_mut() {
+            *px = image::Rgba([20, 40, 180, 255]);
+        }
+        for y in 6..18 {
+            for x in 8..24 {
+                img.put_pixel(x, y, image::Rgba([220, 30, 30, 255]));
+            }
+        }
+        img.save(&png).unwrap();
+
+        let cut = dispatch(Command::CutoutCharacter {
+            path: png_s,
+            runner: "foreground".into(),
+        })
+        .await;
+        assert_eq!(cut["status"], "ok");
+        assert_eq!(cut["runner"], "foreground-v1");
+        assert!(cut["figure_pixels"].as_u64().unwrap_or(0) > 50);
+
+        let preview = dispatch(Command::StagePreview {
+            frame: 1,
+            width: 32,
+            height: 24,
+        })
+        .await;
+        assert_eq!(preview["has_matte"], true);
+        let rle = preview["matte_rle"].as_str().unwrap_or("");
+        let words = cel_tlv::rle_decode_u32(rle, 32 * 24).unwrap_or_default();
+        assert_eq!(
+            words.first().copied().unwrap_or(255),
+            0,
+            "corner stays empty"
+        );
+        let center = (12 * 32 + 16) as usize;
+        assert_eq!(words.get(center).copied().unwrap_or(0), 255);
+
+        let traced = dispatch(Command::TraceContour { frame: 1 }).await;
+        assert_eq!(traced["status"], "ok");
+        assert!(traced["ink_pixels"].as_u64().unwrap_or(0) > 8);
+        let again = dispatch(Command::StagePreview {
+            frame: 1,
+            width: 32,
+            height: 24,
+        })
+        .await;
+        let paint = again["paint_rle"].as_str().unwrap_or("");
+        let cel = cel_tlv::canvas_from_rle(32, 24, paint).unwrap_or_else(|_| TlvCanvas::new(1, 1));
+        assert!(cel.pixels().iter().any(|px| px.ink_style() > 0));
+
+        let saved = dispatch(Command::SaveProject {
+            path: project_s.clone(),
+        })
+        .await;
+        assert_eq!(saved["has_matte"], true);
+        let text = std::fs::read_to_string(&project).unwrap_or_default();
+        assert!(text.contains("foreground-v1"));
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Empty".into(),
+            width: 8,
+            height: 8,
+            fps: 24.0,
+        })
+        .await;
+        let opened = dispatch(Command::OpenProject { path: project_s }).await;
+        assert_eq!(opened["has_matte"], true);
+
+        let _ = std::fs::remove_file(&png);
+        let _ = std::fs::remove_file(&project);
+    }
+
+    /// Local only. Skipped unless the ONNX cache and a still are both on disk.
+    #[tokio::test]
+    #[ignore = "needs %LOCALAPPDATA%\\CelCraft\\models\\isnetis.onnx and a still"]
+    async fn test_isnet_sample_when_present() {
+        let sample = std::env::temp_dir().join("celcraft-isnet-sample.png");
+        let weights = cel_cutout::isnet_weights_path();
+        if !sample.is_file() || !weights.is_file() {
+            return;
+        }
+        let cut = dispatch(Command::CutoutCharacter {
+            path: sample.to_string_lossy().to_string(),
+            runner: "isnet".into(),
+        })
+        .await;
+        assert_eq!(cut["status"], "ok", "{cut}");
+        assert_eq!(cut["runner"], "isnet-onnx");
+        let width = cut["width"].as_u64().unwrap_or(0) as u32;
+        let height = cut["height"].as_u64().unwrap_or(0) as u32;
+        let pixels = cut["figure_pixels"].as_u64().unwrap_or(0);
+        assert!(pixels > 100, "figure {pixels}");
+        assert!(
+            pixels < (width as u64) * (height as u64),
+            "mask filled the frame"
+        );
+
+        let preview = dispatch(Command::StagePreview {
+            frame: 1,
+            width,
+            height,
+        })
+        .await;
+        let rle = preview["matte_rle"].as_str().unwrap_or("");
+        let words =
+            cel_tlv::rle_decode_u32(rle, (width as usize) * (height as usize)).unwrap_or_default();
+        let mut img = image::GrayImage::new(width.max(1), height.max(1));
+        for (index, word) in words.iter().enumerate() {
+            let x = (index as u32) % width.max(1);
+            let y = (index as u32) / width.max(1);
+            img.put_pixel(x, y, image::Luma([if *word >= 128 { 255 } else { 0 }]));
+        }
+        let out = std::env::temp_dir().join("celcraft-isnet-mask.png");
+        img.save(&out).unwrap();
+    }
+
+    /// Local only. Skipped unless the ToonOut ONNX and a still are both on disk.
+    #[tokio::test]
+    #[ignore = "needs birefnet-toonout-fp16.onnx in the user cache and a still"]
+    async fn test_toonout_sample_when_present() {
+        let sample = std::env::temp_dir().join("celcraft-isnet-sample.png");
+        let weights = cel_cutout::toonout_weights_path();
+        if !sample.is_file() || !weights.is_file() {
+            return;
+        }
+        let cut = dispatch(Command::CutoutCharacter {
+            path: sample.to_string_lossy().to_string(),
+            runner: "toonout".into(),
+        })
+        .await;
+        assert_eq!(cut["status"], "ok", "{cut}");
+        assert_eq!(cut["runner"], "toonout-onnx");
+        let device = cut["cutout_device"].as_str().unwrap_or("");
+        assert!(device == "directml" || device == "cpu", "device {device}");
+        let width = cut["width"].as_u64().unwrap_or(0) as u32;
+        let height = cut["height"].as_u64().unwrap_or(0) as u32;
+        let pixels = cut["figure_pixels"].as_u64().unwrap_or(0);
+        assert!(pixels > 100, "figure {pixels}");
+        assert!(
+            pixels < (width as u64) * (height as u64),
+            "mask filled the frame"
+        );
+
+        let preview = dispatch(Command::StagePreview {
+            frame: 1,
+            width,
+            height,
+        })
+        .await;
+        let rle = preview["matte_rle"].as_str().unwrap_or("");
+        let words =
+            cel_tlv::rle_decode_u32(rle, (width as usize) * (height as usize)).unwrap_or_default();
+        let mut img = image::GrayImage::new(width.max(1), height.max(1));
+        for (index, word) in words.iter().enumerate() {
+            let x = (index as u32) % width.max(1);
+            let y = (index as u32) / width.max(1);
+            img.put_pixel(x, y, image::Luma([if *word >= 128 { 255 } else { 0 }]));
+        }
+        let out = std::env::temp_dir().join("celcraft-toonout-mask.png");
+        img.save(&out).unwrap();
     }
 }

@@ -408,7 +408,7 @@ fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "cel_configure_multiplane_camera",
-            description: "Configure 3D multiplane camera rig and synthetic depth-of-field bokeh parameters.",
+            description: "Configure the multiplane camera. Returns depth samples and a parallax probe (parallax_device, parallax_matches_cpu). Bokeh radius stays on the CPU.",
             schema: || obj(json!({
                 "pos_x": { "type": "number", "description": "Camera pan X in pixels" },
                 "pos_y": { "type": "number", "description": "Camera pan Y in pixels" },
@@ -601,6 +601,68 @@ fn tools() -> &'static [Tool] {
             description: "BLAKE3 content-address every project canvas and report duplicate groups.",
             schema: || obj(json!({}), &[]),
             build: |_| Ok(Command::CasIndex),
+        },
+        Tool {
+            name: "cel_paint_fill",
+            description: "Flood-fill the paint channel of paint_<frame> at project resolution. Ink cores stop the fill.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Timeline frame to fill" },
+                "x": { "type": "integer", "description": "Seed X in project pixels" },
+                "y": { "type": "integer", "description": "Seed Y in project pixels" },
+                "paint_style": { "type": "integer", "description": "Palette paint index (default 2)" }
+            }), &["frame", "x", "y"]),
+            build: |a| Ok(Command::PaintFill {
+                frame: req_u32(a, "frame")?,
+                x: req_u32(a, "x")?,
+                y: req_u32(a, "y")?,
+                paint_style: req_u32(a, "paint_style").unwrap_or(2) as u16,
+            }),
+        },
+        Tool {
+            name: "cel_import_plate",
+            description: "Import a PNG as the shot background plate. Resampled so the long edge is at most 640.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "PNG path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ImportPlate {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_cutout_character",
+            description: "Mask the figure in a still and store the still as the plate. runner=foreground is the local corner-color mask. runner=isnet runs SkyTNT ISNet. runner=toonout runs ToonOut (BiRefNet) through ONNX Runtime, DirectML when the session loads.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "PNG (or other image) path" },
+                "runner": { "type": "string", "description": "foreground (default), isnet, or toonout" }
+            }), &["path"]),
+            build: |a| Ok(Command::CutoutCharacter {
+                path: req_str(a, "path")?,
+                runner: opt_str(a, "runner")?.unwrap_or_else(|| "foreground".into()),
+            }),
+        },
+        Tool {
+            name: "cel_trace_contour",
+            description: "Write the figure outline onto the character cel as 1-pixel ink.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Timeline frame (default 1)" }
+            }), &[]),
+            build: |a| Ok(Command::TraceContour {
+                frame: opt_u32(a, "frame")?.unwrap_or(1),
+            }),
+        },
+        Tool {
+            name: "cel_stage_preview",
+            description: "Downsample the X-sheet character cel and the background plate for the workstation stage.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Timeline frame (default 1)" },
+                "width": { "type": "integer", "description": "Preview width (default 560)" },
+                "height": { "type": "integer", "description": "Preview height (default 315)" }
+            }), &[]),
+            build: |a| Ok(Command::StagePreview {
+                frame: opt_u32(a, "frame")?.unwrap_or(1),
+                width: opt_u32(a, "width")?.unwrap_or(560),
+                height: opt_u32(a, "height")?.unwrap_or(315),
+            }),
         },
     ]
 }
