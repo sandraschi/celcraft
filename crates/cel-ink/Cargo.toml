@@ -1,0 +1,18 @@
+[package]
+name = "cel-ink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows Ink pointer shim. The only crate in this workspace that calls Win32."
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_Input_Touch",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true
