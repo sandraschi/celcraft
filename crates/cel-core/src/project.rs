@@ -18,6 +18,50 @@ pub enum ProjectPreset {
     Retro80sOva,
 }
 
+/// One edited shot: a frame range, the character column, and the background column.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Shot {
+    pub name: String,
+    pub start_frame: u32,
+    pub end_frame: u32,
+    pub character_column: String,
+    pub background: String,
+}
+
+impl Shot {
+    /// The shot every new project starts with.
+    pub fn opening() -> Self {
+        Self {
+            name: "Shot 01".into(),
+            start_frame: 1,
+            end_frame: 24,
+            character_column: "Col_A".into(),
+            background: "BG".into(),
+        }
+    }
+}
+
+/// Figure mask aligned to a plate. `rle` is base64 RLE of `u32` words,
+/// `0` for background and `255` for the figure.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CharacterMatte {
+    pub width: u32,
+    pub height: u32,
+    pub rle: String,
+    pub runner: String,
+}
+
+/// Full-color background plate. Pixels are RLE+base64 `u32` words
+/// (`r | g<<8 | b<<16 | a<<24`), resampled on import so a 1080p source
+/// does not land in the project as an uncompressed JSON array.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Plate {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub rle: String,
+}
+
 /// Project document root AST.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
@@ -28,6 +72,23 @@ pub struct Project {
     pub palette: Palette,
     pub xsheet: XSheet,
     pub canvases: HashMap<String, TlvCanvas>,
+    /// File format marker. 2 is the compact RLE canvas format.
+    #[serde(default = "default_file_format")]
+    pub file_format: u32,
+    /// Background plate, when one has been imported.
+    #[serde(default)]
+    pub plate: Option<Plate>,
+    /// Figure mask for the plate. Same pixel grid as the plate. `0` is
+    /// background, `255` is the figure. Absent on projects saved before 8.10.
+    #[serde(default)]
+    pub matte: Option<CharacterMatte>,
+    /// Shots. Empty on legacy files; open fills in `Shot::opening`.
+    #[serde(default)]
+    pub shots: Vec<Shot>,
+}
+
+fn default_file_format() -> u32 {
+    2
 }
 
 impl Default for Project {
@@ -46,6 +107,10 @@ impl Project {
             palette: Palette::default(),
             xsheet: XSheet::default(),
             canvases: HashMap::new(),
+            file_format: 2,
+            plate: None,
+            matte: None,
+            shots: vec![Shot::opening()],
         }
     }
 

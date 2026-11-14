@@ -86,6 +86,11 @@ pub struct CelApp {
     undo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     redo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     save_path: String,
+    recent: Vec<String>,
+    plate_rgba: Option<Vec<u8>>,
+    /// Preview-sized figure mask. `0` is background, `255` is the figure.
+    matte: Option<Vec<u8>>,
+    preview_loaded_frame: u32,
     project_w: u32,
     project_h: u32,
 
@@ -181,6 +186,10 @@ impl Default for CelApp {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             save_path: "demo-output/project.celcraft".into(),
+            recent: Self::load_recent(),
+            plate_rgba: None,
+            matte: None,
+            preview_loaded_frame: 0,
             project_w: 1920,
             project_h: 1080,
             clipboard: Vec::new(),
@@ -199,6 +208,38 @@ const SAMPLE_TLV: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/fixtures/sample.tlv"
 ));
+
+/// Ask Windows for `WM_POINTER` pen packets. winit registered this window for
+/// `WM_TOUCH`, which carries no pressure. Retry until a window handle exists.
+fn install_pen_shim(frame: &eframe::Frame) {
+    use raw_window_handle::HasWindowHandle as _;
+    let Some(window) = frame.winit_window() else {
+        return;
+    };
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    if let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw() {
+        let _ = cel_ink::install(win32.hwnd.get());
+    }
+}
+
+/// Pen coverage from the Ink shim, then from an egui touch force if the shim
+/// has not seen a packet yet. A mouse stays at solid ink.
+fn stroke_ink_tone(ui: &egui::Ui) -> u8 {
+    let from_shim = cel_ink::pen_force();
+    let from_egui = ui.input(|input| {
+        input.events.iter().rev().find_map(|event| match event {
+            egui::Event::Touch {
+                force: Some(force),
+                phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
+                ..
+            } => Some(*force),
+            _ => None,
+        })
+    });
+    cel_ink::coverage_from_force(from_shim.or(from_egui))
+}
 
 impl CelApp {
     /// Lazily-created runtime for in-process engine dispatch.
@@ -222,6 +263,214 @@ impl CelApp {
         Some(res)
     }
 
+    fn load_recent() -> Vec<String> {
+        std::fs::read_to_string("demo-output/recent-projects.txt")
+            .map(|text| {
+                text.lines()
+                    .filter(|line| !line.is_empty())
+                    .take(8)
+                    .map(|line| line.to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn remember_path(&mut self, path: String) {
+        self.recent.retain(|existing| existing != &path);
+        self.recent.insert(0, path);
+        self.recent.truncate(8);
+        let _ = std::fs::create_dir_all("demo-output");
+        let _ = std::fs::write("demo-output/recent-projects.txt", self.recent.join("\n"));
+    }
+
+    fn load_stage_preview(&mut self) {
+        let frame = self.current_frame;
+        let Some(res) = self.engine(Command::StagePreview {
+            frame,
+            width: 560,
+            height: 315,
+        }) else {
+            return;
+        };
+        if res.get("status").and_then(|v| v.as_str()) != Some("ok") {
+            return;
+        }
+        if let Some(rle) = res.get("paint_rle").and_then(|v| v.as_str()) {
+            if let Ok(canvas) = cel_tlv::canvas_from_rle(560, 315, rle) {
+                self.paint = Some(canvas);
+                self.paint_frame = frame;
+            }
+        }
+        self.plate_rgba = None;
+        self.matte = None;
+        if res.get("has_plate").and_then(|v| v.as_bool()) == Some(true) {
+            if let Some(rle) = res.get("plate_rle").and_then(|v| v.as_str()) {
+                if let Ok(words) = cel_tlv::rle_decode_u32(rle, 560 * 315) {
+                    let mut rgba = Vec::with_capacity(words.len().saturating_mul(4));
+                    for word in words {
+                        rgba.push((word & 0xff) as u8);
+                        rgba.push(((word >> 8) & 0xff) as u8);
+                        rgba.push(((word >> 16) & 0xff) as u8);
+                        rgba.push(((word >> 24) & 0xff) as u8);
+                    }
+                    self.plate_rgba = Some(rgba);
+                }
+            }
+        }
+        if res.get("has_matte").and_then(|v| v.as_bool()) == Some(true) {
+            if let Some(rle) = res.get("matte_rle").and_then(|v| v.as_str()) {
+                if let Ok(words) = cel_tlv::rle_decode_u32(rle, 560 * 315) {
+                    self.matte = Some(
+                        words
+                            .iter()
+                            .map(|word| if *word >= 128 { 255 } else { 0 })
+                            .collect(),
+                    );
+                }
+            }
+        }
+        self.preview_loaded_frame = frame;
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+    }
+
+    fn open_project_at(&mut self, path: String) {
+        let res = self.engine(Command::OpenProject { path: path.clone() });
+        let ok = res
+            .as_ref()
+            .and_then(|r| r.get("status"))
+            .and_then(|v| v.as_str())
+            == Some("ok");
+        if !ok {
+            return;
+        }
+        self.save_path = path.clone();
+        self.remember_path(path);
+        if let Some(name) = res
+            .as_ref()
+            .and_then(|r| r.get("project_name"))
+            .and_then(|v| v.as_str())
+        {
+            self.project_name = name.to_string();
+        }
+        self.current_frame = 1;
+        self.plate_rgba = None;
+        self.matte = None;
+        self.preview_loaded_frame = 0;
+        self.load_stage_preview();
+    }
+
+    fn pick_open(&mut self) {
+        let mut dialog = rfd::FileDialog::new().add_filter("CelCraft project", &["celcraft"]);
+        if let Some(parent) = std::path::Path::new(&self.save_path).parent() {
+            if parent.is_dir() {
+                dialog = dialog.set_directory(parent);
+            }
+        }
+        if let Some(path) = dialog.pick_file() {
+            self.open_project_at(path.display().to_string());
+        }
+    }
+
+    fn pick_save(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("CelCraft project", &["celcraft"])
+            .set_file_name("project.celcraft");
+        if let Some(parent) = std::path::Path::new(&self.save_path).parent() {
+            if parent.is_dir() {
+                dialog = dialog.set_directory(parent);
+            }
+        }
+        if let Some(path) = dialog.save_file() {
+            let mut path = path.display().to_string();
+            if !path.to_ascii_lowercase().ends_with(".celcraft") {
+                path.push_str(".celcraft");
+            }
+            self.save_path = path.clone();
+            self.remember_path(path.clone());
+            let _ = self.engine(Command::SaveProject { path });
+        }
+    }
+
+    fn pick_cutout(&mut self, runner: &str) {
+        let dialog = rfd::FileDialog::new().add_filter("Still", &["png", "jpg", "jpeg", "webp"]);
+        if let Some(path) = dialog.pick_file() {
+            let path = path.display().to_string();
+            let res = self.engine(Command::CutoutCharacter {
+                path,
+                runner: runner.to_string(),
+            });
+            if res
+                .as_ref()
+                .and_then(|r| r.get("status"))
+                .and_then(|v| v.as_str())
+                == Some("ok")
+            {
+                let runner = res
+                    .as_ref()
+                    .and_then(|r| r.get("runner"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("foreground-v1");
+                let pixels = res
+                    .as_ref()
+                    .and_then(|r| r.get("figure_pixels"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                self.status_text = format!("Figure mask ({runner}): {pixels} pixels");
+                self.preview_loaded_frame = 0;
+                self.load_stage_preview();
+            } else if let Some(err) = res
+                .as_ref()
+                .and_then(|r| r.get("error"))
+                .and_then(|v| v.as_str())
+            {
+                self.status_text = err.to_string();
+            }
+        }
+    }
+
+    fn trace_contour(&mut self) {
+        let frame = self.current_frame;
+        let res = self.engine(Command::TraceContour { frame });
+        if res
+            .as_ref()
+            .and_then(|r| r.get("status"))
+            .and_then(|v| v.as_str())
+            == Some("ok")
+        {
+            let pixels = res
+                .as_ref()
+                .and_then(|r| r.get("ink_pixels"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            self.status_text = format!("Traced {pixels} outline pixels on frame {frame}");
+            self.preview_loaded_frame = 0;
+            self.load_stage_preview();
+        } else if let Some(err) = res
+            .as_ref()
+            .and_then(|r| r.get("error"))
+            .and_then(|v| v.as_str())
+        {
+            self.status_text = err.to_string();
+        }
+    }
+
+    fn pick_plate(&mut self) {
+        let dialog = rfd::FileDialog::new().add_filter("PNG plate", &["png"]);
+        if let Some(path) = dialog.pick_file() {
+            let path = path.display().to_string();
+            let res = self.engine(Command::ImportPlate { path });
+            if res
+                .as_ref()
+                .and_then(|r| r.get("status"))
+                .and_then(|v| v.as_str())
+                == Some("ok")
+            {
+                self.preview_loaded_frame = 0;
+                self.load_stage_preview();
+            }
+        }
+    }
+
     /// Re-render the current frame through `cel_core::animation` into a GPU texture.
     fn refresh_stage(&mut self, ctx: &egui::Context) {
         if self.texture.is_some()
@@ -236,6 +485,31 @@ impl CelApp {
         let idx = self.current_frame.saturating_sub(1);
         let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &palette);
         let mut rgba = animation::composite_rgba(&canvas, &palette);
+
+        // Tier 8: an imported plate replaces the meadow where it is opaque.
+        if let Some(plate) = &self.plate_rgba {
+            if plate.len() == rgba.len() {
+                let matte = self.matte.as_deref();
+                for (i, (dst, src)) in rgba.chunks_mut(4).zip(plate.chunks(4)).enumerate() {
+                    let mut a = src.get(3).copied().unwrap_or(0) as u32;
+                    if a == 0 {
+                        continue;
+                    }
+                    // A figure mask keeps the character and drops the field back.
+                    if matte.and_then(|mask| mask.get(i)).copied() == Some(0) {
+                        a = a.saturating_mul(64) / 255;
+                    }
+                    let inv = 255 - a;
+                    let sr = src.first().copied().unwrap_or(0) as u32;
+                    let sg = src.get(1).copied().unwrap_or(0) as u32;
+                    let sb = src.get(2).copied().unwrap_or(0) as u32;
+                    dst[0] = ((dst[0] as u32 * inv + sr * a) / 255) as u8;
+                    dst[1] = ((dst[1] as u32 * inv + sg * a) / 255) as u8;
+                    dst[2] = ((dst[2] as u32 * inv + sb * a) / 255) as u8;
+                    dst[3] = 255;
+                }
+            }
+        }
 
         // Tier 6: alpha-blend the painted layer over the procedural background.
         if let Some(pc) = &self.paint {
@@ -429,11 +703,14 @@ impl CelApp {
             }
             "Tool: Select Pen" => {
                 self.selected_tool = "Pen".into();
-                self.status_text = "Active Tool: Pen (drag on the Stage to paint)".into();
+                self.status_text =
+                    "Active Tool: Pen (drag on the Stage; Windows Ink pressure sets coverage)"
+                        .into();
             }
             "Tool: Select Bucket" => {
                 self.selected_tool = "Bucket".into();
-                self.status_text = "Active Tool: Bucket (fill is Modify-menu driven)".into();
+                self.status_text =
+                    "Active Tool: Bucket (click a closed region on the Stage)".into();
             }
             "Tool: Select Vector Tape" => {
                 self.selected_tool = "Tape".into();
@@ -451,6 +728,9 @@ impl CelApp {
                 self.project_w = 1920;
                 self.project_h = 1080;
                 self.paint = None;
+                self.plate_rgba = None;
+                self.matte = None;
+                self.preview_loaded_frame = 0;
                 self.paint_rev = self.paint_rev.wrapping_add(1);
                 let _ = self.engine(Command::DemoScene {
                     preset: "ghibli".into(),
@@ -464,6 +744,9 @@ impl CelApp {
                 self.project_w = 3840;
                 self.project_h = 2160;
                 self.paint = None;
+                self.plate_rgba = None;
+                self.matte = None;
+                self.preview_loaded_frame = 0;
                 self.paint_rev = self.paint_rev.wrapping_add(1);
                 let _ = self.engine(Command::DemoScene {
                     preset: "cyberpunk".into(),
@@ -477,6 +760,9 @@ impl CelApp {
                 self.project_w = 1920;
                 self.project_h = 1080;
                 self.paint = None;
+                self.plate_rgba = None;
+                self.matte = None;
+                self.preview_loaded_frame = 0;
                 self.paint_rev = self.paint_rev.wrapping_add(1);
                 let _ = self.engine(Command::DemoScene {
                     preset: "retro80s".into(),
@@ -605,6 +891,16 @@ impl CelApp {
             return 1;
         }
 
+        let preview = rt.block_on(dispatch(Command::StagePreview {
+            frame: 1,
+            width: 8,
+            height: 8,
+        }));
+        if preview["status"] != "ok" {
+            eprintln!("smoke check failed: StagePreview invalid");
+            return 1;
+        }
+
         // Tofu guard verification on UI and Menu strings
         for label in &[
             "CelCraft",
@@ -628,9 +924,7 @@ impl CelApp {
             }
         }
 
-        eprintln!(
-            "cel-ui: smoke test green (Tier 1 + 2 + 3 + 4 + 5 + 6 + 7 in-process dispatch parity verified)"
-        );
+        eprintln!("cel-ui: smoke test green (status, camera, and stage preview dispatch verified)");
         0
     }
 
@@ -824,7 +1118,7 @@ impl CelApp {
                                 ),
                                 (
                                     "TIERED_PLAN.md",
-                                    "8-Tier delivery plan (Tier 7 shipped; Tier 8 GPU parity planned)",
+                                    "8-Tier delivery plan (Tier 8.1-8.5: file dialog, compact cels, paint, plate)",
                                 ),
                                 (
                                     "HANDOVER.md",
@@ -863,7 +1157,7 @@ impl CelApp {
                             ui.separator();
                             ui.label("License: MIT OR Apache-2.0");
                             ui.label("Provenance: Storytold Craft Application Architecture (Brandon Thomas / storytold)");
-                            ui.label("Purity Guarantee: #![forbid(unsafe_code)] enforced across all 7 workspace crates.");
+                            ui.label("Purity Guarantee: #![forbid(unsafe_code)] on every crate except cel-ink, the Windows Ink pointer shim.");
                             ui.label("Network Posture: Zero open HTTP/TCP sockets. 100% offline local sovereignty.");
                             ui.separator();
                             ui.label("Third-Party Safe Rust Crates:");
@@ -896,11 +1190,11 @@ impl CelApp {
                             ui.label("Digital Ink-and-Paint Classical Animation Workstation in Pure Safe Rust");
                             ui.separator();
                             ui.label("Architecture: Pure-Rust ArtCraft / Storytold Standard (L1 core, L2 mcp, L3 egui)");
-                            ui.label("Safety: 0 unsafe blocks (#![forbid(unsafe_code)]) • 0 panics • 0 tofus");
+                            ui.label("Safety: cel-ink is the only unsafe crate (WM_POINTER pen pressure). 0 panics • 0 tofus");
                             ui.label("Dual-Channel Engine: 32-bit packed raster (12b ink, 12b paint, 8b tone)");
                             ui.label("Render Pipelines: 16F Lossless ZIP OpenEXR & ProRes 4444 FFmpeg stream");
-                            ui.label("MCP: 37 tools over stdio JSON-RPC (save/open, strokes, audio, render, CAS)");
-                            ui.label("Tier 7: CPAL playback, WAV waveform, LPC lip-sync, EXR + ProRes delivery, BLAKE3 index");
+                            ui.label("MCP: 42 tools over stdio JSON-RPC (save/open, strokes, fill, plate, cutout, audio, render, CAS)");
+                            ui.label("Tier 8.1-8.5: file dialog, compact cels, paint fill, background plate, X-sheet character");
                             ui.separator();
                             ui.label(RichText::new("Crafted with pair programming on the fleet workspace.").weak());
                         });
@@ -939,7 +1233,11 @@ impl CelApp {
 }
 
 impl eframe::App for CelApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        install_pen_shim(frame);
+        if self.preview_loaded_frame != self.current_frame {
+            self.load_stage_preview();
+        }
         // Hotkey processing
         ui.input(|i| {
             if i.key_pressed(egui::Key::ArrowDown) {
@@ -1067,6 +1365,9 @@ impl eframe::App for CelApp {
                 self.project_w = 1920;
                 self.project_h = 1080;
                 self.paint = None;
+                self.plate_rgba = None;
+                self.matte = None;
+                self.preview_loaded_frame = 0;
                 self.paint_rev = self.paint_rev.wrapping_add(1);
                 let _ = self.engine(Command::ProjectNew {
                     name: "Untitled".into(),
@@ -1078,6 +1379,9 @@ impl eframe::App for CelApp {
             if i.modifiers.command && i.key_pressed(egui::Key::S) {
                 let path = self.save_path.clone();
                 let _ = self.engine(Command::SaveProject { path });
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::O) {
+                self.pick_open();
             }
             if i.modifiers.command && i.key_pressed(egui::Key::E) {
                 let _ = self.engine(Command::RenderAnimation {
@@ -1122,6 +1426,9 @@ impl eframe::App for CelApp {
                         self.project_w = 1920;
                         self.project_h = 1080;
                         self.paint = None;
+                        self.plate_rgba = None;
+                        self.matte = None;
+                        self.preview_loaded_frame = 0;
                         self.paint_rev = self.paint_rev.wrapping_add(1);
                         let _ = self.engine(Command::ProjectNew {
                             name: "Untitled".into(),
@@ -1131,24 +1438,20 @@ impl eframe::App for CelApp {
                         });
                         ui.close();
                     }
-                    if ui
-                        .button("Open Project... (demo-output/project.celcraft)")
-                        .clicked()
-                    {
-                        let path = self.save_path.clone();
-                        let res = self.engine(Command::OpenProject { path });
-                        if let Some(r) = res {
-                            if r["status"] == "ok" {
-                                self.paint = None;
-                                self.paint_frame = 0;
-                                self.paint_rev = self.paint_rev.wrapping_add(1);
-                                if let Some(name) = r["project_name"].as_str() {
-                                    self.project_name = name.to_string();
-                                }
-                                self.current_frame = 1;
-                            }
-                        }
+                    if ui.button("Open Project... (Ctrl+O)").clicked() {
+                        self.pick_open();
                         ui.close();
+                    }
+                    if !self.recent.is_empty() {
+                        ui.menu_button("Open Recent", |ui| {
+                            let paths = self.recent.clone();
+                            for path in paths {
+                                if ui.button(&path).clicked() {
+                                    self.open_project_at(path);
+                                    ui.close();
+                                }
+                            }
+                        });
                     }
                     ui.separator();
                     if ui.button("Generate Demo Dialogue + Lip-Sync").clicked() {
@@ -1195,6 +1498,9 @@ impl eframe::App for CelApp {
                             self.project_w = 1920;
                             self.project_h = 1080;
                             self.paint = None;
+                            self.plate_rgba = None;
+                            self.matte = None;
+                            self.preview_loaded_frame = 0;
                             self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::DemoScene {
                                 preset: "ghibli".into(),
@@ -1209,6 +1515,9 @@ impl eframe::App for CelApp {
                             self.project_w = 3840;
                             self.project_h = 2160;
                             self.paint = None;
+                            self.plate_rgba = None;
+                            self.matte = None;
+                            self.preview_loaded_frame = 0;
                             self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::DemoScene {
                                 preset: "cyberpunk".into(),
@@ -1223,6 +1532,9 @@ impl eframe::App for CelApp {
                             self.project_w = 1920;
                             self.project_h = 1080;
                             self.paint = None;
+                            self.plate_rgba = None;
+                            self.matte = None;
+                            self.preview_loaded_frame = 0;
                             self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::DemoScene {
                                 preset: "retro80s".into(),
@@ -1236,12 +1548,28 @@ impl eframe::App for CelApp {
                         let _ = self.engine(Command::SaveProject { path });
                         ui.close();
                     }
-                    if ui
-                        .button("Save As... (demo-output/project.celcraft)")
-                        .clicked()
-                    {
-                        let path = self.save_path.clone();
-                        let _ = self.engine(Command::SaveProject { path });
+                    if ui.button("Save As...").clicked() {
+                        self.pick_save();
+                        ui.close();
+                    }
+                    if ui.button("Import Background Plate...").clicked() {
+                        self.pick_plate();
+                        ui.close();
+                    }
+                    if ui.button("Cut Character from Still...").clicked() {
+                        self.pick_cutout("foreground");
+                        ui.close();
+                    }
+                    if ui.button("Cut Character (ISNet)...").clicked() {
+                        self.pick_cutout("isnet");
+                        ui.close();
+                    }
+                    if ui.button("Cut Character (ToonOut)...").clicked() {
+                        self.pick_cutout("toonout");
+                        ui.close();
+                    }
+                    if ui.button("Trace Character Outline").clicked() {
+                        self.trace_contour();
                         ui.close();
                     }
                     ui.separator();
@@ -1278,6 +1606,9 @@ impl eframe::App for CelApp {
                                 }
                                 self.current_frame = 1;
                                 self.paint = None;
+                                self.plate_rgba = None;
+                                self.matte = None;
+                                self.preview_loaded_frame = 0;
                                 self.paint_rev = self.paint_rev.wrapping_add(1);
                             }
                         }
@@ -1882,8 +2213,9 @@ impl eframe::App for CelApp {
                                 Some(p) => (p.x as i32, p.y as i32),
                                 None => (cx, cy),
                             };
+                            let ink_tone = stroke_ink_tone(ui);
                             if let Some(pc) = self.paint.as_mut() {
-                                pc.draw_line(lx, ly, cx, cy, 1, 255);
+                                pc.draw_line(lx, ly, cx, cy, 1, ink_tone);
                             }
                             self.stroke_last = Some(Pos2::new(cx as f32, cy as f32));
                             self.paint_rev = self.paint_rev.wrapping_add(1);
@@ -1897,11 +2229,38 @@ impl eframe::App for CelApp {
                                 x1: (cx as f32 * sx) as i32,
                                 y1: (cy as f32 * sy) as i32,
                                 ink_style: 1,
-                                ink_tone: 255,
+                                ink_tone,
                             });
                         }
                         if response.drag_stopped() {
                             self.stroke_last = None;
+                        }
+                    }
+                } else if self.selected_tool == "Bucket" && response.clicked() {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if image_rect.contains(pos) {
+                            let u = ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
+                            let v = ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
+                            let lx = (u * 559.0) as u32;
+                            let ly = (v * 314.0) as u32;
+                            if self.paint.is_none() || self.paint_frame != self.current_frame {
+                                self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
+                                self.paint_frame = self.current_frame;
+                            }
+                            self.push_undo_snapshot();
+                            if let Some(pc) = self.paint.as_mut() {
+                                let _ = cel_tlv::flood_fill(pc, lx, ly, 2, None);
+                            }
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
+                            let x = (u * self.project_w.saturating_sub(1) as f32) as u32;
+                            let y = (v * self.project_h.saturating_sub(1) as f32) as u32;
+                            let _ = self.engine(Command::PaintFill {
+                                frame: self.current_frame,
+                                x,
+                                y,
+                                paint_style: 2,
+                            });
+                            self.status_text = format!("Bucket fill at {x},{y} on frame {}", self.current_frame);
                         }
                     }
                 }

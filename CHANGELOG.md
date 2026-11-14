@@ -5,6 +5,31 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-11-13
+### Added
+- **Tier 8.1-8.5, the scene workstation.** Native save/open/recent dialogs (`rfd`). Recent paths persist in `demo-output/recent-projects.txt`. `Ctrl+O` opens the dialog; `Ctrl+S` still saves the current path.
+- **Compact project files.** Canvases serialize as base64 RLE (`count:u32` + `value:u32` runs). A mostly empty cel stays small. Files written before 1.6.0, with a `pixels` array, still open.
+- **Preview rebuild.** Open and frame changes load the character cel back onto the 560x315 stage. Downsample keeps any ink inside a source bin, so a one-pixel line survives.
+- **Paint channel.** Bucket on the Stage flood-fills paint style 2 locally and through `PaintFill` / `cel_paint_fill` / `paint-fill`. Ink cores stop the fill.
+- **Background plate and character cel.** `ImportPlate` / `cel_import_plate` reads a PNG and stores it RLE-compressed, long edge at most 640. The stage draws the plate under the cel. `StagePreview` follows the X-sheet: a hold on `Col_A` shows that level frame's `paint_<level>`. New projects carry one shot, `Shot 01`.
+- MCP surface is 42 tools.
+- **Character cutout (Tier 8.10), weight-free.** `CutoutCharacter` / `cutout-character` / `cel_cutout_character` reads a still, stores it as the plate (long edge 640), and stores a figure mask on the same grid. The default runner is `foreground-v1`: the four corners estimate the background, and the largest connected region that differs is the figure. `TraceContour` / `trace-contour` / `cel_trace_contour` writes that outline as 1-pixel ink on the current cel. The stage keeps the figure and fades the field. A flat field returns an error. The mask round-trips in the `.celcraft` file. Importing a plate on its own clears a previous mask.
+- **ISNet cutout (Tier 8.11).** `--runner isnet` (File: Cut Character (ISNet), MCP `runner=isnet`) runs SkyTNT `isnetis.onnx` through `tract` on CPU. The recorded runner name is `isnet-onnx`. Weights are read from `CELCRAFT_ISNET_ONNX` or `%LOCALAPPDATA%\CelCraft\models\isnetis.onnx`. They are not downloaded by the app, not committed, and not in the installer. A debug run on one character still took about a minute and kept the figures while dropping the painted background. A landscape with no character can return an empty-figure error.
+- **ToonOut cutout (start of Tier 8.12).** `--runner toonout` (File: Cut Character (ToonOut), MCP `runner=toonout`) runs `birefnet-toonout-fp16.onnx` through ONNX Runtime (`ort` 2.0.0-rc.15). DirectML is tried first. If that session does not load, the CPU provider is used. The recorded runner name is `toonout-onnx`, and the command JSON adds `cutout_device` (`directml` or `cpu`). Weights are read from `CELCRAFT_TOONOUT_ONNX` or `%LOCALAPPDATA%\CelCraft\models\birefnet-toonout-fp16.onnx`. They are not downloaded by the app, not committed, and not in the installer. On the same character collage as the ISNet check, DirectML returned 279946 figure pixels on a 640x558 plate (about 20 seconds once the session was warm). The mask kept most of the painted plate and left the letterbox out. It was not a tight cut of the three figures.
+- **Delivery uses the scene.** `render-animation`, EXR, and ProRes composite the plate and the X-sheet cel over the meadow. An empty project still exports the meadow.
+- **GPU over-blend (start of Tier 8.6).** That composite uses a wgpu compute shader with the same integer formula as the CPU path. `render-animation` reports `composite_device` (`gpu` or `cpu`) and `composite_detail`. Checked on an NVIDIA GeForce RTX 4090 (Dx12): a 3-pixel buffer matched the CPU blend, and the plate-and-cel delivery frame still showed the red plate and the ink. No Dx12 adapter uses the CPU blend.
+- **Multiplane parallax (Tier 8.6).** A nearest-neighbour resample in fixed point (Q=64) runs as a Dx12 compute shader and matches the CPU buffer. A foreground layer pans farther than a background layer. `ConfigureMultiplaneCamera` reports `parallax_device` and `parallax_matches_cpu` from a 32-pixel probe. Bokeh blur stays on the CPU. Delivery frames are not parallaxed.
+- **Windows Ink pressure.** `cel-ink` unregisters winit's `WM_TOUCH` registration and subclasses the window for `WM_POINTER` pen packets. Any active digitizer Windows reports as a pen varies ink coverage. A mouse or a capacitive screen stays solid. This is the only crate that calls Win32.
+
+### Known limitations
+- The wgpu path is the over-blend and the parallax resample. Bokeh, normal maps, `egui_kittest`, panel docking, and audio scrub remain. Both shaders are built with the dx12 backend.
+- The shot list is one default shot. There is no shot editor.
+- Tape, Picker, and Eraser still only select a label. X-sheet `K` / `H` / `+` / `-` / `Delete` still update the view.
+- Pen width stays 1 pixel. A curve is a chain of those pixels between pointer samples, on a 560x315 stage, scaled into the project cel. A fast flick can show a flat chord. Pressure changes coverage only. Tilt, barrel buttons, and hover are unread. Capacitive screens report no pressure.
+- `foreground-v1` separates one figure on a plain field. It does not separate a crowd, a figure that fills every corner, or a busy background.
+- A click-prompted SAM is still Tier 8.12 and is not in this release. ISNet is CPU-only here, and a debug inference is slow. ToonOut on the collage still kept the painted plate rather than the three figures alone.
+- ONNX Runtime with the DirectML provider is linked for ToonOut. The release installer was not rebuilt, so the 35 MB installer cap was not re-measured.
+
 ## [1.5.2] - 2026-11-13
 ### Added
 - Every remaining dead menu entry is now connected. File imports the bundled `assets/fixtures/sample.tnz` / `sample.tlv` through the real engine; Edit Cut/Copy/Paste/Select All operate a real X-sheet clipboard backed by `XSheetSetCell` / `XSheetClearCell` (with Ctrl+X/C/V/A shortcuts); the command palette dispatches instead of printing; all `Ctrl+N/S/E/0` shortcuts work.

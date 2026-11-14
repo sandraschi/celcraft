@@ -1,12 +1,12 @@
 # CelCraft
 
-**Version 1.5.2** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 1.6.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
 ---
 
-## Status: what is real, what is a shell (v1.5.2)
+## Status: what is real, what is a shell (v1.6.0)
 
 This repo is explicit about the gap between the engine and the desktop UI.
 
@@ -17,8 +17,11 @@ This repo is explicit about the gap between the engine and the desktop UI.
 | `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
 | Audio & master delivery | **Real (Tier 7):** CPAL playback (worker thread), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR write command, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
 | `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
-| Project files & ink strokes | **Real.** `.celcraft` JSON save/open (palette + X-sheet + paint layers) and `draw-stroke` into `paint_<frame>`. Uncompressed JSON today; compact format planned (Tier 8). |
-| Desktop UI (`cel-ui`) | **Wired.** Menus dispatch real commands; the Stage renders engine frames; the Pen paints (persisted via `DrawStroke`); undo/redo, save/open and Render Animation work; the timeline plays at the project fps. Gaps: opening a project does not rebuild the preview paint overlay; no file picker; X-sheet keyboard shortcuts update the view only (cell clicks and menu actions commit). |
+| Project files & ink strokes | **Real.** `.celcraft` save/open. Canvases are base64 RLE. Legacy `pixels` arrays still open. `draw-stroke` writes ink into `paint_<frame>`. `paint-fill` flood-fills the paint channel. |
+| Background plate and character cel | **Real (Tier 8.5).** PNG import (`import-plate`) stores a plate at a 640px long edge. The stage draws it under the cel. An X-sheet hold on `Col_A` shows that level frame. One default shot, `Shot 01`. |
+| Character cutout | **Real.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses the corner color. `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`) from `%LOCALAPPDATA%\CelCraft\models\isnetis.onnx`. `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`) from `birefnet-toonout-fp16.onnx` in that same cache, DirectML first. The stage keeps the figure and fades the field. `trace-contour` writes 1-pixel ink. SAM is not in this build. |
+| Desktop UI (`cel-ui`) | **Wired.** File Open / Save As / Open Recent use a native dialog. Open rebuilds the stage preview, keeping ink lines. The Pen draws curves as 1-pixel links between pointer samples. On Windows, any active digitizer that Windows Ink reports as a pen varies ink coverage. A mouse or a capacitive screen stays solid. Width stays 1 pixel. Bucket fills. Gaps: Tape, Picker, and Eraser are labels; X-sheet `K` / `H` / `+` / `-` / `Delete` update the view only. |
+| Delivery | **Scene composite.** PNG, EXR, and ProRes draw the plate and the character cel over the meadow. The over-blend is a Dx12 compute shader when an adapter is present, and the same integer blend on the CPU otherwise. `render-animation` reports `composite_device`. An empty project still exports the meadow. Parallax resample uses the same Dx12 split. Delivery frames are not parallaxed. Bokeh stays on the CPU. |
 
 ### See a real animation now
 
@@ -67,7 +70,11 @@ Only zero-unsafe, zero-sockets and the CI gates were re-verified at 1.4.0; the l
 The unimplemented pieces are planned work, not dropped scope. See `docs/TIERED_PLAN.md`:
 
 - **Tier 7 (Audio & Master Delivery): DONE in 1.5.0.** CPAL playback, WAV waveform cache, WAV-to-X-sheet lip-sync, OpenEXR write, ProRes 4444 streaming, BLAKE3 CAS.
-- **Tier 8 (GPU Render Parity & Hardening):** wgpu compute evaluator DAG, `egui_kittest` golden snapshots, panel docking, native file dialog, layer system + separate paint channel, preview rebuild on open, compact project format.
+- **Tier 8.1-8.5: DONE in 1.6.0.** File dialog and recent projects, preview rebuild, compact RLE, paint-channel fill, background plate, X-sheet character cel, one default shot.
+- **Tier 8.6, started.** The plate/cel over-blend and the multiplane parallax resample are wgpu compute shaders and match the CPU pixels (RTX 4090, Dx12, on this machine). Bokeh stays on the CPU. Snapshots, docking, and scrub are 8.7-8.9.
+- **Tier 8.10: DONE in 1.6.0, weight-free.** `CutoutCharacter` and `TraceContour` (CLI, MCP, File menu). Runner name `foreground-v1`. A plain field and one figure separate. A crowd, or a figure that fills every corner, does not.
+- **Tier 8.11: ISNet ONNX is in.** Same command, `--runner isnet`. Weights stay in the user cache and are not in git or the installer. A debug run on one character still took about a minute.
+- **Tier 8.12, started.** `--runner toonout` runs BiRefNet ToonOut through ONNX Runtime. DirectML loaded on this machine (`cutout_device` `directml`). Weights stay in the user cache. On one collage still the mask kept the painted plate, not a tight figure. A click-prompted SAM is the rest of 8.12.
 
 ---
 
@@ -78,9 +85,11 @@ crates/
 |-- cel-tlv/        # L1: 32-bit packed raster, ink-over-paint blend, autogap barriers, vector tape
 |-- cel-dsp/        # L1: Acme/Oxberry peg geometry, Sauvola binarization, SAT, optical flow
 |-- cel-audio/      # L1: LPC lip-sync, CPAL playback, WAV I/O, waveform peaks
-|-- cel-render/     # L1: CPU DAG, normal maps, EXR exporter, ProRes stream packer
+|-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (37 tools)
+|-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (42 tools)
+|-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/
 `-- installer.nsi   # NSIS current-user installer ($LOCALAPPDATA\Programs\CelCraft)
@@ -101,7 +110,9 @@ installer/
 - **Commit behaviour:** clicking a cell writes `XSheetSetCell` / `XSheetClearCell` to the engine. The `K` / `H` / `+` / `-` / `Delete` shortcuts currently update the sheet view only; use the `Modify` menu to commit the same operation.
 
 ### Stage Viewport & Stylus Radial HUD
-- **Pen tool**: dragging on the Stage paints an ink stroke; each segment is dispatched to the engine and persisted on save.
+- **Pen tool**: a drag is a curve made of 1-pixel lines, one from each pointer sample to the next. A normal stroke is many short links. A very fast flick can show a flat chord where the samples were far apart. The stage grid is 560x315, and the same polyline is scaled into the project cel. Each link is dispatched to the engine and persisted on save.
+- **Pressure**: changes how solid that pixel is, not its width. Width stays 1 pixel. On Windows this applies to any tablet whose active digitizer shows up as a Windows Ink pen (`WM_POINTER` via `cel-ink`). A Pocket 3 MPP pen is one of those. A mouse, a finger, or a capacitive screen such as the Pocket 4 draws the same curve in solid ink. Tilt, barrel buttons, and hover are unread.
+- **Cutout**: File, Cut Character from Still uses the local mask. Cut Character (ISNet) uses the cached SkyTNT ONNX. Cut Character (ToonOut) uses the cached BiRefNet ONNX. The field drops back and the figure stays. Trace Character Outline writes that boundary as 1-pixel ink.
 - **Play / Pause and the frame slider** drive the timeline at the project fps.
 - **Right-Click / Stylus Secondary Button**: Open Stylus Radial HUD directly under pointer for instant tool selection (Pen, Bucket, Tape, Picker, Eraser).
 - **Palette Studio**: Live swatch recoloring table with **"Isolate Swatch"** audit mode for leak and pinhole inspection.

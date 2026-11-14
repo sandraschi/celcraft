@@ -7,11 +7,13 @@ members = [
     "crates/cel-core",
     "crates/cel-mcp",
     "crates/cel-ui",
+    "crates/cel-ink",
+    "crates/cel-cutout",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "1.5.2"
+version = "1.6.0"
 edition = "2021"
 authors = ["CelCraft Contributors"]
 license = "MIT OR Apache-2.0"
@@ -27,6 +29,7 @@ uuid = { version = "1", features = ["v4"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 exr = "1.74"
 eframe = "0.37"
+rfd = "0.15"
 
 # ArtCraft containment Layer 1: no panics on any input path.
 [workspace.lints.clippy]

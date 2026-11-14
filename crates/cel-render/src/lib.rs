@@ -5,12 +5,17 @@
 #![forbid(unsafe_code)]
 
 pub mod exr_export;
+pub mod gpu;
 pub mod multiplane;
 pub mod normal_map;
 pub mod prores;
 
 pub use exr_export::export_openexr_16f;
-pub use multiplane::{apply_bokeh_blur, MultiplaneCamera, MultiplaneLayer};
+pub use gpu::{composite_over, cpu_over, last_composite, Composite};
+pub use multiplane::{
+    apply_bokeh_blur, cpu_parallax_rgba, parallax_over_stack, parallax_rgba, MultiplaneCamera,
+    MultiplaneLayer,
+};
 pub use normal_map::{
     apply_cel_lighting, compute_distance_field, synthesize_normal_map, SurfaceNormal,
 };

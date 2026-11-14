@@ -321,6 +321,54 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Flood-fill the paint channel of a frame at project resolution
+    PaintFill {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        x: u32,
+        #[arg(long)]
+        y: u32,
+        #[arg(long, default_value_t = 2)]
+        paint_style: u16,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import a PNG as the shot background plate
+    ImportPlate {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mask the figure in a still and store the still as the plate
+    CutoutCharacter {
+        #[arg(long)]
+        path: String,
+        /// `foreground` (local mask), `isnet` (SkyTNT ONNX), or `toonout` (BiRefNet ONNX). Weights stay in the user cache.
+        #[arg(long, default_value = "foreground")]
+        runner: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write the figure outline onto the character cel as 1-pixel ink
+    TraceContour {
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Downsample the character cel and plate for a stage preview
+    StagePreview {
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
+        #[arg(long, default_value_t = 560)]
+        width: u32,
+        #[arg(long, default_value_t = 315)]
+        height: u32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Write one frame as OpenEXR 16-bit float
     ExportExr {
         #[arg(long, default_value_t = 1)]
@@ -850,6 +898,46 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             print_output(&result, json);
+        }
+        Cmd::PaintFill {
+            frame,
+            x,
+            y,
+            paint_style,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::PaintFill {
+                frame,
+                x,
+                y,
+                paint_style,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ImportPlate { path, json } => {
+            let res = rt().block_on(dispatch(Command::ImportPlate { path }));
+            print_output(&res, json);
+        }
+        Cmd::CutoutCharacter { path, runner, json } => {
+            let res = rt().block_on(dispatch(Command::CutoutCharacter { path, runner }));
+            print_output(&res, json);
+        }
+        Cmd::TraceContour { frame, json } => {
+            let res = rt().block_on(dispatch(Command::TraceContour { frame }));
+            print_output(&res, json);
+        }
+        Cmd::StagePreview {
+            frame,
+            width,
+            height,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::StagePreview {
+                frame,
+                width,
+                height,
+            }));
+            print_output(&res, json);
         }
         Cmd::ExportExr {
             frame,

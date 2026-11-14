@@ -1,37 +1,45 @@
 # CelCraft - Session Handover
 
-**Date:** 2026-11-13
-**Version:** 1.5.2
-**Status:** Tier 7 complete; every menu wired; first short film rendered. Engine, CLI, MCP and desktop UI are real; Tier 8 remains.
+**Date:** 2026-11-14
+**Version:** 1.6.0
+**Status:** Tier 8.1-8.5, the weight-free cutout (8.10), and ISNet ONNX (8.11) landed. The 8.6 over-blend and the multiplane parallax resample run on Dx12 and match the CPU pixels. ToonOut runs behind `CutoutCharacter` (DirectML on this machine). Bokeh, the rest of the evaluator DAG, snapshots, docking, scrub, and SAM remain.
 
 ---
 
 ## 1. What is real
 
-- **Engine crates** (`cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-core`): real, unit-tested, zero unsafe, clippy clean.
-- **CLI + MCP**: every command runs engine code. MCP has **37 tools** at v1.5.2.
+- **Engine crates** (`cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-core`, `cel-cutout`): real, unit-tested, zero unsafe, clippy clean. `cel-ink` is the Win32 pressure shim.
+- **CLI + MCP**: every command runs engine code. MCP has **42 tools** at v1.6.0 (`cel_paint_fill`, `cel_import_plate`, `cel_stage_preview`, `cel_cutout_character`, `cel_trace_contour`).
+- **Character cutout.** `CutoutCharacter` stores the still as the plate and a mask beside it. Default runner `foreground-v1` (corner color). `--runner isnet` runs SkyTNT `isnetis.onnx` with `tract` and records `isnet-onnx`. `--runner toonout` runs `birefnet-toonout-fp16.onnx` with ONNX Runtime and records `toonout-onnx`. DirectML is tried first. The command JSON reports `cutout_device` (`directml` or `cpu`). Weights stay in `%LOCALAPPDATA%\CelCraft\models\` (or `CELCRAFT_ISNET_ONNX` / `CELCRAFT_TOONOUT_ONNX`), not in git. The stage fades the field and keeps the figure. `TraceContour` writes 1-pixel ink. A red blob on a blue field is the foreground regression. One character still kept the figures under ISNet and dropped the painted background. The same collage under ToonOut, on DirectML, kept most of the painted plate (279946 of 357120 pixels on a 640x558 plate) and left the letterbox out. A warm debug run took about 20 seconds.
 - **Persistence**: `.celcraft` JSON save/open, ink strokes, undo/redo.
 - **Audio (Tier 7)**: dependency-free WAV reader, synthetic demo WAV writer, CPAL playback on a worker thread, waveform peak/RMS cache, LPC lip-sync from a real WAV into an X-sheet column.
 - **Master delivery (Tier 7)**: `export-exr` writes OpenEXR 16F; `export-pro-res` streams yuva444p10le into FFmpeg (verified: 120-frame 5 s ProRes master, valid moov); `cas-index` BLAKE3-hashes canvases and reports duplicates.
+- **GPU over-blend (start of 8.6).** `composite_over` runs a wgpu compute shader with the same integer formula as the CPU path. Delivery uses it. `render-animation` JSON includes `composite_device` and `composite_detail`. This machine reported `gpu` / `NVIDIA GeForce RTX 4090 / Dx12`. No adapter returns the CPU buffer. The compute backend compiled here is dx12.
+- **Multiplane parallax.** Nearest-neighbour resample in fixed point (Q=64). The GPU buffer matches the CPU buffer. A foreground layer pans farther than a background layer. `ConfigureMultiplaneCamera` runs a 32-pixel probe and reports `parallax_device` and `parallax_matches_cpu`. Bokeh blur stays the CPU box filter. Delivery frames are not parallaxed.
 - **Desktop UI**: every menu entry dispatches (fixture-backed TNZ/TLV import, engine-backed Cut/Copy/Paste/Select All, dispatching command palette, working `Ctrl+N/S/E/0` + `Ctrl+X/C/V/A`); Stage renders engine frames; timeline plays; Pen paints; save/open; Render Animation; dialogue waveform strip; Generate/Play/Stop audio; Export EXR/ProRes; Index Project; detailed Help.
+- **Pen.** A curve is a chain of 1-pixel lines between pointer samples on the 560x315 stage, scaled into the project cel. `cel-ink` maps Windows Ink pressure to how solid that pixel is, for any active digitizer Windows reports as a pen. Width stays 1 pixel. A mouse or a capacitive screen stays solid.
 - **Assets**: three fal.ai anime plates (`assets/reference/`: Ghibli meadow, Neo-Tokyo alley, OVA cockpit) plus deterministic TNZ/TLV fixtures (`assets/fixtures/`).
 - **First short**: `demo-output/short/` - 120 PNG frames, `short_with_dialogue.mp4` (h264 + AAC mux, 5 s), `lipsync.json` (120 exposures), `master.mov` (ProRes), `master_0060.exr`.
 
-## 2. What is still NOT real (Tier 8, required for parity)
+## 2. What is still NOT real (Tier 8.6-8.9)
 
-- **wgpu compute evaluator DAG.** `wgpu` today is `eframe` presentation only; the DAG is CPU.
+- **Rest of the wgpu evaluator DAG.** Over-blend and parallax resample match the CPU on Dx12. Bokeh, normal maps, and the other graph nodes stay on the CPU. A machine with no Dx12 adapter uses the CPU path for both shaders.
 - **`egui_kittest` golden snapshots.** Only `--smoke` exists.
 - **Window panel docking/show-hide.** Window menu items report intent.
-- **Native file dialog.** Save/Open use a fixed `demo-output/project.celcraft` path; fixtures use fixed `assets/fixtures/` paths.
-- **Layer system + separate paint channel.** Pen writes ink; there is no Bucket paint channel or layer order.
-- **Preview paint rebuild on open.** Engine state restores; the 560x315 preview does not.
-- **Compact project format.** `.celcraft` is uncompressed JSON (a 1080p paint layer is ~22 MB).
-- **No character/scene system.** The renderer draws one fixed procedural composition (sky, hills, sun, clouds, bouncing ball). Real stories need imported art, which needs the Tier 8 layer work plus assets.
+- **Audio scrub/seek.** Playback is still fire-and-forget.
+- **Multi-shot editor.** The project stores one `Shot 01`. There is no UI to add shots.
+- **Tape, Picker, Eraser** still only change the tool label. X-sheet `K` / `H` / `+` / `-` / `Delete` still update the view.
+- **Pen width, tilt, barrel buttons, and hover.** Pressure changes coverage only. Win32 reports at most 1024 levels. A capacitive panel has no pressure to report.
+- **SAM (Tier 8.12).** Not linked. ToonOut is in, and on the collage still it kept the painted plate rather than the three figures alone. `foreground-v1` still fails on a crowd, a busy background, and a figure that touches every corner. ISNet is CPU-only and slow in a debug build. A still with no character can return an empty figure.
 
 Also known: audio playback is fire-and-forget (no seek/scrub); CLI needs `play-audio --wait` to stay alive. UI ProRes/EXR export uses preview resolution (640x360). `render-animation` MP4s are silent; dialogue is muxed afterwards with FFmpeg.
 
 ## 3. Last concrete actions (2026-11-13)
 
+- **1.6.0: ToonOut, 2026-11-14.** `test_toonout_sample_when_present` (ignored unless the ONNX and the still are on disk) passed. `cutout_device` was `directml`. Figure pixels were 279946 on a 640x558 plate. The mask was not a tight three-figure cut. Clippy `-D warnings` was clean on `cel-cutout`, `cel-core`, `cel-mcp`, and `cel-ui`. Default lib tests stayed green (the ToonOut and ISNet sample tests stay ignored). Smoke was re-run after this slice.
+- **1.6.0: Tier 8.6 parallax, 2026-11-14.** `gpu_parallax_matches_the_cpu_and_foreground_shifts_more` matched on NVIDIA GeForce RTX 4090 / Dx12, and the foreground pan was larger than the background pan. `test_dispatch_tier5_tnz_and_multiplane` saw `parallax_matches_cpu`. Bokeh was left on the CPU. Smoke is green.
+- **1.6.0: Tier 8.6 over-blend, 2026-11-14.** Delivery blends plate and cel through a wgpu compute shader. `gpu_over_matches_the_cpu_blend` matched on NVIDIA GeForce RTX 4090 / Dx12. `test_delivery_uses_plate_and_cel` still saw the red plate and the ink, and the JSON reported `composite_device` as `gpu` or `cpu`. Clippy `-D warnings` was clean on `cel-render` and `cel-core`.
+- **1.6.0: Tier 8.1-8.5, 8.10, and 8.11.** Native file dialog and recent list, base64 RLE canvases (legacy `pixels` still load), stage preview rebuild, Bucket `PaintFill`, PNG plate under the character cel, X-sheet level-frame lookup, one default shot, a weight-free figure mask, and SkyTNT ISNet ONNX on CPU. Default suite stays off the ONNX (an ignored test runs when the cache file and a still are present). Clippy `-D warnings` clean. MCP is 42 tools. Smoke is green. A real pen was not clicked. One character still was cut with ISNet.
 - **First short film rendered** (`demo-output/short/`): 120 frames via release binary, WAV dialogue, 120 lip-sync exposures, AAC mux, ProRes master, EXR master frame.
 - **1.5.1: fixed the ProRes stderr deadlock.** An undrained FFmpeg stderr pipe stalled 120-frame streams mid-write (24-frame case passed by luck, wrote a moov-less file). stderr now drains on a thread and surfaces on failure. Verified: 120-frame valid ProRes master.
 - **1.5.2: connected every dead menu entry.**
@@ -46,17 +54,17 @@ Also known: audio playback is fire-and-forget (no seek/scrub); CLI needs `play-a
 - **Docs**: corrected all overclaims (CPAL, BLAKE3, wgpu compute, ProRes streaming, kittest are Tier 7-done / Tier 8-planned, not missing); PRD gained section 3.9 and an implementation-status matrix; all touched docs are ASCII-clean.
 - **Shipped**: private repo `sandraschi/celcraft` created, `master` pushed, releases v1.5.1 and v1.5.2 published with NSIS installers (`celcraft-v1.5.1-setup.exe` 5.1 MB, `celcraft-v1.5.2-setup.exe` 5.1 MB).
 
-## 4. Next step: Tier 8 (GPU Render Parity & Hardening)
+## 4. Next step
 
-1. Native file dialog (`rfd`) for save/open - removes the biggest daily friction (fixed paths).
-2. Rebuild the preview paint layer from an opened project; compact (base64+RLE) project format.
-3. Layer system: Bucket fills the paint channel, Pen writes ink, ordered compositing.
-4. wgpu compute evaluator DAG with CPU fallback and an image-diff parity test.
-5. `egui_kittest` golden snapshots.
-6. Panel docking / Window menu show-hide.
-7. Feed the fal.ai plates into the pipeline: scan-batch ingest of a plate as a background layer once layers exist; character art is still an open asset gap.
+Delivery composites the plate and the character cel with the Dx12 over-blend. Parallax resample matches the CPU on the same adapter. The weight-free cutout, the ISNet ONNX runner, and ToonOut (DirectML, CPU if that session does not load) are in. The next slice is the rest of Tier 8.
+
+1. A click-prompted SAM behind `CutoutCharacter` when the automatic mask grabs the wrong region. Weights stay in the user cache.
+2. `egui_kittest` golden snapshots.
+3. Panel docking / Window menu show-hide.
+4. Audio scrub/seek (deferred from 7.1).
+5. A shot editor beyond the single default `Shot 01`.
 
 ## 5. Deliberately not done
 
-- No cloud/remote rendering; CelCraft stays 100% local.
+- No cloud/remote rendering; CelCraft stays 100% local. ISNet and ToonOut weights stay in the user cache. The app does not download them and does not call out at draw time.
 - fal.ai key is configured and working ($0.60 spent, $4.40 left). No further asset generation without asking.

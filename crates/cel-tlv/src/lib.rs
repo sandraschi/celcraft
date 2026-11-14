@@ -9,15 +9,18 @@ pub mod autogap;
 pub mod barrier;
 pub mod fill;
 pub mod legacy_tlv;
+pub mod rle;
 pub mod vector_tape;
 
 pub use autogap::{generate_autogap_barriers, AutogapConfig, LineEndpoint};
 pub use barrier::BarrierMask;
 pub use fill::flood_fill;
 pub use legacy_tlv::{decode_tlv, encode_tlv, LegacyTlvFile};
+pub use rle::{canvas_from_rle, rle_decode_u32, rle_encode_packed, rle_encode_u32};
 pub use vector_tape::VectorTapeSegment;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as DeError;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
@@ -178,7 +181,7 @@ impl PackedPixel {
 }
 
 /// Dual-channel raster canvas buffer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct TlvCanvas {
     width: u32,
     height: u32,
@@ -327,6 +330,50 @@ impl TlvCanvas {
     }
 }
 
+impl Serialize for TlvCanvas {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("TlvCanvas", 3)?;
+        state.serialize_field("width", &self.width)?;
+        state.serialize_field("height", &self.height)?;
+        state.serialize_field("rle", &rle_encode_packed(&self.pixels))?;
+        state.end()
+    }
+}
+
+#[derive(Deserialize)]
+struct CanvasFile {
+    width: u32,
+    height: u32,
+    #[serde(default)]
+    pixels: Vec<u32>,
+    #[serde(default)]
+    rle: String,
+}
+
+impl<'de> Deserialize<'de> for TlvCanvas {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = CanvasFile::deserialize(deserializer)?;
+        let expected = (raw.width as usize).saturating_mul(raw.height as usize);
+        let words = if !raw.rle.is_empty() {
+            rle_decode_u32(&raw.rle, expected).map_err(DeError::custom)?
+        } else if raw.pixels.len() == expected {
+            raw.pixels
+        } else if expected == 0 {
+            Vec::new()
+        } else {
+            return Err(DeError::custom(
+                "canvas pixel count does not match width * height",
+            ));
+        };
+        Ok(TlvCanvas {
+            width: raw.width,
+            height: raw.height,
+            pixels: words.into_iter().map(PackedPixel).collect(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,6 +511,33 @@ mod tests {
                 .unwrap_or(PackedPixel::EMPTY)
                 .paint_style(),
             0
+        );
+    }
+
+    #[test]
+    fn canvas_serializes_as_rle_and_reads_legacy_pixels() {
+        let mut canvas = TlvCanvas::new(4, 2);
+        canvas.draw_line(0, 0, 3, 0, 1, 255);
+        let text = serde_json::to_string(&canvas).unwrap_or_default();
+        assert!(text.contains("\"rle\""));
+        assert!(!text.contains("\"pixels\""));
+        let back =
+            serde_json::from_str::<TlvCanvas>(&text).unwrap_or_else(|_| TlvCanvas::new(0, 0));
+        assert_eq!(back.width(), 4);
+        assert_eq!(
+            back.get_pixel(0, 0)
+                .unwrap_or(PackedPixel::EMPTY)
+                .ink_style(),
+            1
+        );
+
+        let legacy = r#"{"width":2,"height":1,"pixels":[0,1]}"#;
+        let old =
+            serde_json::from_str::<TlvCanvas>(legacy).unwrap_or_else(|_| TlvCanvas::new(0, 0));
+        assert_eq!(old.width(), 2);
+        assert_eq!(
+            old.get_pixel(1, 0).unwrap_or(PackedPixel::EMPTY).to_u32(),
+            1
         );
     }
 }

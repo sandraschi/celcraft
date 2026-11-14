@@ -1,0 +1,14 @@
+[package]
+name = "cel-cutout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Figure masks: a weight-free runner, SkyTNT ISNet, and ToonOut when the ONNX is in the user cache."
+
+[dependencies]
+ndarray = "0.17"
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
+tract-onnx = "0.23.10"
+
+[lints]
+workspace = true

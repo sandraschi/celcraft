@@ -1,7 +1,7 @@
 # CelCraft - Project Documentation Hub
 
 **Location:** `D:\Dev\repos\celcraft\`
-**Version:** 1.5.2 (Tier 7 complete)
+**Version:** 1.6.0 (Tier 8.1-8.5, weight-free cutout 8.10, ISNet ONNX 8.11, ToonOut on DirectML, Dx12 over-blend and parallax in 8.6)
 **Architecture:** Pure-Rust ArtCraft workspace (`Cargo.toml` at root; no ports)
 **Parent Standard:** [`standards/RUST_ARTCRAFT_STANDARD.md`](../mcp-central-docs/standards/RUST_ARTCRAFT_STANDARD.md)
 **Created:** 2026-11-11
@@ -14,11 +14,11 @@ CelCraft is a clean-room, native Rust (`forbid(unsafe_code)`) digital ink-and-pa
 
 Current capability, stated plainly:
 
-- A headless engine (raster, autogap fill, binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz`, multiplane math), a CLI with `--json`, and a 29-tool MCP stdio server.
+- A headless engine (raster, autogap fill, binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz`, multiplane math, weight-free figure mask, ISNet and ToonOut when the ONNX is cached, a Dx12 over-blend and a Dx12 parallax resample that match the CPU), a CLI with `--json`, and a 42-tool MCP stdio server.
 - `.celcraft` project persistence, ink painting, undo/redo, and PNG/MP4 animation export.
 - An `egui` workstation whose menus, Stage, timeline and Pen are wired to the engine.
 
-Known gaps are listed in [README.md](../README.md#status-what-is-real-what-is-a-shell-v140) and [HANDOVER.md](../HANDOVER.md). Remaining gaps are planned Tier 8 (GPU parity + workstation hardening); they are required scope, not dropped. Tier 7 (audio + master delivery) shipped in 1.5.0.
+Known gaps are listed in [README.md](../README.md) and [HANDOVER.md](../HANDOVER.md). Remaining gaps are the rest of Tier 8: bokeh on the GPU, snapshots, docking, and scrub (8.6-8.9), plus a click-prompted SAM (the rest of 8.12). They are required scope, not dropped. Tier 7 shipped in 1.5.0. Tier 8.1-8.5, the weight-free cutout, ISNet ONNX, ToonOut, the Dx12 over-blend, and the Dx12 parallax resample shipped in 1.6.0.
 
 ---
 
@@ -27,7 +27,7 @@ Known gaps are listed in [README.md](../README.md#status-what-is-real-what-is-a-
 | Document | Purpose |
 |---|---|
 | **[PRD.md](./PRD.md)** | Product requirements, personas, functional/non-functional requirements, and an implementation-status matrix |
-| **[TIERED_PLAN.md](./TIERED_PLAN.md)** | Tier 1 through Tier 6 milestones and verification gates |
+| **[TIERED_PLAN.md](./TIERED_PLAN.md)** | Tier 1 through Tier 8 milestones and verification gates |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | Memory layout, bitfield packing, autogap geometry, Sauvola SAT, render DAG, and crate responsibilities |
 | **[../HANDOVER.md](../HANDOVER.md)** | Canonical rolling handover: current state, what is not real, next steps |
 | **[../CHANGELOG.md](../CHANGELOG.md)** | Release history |
@@ -47,8 +47,10 @@ celcraft/
 |   |-- cel-tlv/            # L1: packed raster, fill, autogap barriers, vector tape
 |   |-- cel-dsp/            # L1: peg alignment, Sauvola binarization, SAT, optical flow
 |   |-- cel-render/         # L1: CPU evaluator DAG, normal maps, EXR exporter, ProRes config
-|   |-- cel-audio/          # L1: LPC formant lip-sync DSP (no audio device yet)
-|   |-- cel-mcp/            # L2: CLI (clap + --json) + MCP stdio server
+|   |-- cel-audio/          # L1: LPC formant lip-sync, CPAL playback, WAV I/O
+|   |-- cel-cutout/         # L1: foreground-v1 mask, plus ISNet and ToonOut ONNX from the user cache
+|   |-- cel-ink/            # Windows Ink pressure shim (the only unsafe crate)
+|   |-- cel-mcp/            # L2: CLI (clap + --json) + MCP stdio server (42 tools)
 |   `-- cel-ui/             # L3: egui workstation (paint, timeline, save/open, render)
 |-- installer/
 |   `-- installer.nsi       # NSIS current-user installer
