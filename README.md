@@ -1,5 +1,20 @@
 # CelCraft
 
+![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)
+![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-orange?logo=rust)
+![MCP stdio](https://img.shields.io/badge/MCP-stdio-purple)
+![ArtCraft harness](https://img.shields.io/badge/ArtCraft-harness-green)
+
+## Install
+
+Tell Cursor, Claude, Antigravity, or OpenCode: **Install this.**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
+```
+
+Installs the Windows app, the CLI, and the MCP bundle.
+
 **Version 1.6.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
@@ -164,3 +179,16 @@ cargo run -p cel-mcp -- mcp
 # Run headless UI smoke check
 cargo run -p cel-ui -- --smoke
 ```
+
+## The Craft App Standard & Lineage
+
+CelCraft implements the **Pure-Rust ArtCraft** 3-tier containment harness:
+- **L1 Core (`cel-core`, `cel-ink`, `cel-render`, `cel-audio`, `cel-dsp`, `cel-tlv`, `cel-cutout`)**: Zero-unsafe, zero-panic domain engines with deterministic JSON output.
+- **L2 CLI + MCP (`cel-mcp`)**: Single native binary serving both human CLI subcommands and the JSON-RPC `2024-11-05` MCP stdio server (`mcp`).
+- **L3 Desktop App (`cel-ui`)**: Native GPU-rendered `eframe`/`egui` workstation invoking L1 directly in-process.
+
+Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github.com/storytold/artcraft)): one workspace, one command bus, headless-first CLI + MCP + native GUI.
+
+## License
+
+MIT OR Apache-2.0
