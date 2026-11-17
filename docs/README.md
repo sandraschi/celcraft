@@ -1,5 +1,17 @@
 # CelCraft - Project Documentation Hub
 
+## Install
+
+Tell Cursor, Claude, Antigravity, or OpenCode: **Install this.**
+
+Run this from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
+```
+
+Installs the Windows app, the CLI, and the MCP bundle.
+
 **Location:** `D:\Dev\repos\celcraft\`
 **Version:** 1.6.0 (Tier 8.1-8.5, weight-free cutout 8.10, ISNet ONNX 8.11, ToonOut on DirectML, Dx12 over-blend and parallax in 8.6)
 **Architecture:** Pure-Rust ArtCraft workspace (`Cargo.toml` at root; no ports)
