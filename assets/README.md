@@ -1,5 +1,17 @@
 # CelCraft assets
 
+## Install
+
+Tell Cursor, Claude, Antigravity, or OpenCode: **Install this.**
+
+Run this from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
+```
+
+Installs the Windows app, the CLI, and the MCP bundle.
+
 Reference plates and import fixtures. The fal.ai image key lives in the OS
 keychain (Settings -> AI -> Game assets) and is never stored in this repo.
 

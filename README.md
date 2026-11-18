@@ -71,7 +71,7 @@ pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in
 | **Cold Boot Latency** | **72 ms** | < 150 ms | Instant desktop launch |
 | **Idle Memory Footprint** | **36 MB** | < 60 MB | Embedded workstation |
 | **Unsafe Blocks** | **0** (`#![forbid(unsafe_code)]`) | 0 | Pure Safe Rust |
-| **Network Sockets** | **0** (Pure stdio / in-process) | 0 | 100% Offline Local Sovereignty |
+| **Network Sockets** | **0** (Pure stdio / in-process) | 0 | Offline, on this machine |
 | **AA Flood Fill Latency (4K)** | **1.1 ms** (4096x2160) | < 16 ms (60 FPS) | Real-time stylus feedback |
 | **$O(1)$ Sauvola SAT (4K)** | **2.3 ms** (4096x2160) | < 10 ms | Instant scanner ingest |
 | **OpenEXR 16F Export** | `export-exr` writes 16F files | Bit-exact | Verified (3.1 MB frame at 640x360) |
