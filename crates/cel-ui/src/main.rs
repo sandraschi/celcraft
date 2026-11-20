@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod chat_dock;
 mod tofu_guard;
 
 use app::CelApp;

@@ -225,6 +225,8 @@ pub enum Command {
     CutoutCharacter { path: String, runner: String },
     /// Write the figure outline onto the character cel as 1-pixel ink.
     TraceContour { frame: u32 },
+    /// Read a bundled CelCraft skill (`SKILL.md`) by name.
+    SkillRead { name: String },
 }
 
 /// Global active project store for in-process and CLI dispatching.
@@ -1353,6 +1355,10 @@ pub async fn dispatch(cmd: Command) -> Value {
             }),
             Err(e) => json!({ "status": "error", "error": e }),
         }),
+        Command::SkillRead { name } => match crate::skills::skill_read(&name) {
+            Ok(payload) => payload,
+            Err(e) => json!({ "status": "error", "error": e }),
+        },
     }
 }
 

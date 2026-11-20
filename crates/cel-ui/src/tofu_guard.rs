@@ -63,9 +63,16 @@ mod tests {
             "Help",
             "Command Palette... (Ctrl+Shift+P)",
             "Keyboard Shortcuts... (Ctrl+/)",
+            "Getting Started...",
+            "Usage (GUI, CLI & MCP)...",
+            "Tips & Tricks...",
+            "Common Pitfalls & Safety...",
+            "Planned Extensions...",
+            "Bundled Skills...",
             "Project Files & Docs...",
             "Licenses & Notices...",
             "About CelCraft",
+            "Chat (Ctrl+J)",
         ];
 
         for label in &labels {

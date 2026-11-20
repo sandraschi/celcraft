@@ -20,6 +20,18 @@ pub enum ActiveDialog {
     Preferences,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpTab {
+    GettingStarted,
+    Usage,
+    TipsTricks,
+    PitfallsSafety,
+    PlannedExtensions,
+    BundledSkills,
+    ProjectFiles,
+    OtherCrafts,
+}
+
 pub struct SwatchData {
     pub index: u16,
     pub name: String,
@@ -58,7 +70,10 @@ pub struct CelApp {
 
     // Storytold Craft Menu Bar Standard: Active Modal/Popup Dialogs
     active_dialog: Option<ActiveDialog>,
+    help_tab: HelpTab,
+    selected_skill_idx: usize,
     command_palette_query: String,
+    chat_dock: crate::chat_dock::ChatDockState,
 
     // Tier 5: 3D Multiplane Camera Rig & Ingest (Milestones 5.1 - 5.5)
     multiplane_enabled: bool,
@@ -164,7 +179,10 @@ impl Default for CelApp {
             isolated_swatch: None,
             exposures,
             active_dialog: None,
+            help_tab: HelpTab::GettingStarted,
+            selected_skill_idx: 0,
             command_palette_query: String::new(),
+            chat_dock: crate::chat_dock::ChatDockState::default(),
             multiplane_enabled: true,
             camera_pan_x: 0.0,
             camera_pan_y: 0.0,
@@ -914,9 +932,16 @@ impl CelApp {
             "Help",
             "Command Palette...",
             "Keyboard Shortcuts...",
+            "Getting Started...",
+            "Usage (GUI, CLI & MCP)...",
+            "Tips & Tricks...",
+            "Common Pitfalls & Safety...",
+            "Planned Extensions...",
+            "Bundled Skills...",
             "Project Files & Docs...",
             "Licenses & Notices...",
             "About CelCraft",
+            "Chat (Ctrl+J)",
         ] {
             if let Err(e) = crate::tofu_guard::check_string_for_tofu(label) {
                 eprintln!("smoke check failed tofu guard: {e}");
@@ -1075,6 +1100,11 @@ impl CelApp {
                                         ("Ctrl/Cmd + 0", "Fit Canvas to Window", "View"),
                                         ("Ctrl/Cmd + Shift + P", "Open Command Palette", "Help"),
                                         ("Ctrl/Cmd + /", "Open Keyboard Shortcuts", "Help"),
+                                        (
+                                            "Ctrl/Cmd + J",
+                                            "Toggle Local AI Chat Dock",
+                                            "Window / AI",
+                                        ),
                                     ];
 
                                     for (sc, name, cat) in &shortcuts {
@@ -1095,51 +1125,166 @@ impl CelApp {
                 }
                 ActiveDialog::ProjectDocs => {
                     let mut open = true;
-                    egui::Window::new("Project Files & Documentation")
+                    egui::Window::new("CelCraft Help Center & Documentation")
                         .open(&mut open)
                         .collapsible(false)
-                        .resizable(false)
-                        .default_width(480.0)
+                        .resizable(true)
+                        .default_width(720.0)
+                        .default_height(520.0)
                         .show(ctx, |ui| {
-                            ui.heading("CelCraft Architecture & Technical Documentation");
-                            ui.label(
-                                "Located in mcp-central-docs/projects/celcraft/ and repo root:",
-                            );
+                            ui.horizontal_wrapped(|ui| {
+                                let tabs = [
+                                    (HelpTab::GettingStarted, "Get Started"),
+                                    (HelpTab::Usage, "Usage (GUI/CLI/MCP)"),
+                                    (HelpTab::TipsTricks, "Tips & Tricks"),
+                                    (HelpTab::PitfallsSafety, "Pitfalls & Safety"),
+                                    (HelpTab::PlannedExtensions, "Planned Extensions"),
+                                    (HelpTab::BundledSkills, "Bundled Skills"),
+                                    (HelpTab::ProjectFiles, "Project Files & Docs"),
+                                    (HelpTab::OtherCrafts, "Other Crafts"),
+                                ];
+                                for (tab, label) in tabs {
+                                    if ui.selectable_label(self.help_tab == tab, label).clicked() {
+                                        self.help_tab = tab;
+                                    }
+                                }
+                            });
                             ui.separator();
 
-                            let docs = [
-                                (
-                                    "PRD.md",
-                                    "Product Requirements Document, personas, and feature gates",
-                                ),
-                                (
-                                    "ARCHITECTURE.md",
-                                    "Packed 32-bit pixel format, autogap geometry, SAT, CPU render DAG",
-                                ),
-                                (
-                                    "TIERED_PLAN.md",
-                                    "8-Tier delivery plan (Tier 8.1-8.5: file dialog, compact cels, paint, plate)",
-                                ),
-                                (
-                                    "HANDOVER.md",
-                                    "Session state, decisions recorded, and verification gates",
-                                ),
-                                (
-                                    "CRAFT_MENU_BAR_STANDARD.md",
-                                    "Universal Storytold Craft App top menu bar standard",
-                                ),
-                            ];
-
-                            for (doc_name, doc_desc) in &docs {
-                                ui.group(|ui| {
-                                    ui.label(
-                                        RichText::new(*doc_name)
-                                            .strong()
-                                            .color(Color32::from_rgb(0, 215, 235)),
-                                    );
-                                    ui.label(RichText::new(*doc_desc).small());
+                            egui::ScrollArea::vertical()
+                                .max_height(430.0)
+                                .show(ui, |ui| match self.help_tab {
+                                    HelpTab::GettingStarted => {
+                                        ui.heading("What CelCraft Is & 5-Step Get Started");
+                                        ui.label("CelCraft is a pure-Rust digital ink-and-paint and classical 2D animation workstation (L1 core engines, L2 cel-mcp CLI/MCP server, L3 egui workstation).");
+                                        ui.add_space(6.0);
+                                        for (step, desc) in [
+                                            ("1. Launch with Demo State", "CelCraft boots in ~72 ms with a 24-frame, 1920x1080 @ 24 fps workspace, default ink/paint palette, and meadow background."),
+                                            ("2. Create or Seed a Project", "Use File -> New... (Ctrl+N) or File -> Seed Preset (Ghibli Pastoral, Neo-Tokyo Alley, OVA Mecha Cockpit)."),
+                                            ("3. Ink & Paint on Stage", "Use Pen (1-px Windows Ink pressure-sensitive linework) and Bucket (flood fill) or right-click for the Stylus Radial HUD."),
+                                            ("4. Time Exposures in X-Sheet", "Select any cell and press K (Keyframe), H (Toggle Hold), +/- (Extend/Reduce), or Delete (Clear)."),
+                                            ("5. Render & Export", "Use File -> Export OpenEXR 16F, Export ProRes 4444, or Ctrl+E to render PNG/MP4/GIF frames."),
+                                        ] {
+                                            ui.group(|ui| {
+                                                ui.label(RichText::new(step).strong().color(Color32::from_rgb(0, 215, 235)));
+                                                ui.label(desc);
+                                            });
+                                        }
+                                    }
+                                    HelpTab::Usage => {
+                                        ui.heading("Usage: GUI, CLI (--json) & MCP (stdio)");
+                                        ui.label(RichText::new("Desktop GUI (cel-ui)").strong());
+                                        ui.label("• Top 8-menu bar with switch_on_hover, Command Palette (Ctrl+Shift+P), and Local AI Chat Dock (Ctrl+J).\n• Headless smoke verification: cargo run -p cel-ui -- --smoke");
+                                        ui.add_space(6.0);
+                                        ui.label(RichText::new("CLI (cel-mcp <subcommand> --json)").strong());
+                                        ui.code("cel-mcp status --json\ncel-mcp demo-scene --preset ghibli --json\ncel-mcp draw-stroke --frame 1 --x0 100 --y0 100 --x1 240 --y1 100 --save shot01.celcraft --json\ncel-mcp audio-lipsync-wav --path demo-output/dialogue.wav --fps 24 --column Dialogue --json\ncel-mcp render-animation --output-dir demo-output/render --json");
+                                        ui.add_space(6.0);
+                                        ui.label(RichText::new("MCP 2024-11-05 Server (cel-mcp mcp)").strong());
+                                        ui.label("Exposes 43 tools (cel_status, cel_project_*, cel_palette_*, cel_xsheet_*, cel_draw_stroke, cel_paint_fill, cel_autogap_bridge, cel_vector_tape_add, cel_cutout_character, cel_audio_lipsync_wav, cel_render_animation, cel_export_exr, cel_export_prores, celcraft_skill_read) plus resources/list & resources/read.");
+                                    }
+                                    HelpTab::TipsTricks => {
+                                        ui.heading("Tips & Tricks");
+                                        for tip in [
+                                            "• Swatch Audit Mode: Click Isolate on any Palette Studio swatch (1..4095) to spot pinholes and unclosed ink gaps before rendering.",
+                                            "• Non-Destructive Vector Tape: Use cel_vector_tape_add to place quadratic Bézier containment guides without modifying permanent ink pixels.",
+                                            "• BLAKE3 Deduplication: Run cel_cas_index to identify duplicate held frames across the project.",
+                                            "• Preview vs. Delivery Resolution: The stage preview renders at 560x315 while draw-stroke and paint-fill write at full project resolution.",
+                                            "• Fast Pipeline Check: Run `just demo` or `pwsh -NoProfile -File demo-ghibli.ps1` for a full 19-step JSON receipt run.",
+                                        ] {
+                                            ui.label(tip);
+                                            ui.add_space(3.0);
+                                        }
+                                    }
+                                    HelpTab::PitfallsSafety => {
+                                        ui.heading("Common Pitfalls & Safety Gates");
+                                        for pitfall in [
+                                            "• cel_render_frame is Metadata-Only: It computes the DAG and returns JSON (`metadata_only`). Use cel_render_animation, cel_export_exr, or cel_export_prores for pixel output.",
+                                            "• 1-Based Frames & 12-Bit Palette Limits: Timeline frames start at 1. Valid swatch indices are 1..4095 (0 is reserved for transparent/unpainted).",
+                                            "• CLI Process Isolation: Each CLI call starts a fresh in-memory project unless you pass --save or use a persistent `cel-mcp mcp` stdio session.",
+                                            "• Test Serialization: Run `cargo test --workspace --offline -- --test-threads=1` because tests share process-global RwLock<Project> state.",
+                                            "• ONNX Cutout Weights: `isnet` and `toonout` require local models in %LOCALAPPDATA%\\CelCraft\\models\\. Use `foreground` when weights are absent.",
+                                            "• Zero-Socket & Safe-Rust Posture: 0 network sockets. Only `cel-ink` uses unsafe (WM_POINTER pen pressure); all other crates enforce #![forbid(unsafe_code)].",
+                                        ] {
+                                            ui.label(pitfall);
+                                            ui.add_space(3.0);
+                                        }
+                                    }
+                                    HelpTab::PlannedExtensions => {
+                                        ui.heading("Planned Extensions (TIERED_PLAN.md)");
+                                        for item in [
+                                            "• Tier 8.6 (In Progress): Remaining GPU/CPU parity for post-process stages (Dx12 compute already handles over-blend & multiplane parallax; bokeh stays on CPU).",
+                                            "• Tier 8.7–8.9: Snapshot history browser, full dockable/collapsible side panels, and interactive timeline scrubbing.",
+                                            "• Tier 8.12 (Remaining): Click-prompted SAM interactive segmentation alongside foreground-v1, isnet, and toonout.",
+                                        ] {
+                                            ui.label(item);
+                                            ui.add_space(4.0);
+                                        }
+                                    }
+                                    HelpTab::BundledSkills => {
+                                        ui.heading("Bundled Skills (skills/*/SKILL.md)");
+                                        ui.label("Embedded in cel-core and exposed via MCP resources/list, resources/read, and celcraft_skill_read:");
+                                        ui.add_space(4.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            for (idx, skill) in cel_core::skills::SKILLS.iter().enumerate() {
+                                                if ui
+                                                    .selectable_label(self.selected_skill_idx == idx, skill.name)
+                                                    .clicked()
+                                                {
+                                                    self.selected_skill_idx = idx;
+                                                }
+                                            }
+                                        });
+                                        ui.separator();
+                                        if let Some(skill) = cel_core::skills::SKILLS.get(self.selected_skill_idx) {
+                                            ui.label(RichText::new(format!("URI: {}", skill.uri)).small().color(Color32::from_rgb(0, 215, 235)));
+                                            ui.label(RichText::new(skill.description).italics());
+                                            ui.add_space(6.0);
+                                            ui.code(skill.content);
+                                        }
+                                    }
+                                    HelpTab::ProjectFiles => {
+                                        ui.heading("Project Files & Repository Documentation");
+                                        ui.label("Embedded HELP.md and documentation in mcp-central-docs/projects/celcraft/ & repo root:");
+                                        ui.separator();
+                                        let docs = [
+                                            ("HELP.md", "Complete workstation manual (embedded below)"),
+                                            ("README.md", "Status matrix, quick start, and architecture overview"),
+                                            ("docs/PRD.md", "Product Requirements Document, personas, and feature gates"),
+                                            ("docs/ARCHITECTURE.md", "Packed 32-bit pixel format, autogap geometry, SAT, CPU render DAG"),
+                                            ("docs/TIERED_PLAN.md", "8-Tier delivery plan and milestones"),
+                                            ("HANDOVER.md", "Session state, decisions recorded, and verification gates"),
+                                            ("CRAFT_MENU_BAR_STANDARD.md", "Universal Storytold Craft App top menu bar standard"),
+                                        ];
+                                        for (doc_name, doc_desc) in &docs {
+                                            ui.group(|ui| {
+                                                ui.label(RichText::new(*doc_name).strong().color(Color32::from_rgb(0, 215, 235)));
+                                                ui.label(RichText::new(*doc_desc).small());
+                                            });
+                                        }
+                                        ui.add_space(6.0);
+                                        ui.collapsing("View Embedded HELP.md", |ui| {
+                                            ui.code(cel_core::skills::HELP_MD);
+                                        });
+                                    }
+                                    HelpTab::OtherCrafts => {
+                                        ui.heading("Other Crafts (Storytold Ecosystem)");
+                                        ui.label("CelCraft interoperates via files, CLI, and MCP without modifying upstream Storytold repos:");
+                                        ui.add_space(6.0);
+                                        for (craft, handoff) in [
+                                            ("filmcraft", "Non-linear video & audio editor. Receives CelCraft OpenEXR 16F sequences and ProRes 4444 .mov masters."),
+                                            ("photocraft", "Raster editor & retouching suite. Supplies cleaned PNG background plates for cel_import_plate / cel_cutout_character."),
+                                            ("cadcraft", "2D/3D technical drafting. Produces perspective grids and mechanical reference plates."),
+                                            ("deckcraft", "Presentation & storyboard deck studio. Exports pitch/animatic frames and embeds CelCraft stills."),
+                                            ("gaincraft", "Audio & DSP workstation. Prepares clean dialogue WAV stems for cel_audio_lipsync_wav."),
+                                            ("assetcraft", "Asset & texture manager. Catalogs .celcraft projects, .tlv/.tnz levels, and rendered masters."),
+                                        ] {
+                                            ui.group(|ui| {
+                                                ui.label(RichText::new(craft).strong().color(Color32::from_rgb(0, 215, 235)));
+                                                ui.label(handoff);
+                                            });
+                                        }
+                                    }
                                 });
-                            }
                         });
                     if !open {
                         self.active_dialog = None;
@@ -1193,7 +1338,7 @@ impl CelApp {
                             ui.label("Safety: cel-ink is the only unsafe crate (WM_POINTER pen pressure). 0 panics • 0 tofus");
                             ui.label("Dual-Channel Engine: 32-bit packed raster (12b ink, 12b paint, 8b tone)");
                             ui.label("Render Pipelines: 16F Lossless ZIP OpenEXR & ProRes 4444 FFmpeg stream");
-                            ui.label("MCP: 42 tools over stdio JSON-RPC (save/open, strokes, fill, plate, cutout, audio, render, CAS)");
+                            ui.label("MCP: 43 tools + 3 bundled skill resources over stdio JSON-RPC (save/open, strokes, fill, plate, cutout, audio, render, CAS, skill_read)");
                             ui.label("Tier 8.1-8.5: file dialog, compact cels, paint fill, background plate, X-sheet character");
                             ui.separator();
                             ui.label(RichText::new("Crafted with pair programming on the fleet workspace.").weak());
@@ -1356,6 +1501,10 @@ impl eframe::App for CelApp {
                 || i.key_pressed(egui::Key::F1)
             {
                 self.active_dialog = Some(ActiveDialog::KeyboardShortcuts);
+            }
+            // Local AI Chat Dock: Ctrl+J
+            if i.modifiers.command && i.key_pressed(egui::Key::J) {
+                self.chat_dock.open = !self.chat_dock.open;
             }
             // File shortcuts: New / Save / Export / Fit
             if i.modifiers.command && i.key_pressed(egui::Key::N) {
@@ -2013,9 +2162,14 @@ impl eframe::App for CelApp {
                         self.status_text = "Toggled Palette Studio".into();
                         ui.close();
                     }
+                    ui.separator();
+                    if ui.button("AI Chat Dock (Ctrl+J)").clicked() {
+                        self.chat_dock.open = !self.chat_dock.open;
+                        ui.close();
+                    }
                 });
 
-                // 8. Help Menu (Standard Storytold 5-Item Suite)
+                // 8. Help Menu (Storytold Craft 10-Item Standard)
                 ui.menu_button("Help", |ui| {
                     if ui.button("Command Palette... (Ctrl+Shift+P)").clicked() {
                         self.active_dialog = Some(ActiveDialog::CommandPalette);
@@ -2025,23 +2179,62 @@ impl eframe::App for CelApp {
                         self.active_dialog = Some(ActiveDialog::KeyboardShortcuts);
                         ui.close();
                     }
-                    if ui.button("Project Files & Docs...").clicked() {
+                    ui.separator();
+                    if ui.button("Getting Started...").clicked() {
+                        self.help_tab = HelpTab::GettingStarted;
                         self.active_dialog = Some(ActiveDialog::ProjectDocs);
                         ui.close();
                     }
+                    if ui.button("Usage (GUI, CLI & MCP)...").clicked() {
+                        self.help_tab = HelpTab::Usage;
+                        self.active_dialog = Some(ActiveDialog::ProjectDocs);
+                        ui.close();
+                    }
+                    if ui.button("Tips & Tricks...").clicked() {
+                        self.help_tab = HelpTab::TipsTricks;
+                        self.active_dialog = Some(ActiveDialog::ProjectDocs);
+                        ui.close();
+                    }
+                    if ui.button("Common Pitfalls & Safety...").clicked() {
+                        self.help_tab = HelpTab::PitfallsSafety;
+                        self.active_dialog = Some(ActiveDialog::ProjectDocs);
+                        ui.close();
+                    }
+                    if ui.button("Planned Extensions...").clicked() {
+                        self.help_tab = HelpTab::PlannedExtensions;
+                        self.active_dialog = Some(ActiveDialog::ProjectDocs);
+                        ui.close();
+                    }
+                    if ui.button("Bundled Skills...").clicked() {
+                        self.help_tab = HelpTab::BundledSkills;
+                        self.active_dialog = Some(ActiveDialog::ProjectDocs);
+                        ui.close();
+                    }
+                    if ui.button("Project Files & Docs...").clicked() {
+                        self.help_tab = HelpTab::ProjectFiles;
+                        self.active_dialog = Some(ActiveDialog::ProjectDocs);
+                        ui.close();
+                    }
+                    ui.separator();
                     if ui.button("Licenses & Notices...").clicked() {
                         self.active_dialog = Some(ActiveDialog::LicensesNotices);
                         ui.close();
                     }
-                    ui.separator();
                     if ui.button("About CelCraft").clicked() {
                         self.active_dialog = Some(ActiveDialog::About);
                         ui.close();
                     }
                 });
 
-                // Right-aligned status indicators
+                // Right-aligned status indicators + Local AI Chat Dock toggle
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .selectable_label(self.chat_dock.open, "Chat (Ctrl+J)")
+                        .clicked()
+                    {
+                        self.chat_dock.open = !self.chat_dock.open;
+                    }
+                    ui.separator();
                     ui.label(
                         RichText::new("100% Safe Rust • 0 Sockets • Zero Tofu")
                             .color(Color32::GREEN)
@@ -2516,6 +2709,36 @@ impl eframe::App for CelApp {
                 });
             });
         });
+
+        // Optional right dock: Local-First Ctrl+J AI Chat Dock
+        if self.chat_dock.open {
+            let max_w = if self.chat_dock.maximized {
+                680.0
+            } else {
+                420.0
+            };
+            let default_w = if self.chat_dock.maximized {
+                560.0
+            } else {
+                340.0
+            };
+            let chat_ctx = crate::chat_dock::ChatContext {
+                project_name: &self.project_name,
+                resolution: &self.resolution,
+                fps: self.fps,
+                current_frame: self.current_frame,
+                total_frames: self.total_frames,
+                selected_tool: &self.selected_tool,
+                swatch_count: self.swatches.len(),
+            };
+            egui::Panel::right("celcraft_chat_dock")
+                .resizable(true)
+                .default_size(default_w)
+                .size_range(260.0..=max_w)
+                .show(ui, |ui| {
+                    self.chat_dock.ui(ui, Self::engine_runtime(), &chat_ctx);
+                });
+        }
 
         // Render modal/popup dialogs (Help suite & Preferences)
         self.render_dialogs(ui.ctx());

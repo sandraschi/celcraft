@@ -664,6 +664,16 @@ fn tools() -> &'static [Tool] {
                 height: opt_u32(a, "height")?.unwrap_or(315),
             }),
         },
+        Tool {
+            name: "celcraft_skill_read",
+            description: "Read a bundled CelCraft domain skill (SKILL.md) by name.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Bundled skill name (celcraft-workflow, celcraft-ink-paint, or celcraft-lipsync)" }
+            }), &["name"]),
+            build: |a| Ok(Command::SkillRead {
+                name: req_str(a, "name")?,
+            }),
+        },
     ]
 }
 
@@ -714,7 +724,8 @@ pub fn run_stdio(rt: &Runtime) -> Result<(), Box<dyn std::error::Error>> {
                 "result": {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {
-                        "tools": { "listChanged": false }
+                        "tools": { "listChanged": false },
+                        "resources": { "listChanged": false }
                     },
                     "serverInfo": {
                         "name": "cel-mcp",
@@ -722,6 +733,39 @@ pub fn run_stdio(rt: &Runtime) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }),
+            "resources/list" => json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "resources": cel_core::skills::mcp_resources()
+                }
+            }),
+            "resources/read" => {
+                let uri = msg
+                    .get("params")
+                    .and_then(|p| p.get("uri"))
+                    .and_then(|u| u.as_str())
+                    .unwrap_or("");
+                if let Some(s) = cel_core::skills::skill_by_uri(uri) {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "contents": [{
+                                "uri": s.uri,
+                                "mimeType": "text/markdown",
+                                "text": s.content
+                            }]
+                        }
+                    })
+                } else {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": { "code": -32002, "message": format!("Resource not found: {uri}") }
+                    })
+                }
+            }
             "tools/list" => {
                 let tool_list: Vec<Value> = tools()
                     .iter()
@@ -796,4 +840,20 @@ pub fn run_stdio(rt: &Runtime) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_exposes_celcraft_skill_read_and_resources() {
+        assert!(tools().iter().any(|t| t.name == "celcraft_skill_read"));
+        let resources = cel_core::skills::mcp_resources();
+        assert_eq!(resources.len(), 3);
+        for res in &resources {
+            let uri = res.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            assert!(cel_core::skills::skill_by_uri(uri).is_some());
+        }
+    }
 }

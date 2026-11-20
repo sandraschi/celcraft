@@ -7,6 +7,7 @@ pub mod layered_ingest;
 pub mod palette;
 pub mod project;
 pub mod scene;
+pub mod skills;
 pub mod tnz_import;
 pub mod xsheet;
 
