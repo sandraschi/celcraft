@@ -7,6 +7,7 @@
 mod app;
 mod chat_dock;
 mod tofu_guard;
+mod welcome;
 
 use app::CelApp;
 use std::sync::OnceLock;

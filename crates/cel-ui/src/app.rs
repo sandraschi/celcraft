@@ -74,6 +74,7 @@ pub struct CelApp {
     selected_skill_idx: usize,
     command_palette_query: String,
     chat_dock: crate::chat_dock::ChatDockState,
+    welcome: crate::welcome::WelcomeState,
 
     // Tier 5: 3D Multiplane Camera Rig & Ingest (Milestones 5.1 - 5.5)
     multiplane_enabled: bool,
@@ -183,6 +184,7 @@ impl Default for CelApp {
             selected_skill_idx: 0,
             command_palette_query: String::new(),
             chat_dock: crate::chat_dock::ChatDockState::default(),
+            welcome: crate::welcome::WelcomeState::default(),
             multiplane_enabled: true,
             camera_pan_x: 0.0,
             camera_pan_y: 0.0,
@@ -932,6 +934,7 @@ impl CelApp {
             "Help",
             "Command Palette...",
             "Keyboard Shortcuts...",
+            "Welcome Screen...",
             "Getting Started...",
             "Usage (GUI, CLI & MCP)...",
             "Tips & Tricks...",
@@ -2171,6 +2174,10 @@ impl eframe::App for CelApp {
 
                 // 8. Help Menu (Storytold Craft 10-Item Standard)
                 ui.menu_button("Help", |ui| {
+                    if ui.button("Welcome Screen...").clicked() {
+                        self.welcome.open = true;
+                        ui.close();
+                    }
                     if ui.button("Command Palette... (Ctrl+Shift+P)").clicked() {
                         self.active_dialog = Some(ActiveDialog::CommandPalette);
                         ui.close();
@@ -2742,5 +2749,41 @@ impl eframe::App for CelApp {
 
         // Render modal/popup dialogs (Help suite & Preferences)
         self.render_dialogs(ui.ctx());
+
+        // First-time user Welcome Screen ("3-3-1" studio pattern)
+        match self.welcome.draw(ui.ctx()) {
+            crate::welcome::WelcomeAction::LoadDemoScene => {
+                self.project_name = "Ghibli Pastoral Meadow".into();
+                self.resolution = "1920x1080".into();
+                self.total_frames = 24;
+                self.current_frame = 1;
+                self.project_w = 1920;
+                self.project_h = 1080;
+                self.paint = None;
+                self.plate_rgba = None;
+                self.matte = None;
+                self.preview_loaded_frame = 0;
+                self.paint_rev = self.paint_rev.wrapping_add(1);
+                let _ = self.engine(Command::DemoScene {
+                    preset: "ghibli".into(),
+                });
+                self.load_stage_preview();
+                self.status_text = "Loaded Ghibli Pastoral Meadow demo X-Sheet & Stage".into();
+            }
+            crate::welcome::WelcomeAction::OpenInkAndPaint => {
+                self.selected_tool = "Bucket".into();
+                self.autogap_enabled = true;
+                self.onion_skin_enabled = true;
+                self.isolated_swatch = None;
+                self.status_text =
+                    "Ink & Paint ready (Bucket + Directional Autogap + Palette Studio)".into();
+            }
+            crate::welcome::WelcomeAction::OpenQuickstart => {
+                self.help_tab = HelpTab::GettingStarted;
+                self.active_dialog = Some(ActiveDialog::ProjectDocs);
+            }
+            crate::welcome::WelcomeAction::EnterWorkspace | crate::welcome::WelcomeAction::None => {
+            }
+        }
     }
 }

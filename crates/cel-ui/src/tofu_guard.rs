@@ -63,6 +63,7 @@ mod tests {
             "Help",
             "Command Palette... (Ctrl+Shift+P)",
             "Keyboard Shortcuts... (Ctrl+/)",
+            "Welcome Screen...",
             "Getting Started...",
             "Usage (GUI, CLI & MCP)...",
             "Tips & Tricks...",
