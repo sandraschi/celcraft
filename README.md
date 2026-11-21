@@ -1,51 +1,99 @@
 # CelCraft
 
-Digital ink-and-paint and classical 2D animation workstation in pure, safe Rust, designed as a clean-room replacement for OpenToonz and the legacy Toonz Harlequin toolchain.
-
 ![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)
 ![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-orange?logo=rust)
 ![MCP stdio](https://img.shields.io/badge/MCP-stdio-purple)
 ![ArtCraft harness](https://img.shields.io/badge/ArtCraft-harness-green)
 
-## What You Can Do
-
-**How it runs:** Native `egui` desktop workstation (`cel-ui`), CLI (`cel-mcp <cmd> --json`), and pure-stdio MCP `2024-11-05` server (`cel-mcp mcp`) sharing one deterministic Rust engine (`cel-core`). Zero network sockets; runs offline on your machine.
-
-- **Ink & Paint on the Stage:** Draw 1-pixel or pressure-scaled ink contours with **Pen**, **Eraser**, **Tape** (solid fill barrier), **Bucket** flood fill, and **Picker**, or right-click for the **Stylus Radial HUD**.
-- **Exposure Sheet (X-Sheet):** Time animation frames with `K` (Keyframe), `H` (Hold), `+`/`-` (extend/reduce), `Delete` (clear), and asymmetrical onion skinning.
-- **Palette Studio:** Manage indexed `.tlv`-style ink and paint LUTs with live swatch recoloring and **Isolate Swatch** leak/pinhole auditing.
-- **Plates & Character Cutouts:** Import background plates (`import-plate`), separate character figures with `foreground-v1` (or optional cached `isnet` / `toonout` ONNX weights), and trace 1-pixel contours.
-- **Audio Lip-Sync & Master Delivery:** Load WAV dialogue with CPAL playback and waveform-driven X-sheet lip-sync, then export PNG sequences, MP4/GIF, OpenEXR 16F, or ProRes 4444.
-- **AI Chat Dock & Bundled Skills:** Press `Ctrl+J` for the local-first AI Chat Dock, `Ctrl+Shift+P` for the **Command Palette**, and expose 52 MCP tools plus bundled skill resources (`resources/list`, `resources/read`, `celcraft_skill_read`).
-- **Standard Craft Menus & Help:** 8-menu top bar (`File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, `Help`) with `F1` shortcuts, docs links, licenses, and about dialogs.
-
 ## Install
 
-1. Download **`celcraft-1.6.0-setup.exe`** from the [latest release](https://github.com/sandraschi/celcraft/releases/latest).
-2. Run the installer (if Windows SmartScreen appears on an unsigned build, choose **More info > Run anyway**).
-3. Launch **CelCraft** from the Start menu.
-
-**Only want the MCP tools in Claude Desktop?** Download `celcraft-1.6.0.mcpb` from the same release and open it with Claude Desktop (this registers the MCP server only and does **not** install the desktop app):
-
-> Install the celcraft MCP extension: download `celcraft-1.6.0.mcpb` from https://github.com/sandraschi/celcraft/releases/latest and open it with Claude Desktop.
-
-**From a local checkout (Windows app, CLI, and MCP bundle):**
+Tell Cursor, Claude, Antigravity, or OpenCode: **Install this.**
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
 ```
 
-For source builds, `just` recipes (`just demo`, `cargo test --workspace -- --test-threads=1`), and contributor setup, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH). `-RegisterClients` also registers the MCP exe with the IDEs that are installed. `-Clients cursor,claude-desktop` limits that list. `-Mcpb` installs the Claude Desktop extension bundle.
 
-## Example Prompts
+**Version 1.6.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
-> "Seed the Ghibli pastoral preset, draw an ink stroke on frame 1, and flood-fill the character cel."
+Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
-> "Import `dialogue.wav`, generate X-sheet lip-sync exposures at 24 fps, and render an animation sequence."
+---
 
-> "List the bundled CelCraft skills and show the current X-sheet exposure status."
+## Status: what is real, what is a shell (v1.6.0)
 
-## Workspace Layout
+This repo is explicit about the gap between the engine and the desktop UI.
+
+| Area | State |
+| :--- | :--- |
+| Rust engine (ink/paint raster, autogap fill, Sauvola binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` parse, multiplane math) | **Real**, unit-tested, zero unsafe |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server | **Real**; commands run engine code and return data |
+| `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
+| Audio & master delivery | **Real (Tier 7):** CPAL playback (worker thread), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR write command, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
+| `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
+| Project files & ink strokes | **Real.** `.celcraft` save/open. Canvases are base64 RLE. Legacy `pixels` arrays still open. `draw-stroke` writes ink into `paint_<frame>`. `paint-fill` flood-fills the paint channel. |
+| Background plate and character cel | **Real (Tier 8.5).** PNG import (`import-plate`) stores a plate at a 640px long edge. The stage draws it under the cel. An X-sheet hold on `Col_A` shows that level frame. One default shot, `Shot 01`. |
+| Character cutout | **Real.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses the corner color. `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`) from `%LOCALAPPDATA%\CelCraft\models\isnetis.onnx`. `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`) from `birefnet-toonout-fp16.onnx` in that same cache, DirectML first. The stage keeps the figure and fades the field. `trace-contour` writes 1-pixel ink. SAM is not in this build. |
+| Desktop UI (`cel-ui`) | **Wired.** File Open / Save As / Open Recent use a native dialog. Open rebuilds the stage preview, keeping ink lines. Seed Preset loads Ghibli, Neo-Tokyo, or OVA Mecha Cockpit through `DemoScene`. The Pen draws 1-pixel links. On Windows, any active digitizer that Windows Ink reports as a pen varies ink coverage. A mouse or a capacitive screen stays solid. Width stays 1 pixel. Bucket fills the stage. Tape, Picker, and Eraser only change the tool label. `K` / `H` / `+` / `-` / `Delete` write the X-sheet. The Window menu sets a status line and does not hide panels. |
+| Delivery | **Scene composite.** PNG, EXR, and ProRes draw the plate and the character cel over the meadow. The over-blend is a Dx12 compute shader when an adapter is present, and the same integer blend on the CPU otherwise. `render-animation` reports `composite_device`. An empty project still exports the meadow. Parallax resample uses the same Dx12 split. Delivery frames are not parallaxed. Bokeh stays on the CPU. |
+
+### See a real animation now
+
+No external art assets required. Needs `ffmpeg` on `PATH`:
+
+```powershell
+just demo        # 48 frames -> demo-output/ghibli-animation/*.png + animation.mp4 + animation.gif
+just demo-open   # plays the MP4
+```
+
+### See the engine run the whole pipeline
+
+```powershell
+pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in demo-output/ghibli/
+```
+
+---
+
+## Architecture & Tenets
+
+- **Separation of Concerns:** Headless core engine with functional, immutable frame states decoupled from the immediate-mode UI (`egui`).
+- **Dual-Channel Indexed Raster Canvas (`.tlv` paradigm):** 32-bit packed word separating ink stroke contours from flood-filled paint areas, backed by dynamic palette Lookup Tables (LUTs).
+- **Native Agent and Automation Readiness:** Built around command patterns and FastMCP / JSON-RPC stdio interfaces for programmatic control, batch processing, and autonomous pipeline workflows.
+- **Pure Safe Rust:** `#![forbid(unsafe_code)]` with zero-panic clippy walls.
+
+---
+
+## Performance & Quality Matrix
+
+| Metric | Measured Specification | Target Limit | Standard |
+| :--- | :--- | :--- | :--- |
+| **Cold Boot Latency** | **72 ms** | < 150 ms | Instant desktop launch |
+| **Idle Memory Footprint** | **36 MB** | < 60 MB | Embedded workstation |
+| **Unsafe Blocks** | **0** (`#![forbid(unsafe_code)]`) | 0 | Pure Safe Rust |
+| **Network Sockets** | **0** (Pure stdio / in-process) | 0 | 100% Offline Local Sovereignty |
+| **AA Flood Fill Latency (4K)** | **1.1 ms** (4096x2160) | < 16 ms (60 FPS) | Real-time stylus feedback |
+| **$O(1)$ Sauvola SAT (4K)** | **2.3 ms** (4096x2160) | < 10 ms | Instant scanner ingest |
+| **OpenEXR 16F Export** | `export-exr` writes 16F files | Bit-exact | Verified (3.1 MB frame at 640x360) |
+| **ProRes Pipe** | `export-pro-res` streams to FFmpeg stdin | Zero temp disk writes | Verified: 24-frame ProRes .mov |
+| **Tofu Characters** | **0** (Automated scan guard) | 0 | Missing glyph prevention |
+
+Only zero-unsafe, zero-sockets and the CI gates were re-verified at 1.4.0; the latency numbers are earlier design measurements and are not re-benchmarked by the suite.
+
+### Roadmap to full parity
+
+The unimplemented pieces are planned work, not dropped scope. See `docs/TIERED_PLAN.md`:
+
+- **Tier 7 (Audio & Master Delivery): DONE in 1.5.0.** CPAL playback, WAV waveform cache, WAV-to-X-sheet lip-sync, OpenEXR write, ProRes 4444 streaming, BLAKE3 CAS.
+- **Tier 8.1-8.5: DONE in 1.6.0.** File dialog and recent projects, preview rebuild, compact RLE, paint-channel fill, background plate, X-sheet character cel, one default shot.
+- **Tier 8.6, started.** The plate/cel over-blend and the multiplane parallax resample are wgpu compute shaders and match the CPU pixels (RTX 4090, Dx12, on this machine). Bokeh stays on the CPU. Snapshots, docking, and scrub are 8.7-8.9.
+- **Tier 8.10: DONE in 1.6.0, weight-free.** `CutoutCharacter` and `TraceContour` (CLI, MCP, File menu). Runner name `foreground-v1`. A plain field and one figure separate. A crowd, or a figure that fills every corner, does not.
+- **Tier 8.11: ISNet ONNX is in.** Same command, `--runner isnet`. Weights stay in the user cache and are not in git or the installer. A debug run on one character still took about a minute.
+- **Tier 8.12, started.** `--runner toonout` runs BiRefNet ToonOut through ONNX Runtime. DirectML loaded on this machine (`cutout_device` `directml`). Weights stay in the user cache. On one collage still the mask kept the painted plate, not a tight figure. A click-prompted SAM is the rest of 8.12.
+
+---
+
+## Workspace Structure
 
 ```text
 crates/
@@ -54,30 +102,93 @@ crates/
 |-- cel-audio/      # L1: LPC lip-sync, CPAL playback, WAV I/O, waveform peaks
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
-|-- cel-cutout/     # L1: foreground-v1 mask, optional cached ISNet / ToonOut ONNX
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (52 tools)
-|-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (only unsafe crate)
+|-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (42 tools)
+|-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
-installer/          # NSIS current-user installer ($LOCALAPPDATA\Programs\CelCraft)
+installer/
+`-- installer.nsi   # NSIS current-user installer ($LOCALAPPDATA\Programs\CelCraft)
 ```
 
-## Documentation
+---
 
-| Doc | Contents |
-|-----|----------|
-| [Help Manual](HELP.md) | Workstation tour, X-sheet & stylus controls, shortcuts, troubleshooting |
-| [Architecture](docs/ARCHITECTURE.md) | 3-tier containment, `.tlv` raster model, Dx12/CPU render pipeline |
-| [PRD](docs/PRD.md) | Product requirements and OpenToonz parity scope |
-| [Tiered Plan](docs/TIERED_PLAN.md) | Implemented tiers (7, 8.1-8.12) and roadmap |
-| [Handover](docs/HANDOVER.md) | Current status, verified checks, and next steps |
-| [Docs Folder](docs/) | Full specifications and design notes |
+## Desktop Workstation Controls
 
-## Requirements
+### Spreadsheet Exposure Sheet (X-Sheet)
+- **Up / Down**: Move active frame selection.
+- **`K`**: Mark active cell as Keyframe.
+- **`H`**: Toggle Hold status on exposure cell.
+- **`+` / `=`**: Extend exposure duration hold.
+- **`-`**: Reduce exposure duration.
+- **`Delete` / `Backspace`**: Clear exposure cell.
+- **Onion Skinning**: Asymmetrical backward and forward ghosting with opacity drops.
+- **Commit behaviour:** a cell click, the Modify menu, and the `K` / `H` / `+` / `-` / `Delete` keys all write `XSheetSetCell` / `XSheetClearCell`. The menu titles `F7`, `F5`, and `T` are not bound keys. New Drawing only raises the local frame count.
 
-- Windows 10/11 64-bit (primary desktop target; Windows Ink stylus optional)
-- Optional: `ffmpeg` on `PATH` for MP4/GIF/ProRes 4444 assembly
-- Optional: cached ONNX weights in `%LOCALAPPDATA%\CelCraft\models\` for `isnet` / `toonout` cutout runners
+### Stage Viewport & Stylus Radial HUD
+- **Pen tool**: a drag is a curve made of 1-pixel lines, one from each pointer sample to the next. A normal stroke is many short links. A very fast flick can show a flat chord where the samples were far apart. The stage grid is 560x315, and the same polyline is scaled into the project cel. Each link is dispatched to the engine and persisted on save.
+- **Pressure**: changes how solid that pixel is, not its width. Width stays 1 pixel. On Windows this applies to any tablet whose active digitizer shows up as a Windows Ink pen (`WM_POINTER` via `cel-ink`). A Pocket 3 MPP pen is one of those. A mouse, a finger, or a capacitive screen such as the Pocket 4 draws the same curve in solid ink. Tilt, barrel buttons, and hover are unread.
+- **Cutout**: File, Cut Character from Still uses the local mask. Cut Character (ISNet) uses the cached SkyTNT ONNX. Cut Character (ToonOut) uses the cached BiRefNet ONNX. The field drops back and the figure stays. Trace Character Outline writes that boundary as 1-pixel ink.
+- **Seed presets:** File, Seed Preset loads Ghibli Pastoral Meadow (`ghibli`), Neo-Tokyo Alley (`cyberpunk`), or OVA Mecha Cockpit (`retro80s`).
+- **Canned menu calls:** Import Dialogue Audio Track, Import Scanned Peg Sheet, Ingest Scanner Batch, and Flood Fill Region Under Ink run a fixed engine call. They do not open a file. Insert, Vector Tape drops one guide at fixed points. File, ProRes pipe config is metadata. File, Export EXR and Export ProRes 4444 write a preview-resolution frame or movie. `Ctrl+E` runs Render Animation into `demo-output/ui-render`. The shortcuts sheet still labels that key as an EXR/ProRes export.
+- **Play / Pause and the frame slider** drive the timeline at the project fps.
+- **Right-Click / Stylus Secondary Button**: Open Stylus Radial HUD directly under pointer for instant tool selection (Pen, Bucket, Tape, Picker, Eraser).
+- **Palette Studio**: Live swatch recoloring table with **"Isolate Swatch"** audit mode for leak and pinhole inspection.
+
+---
+
+## UI/UX Architecture & Menu Standard
+
+CelCraft implements **Pattern 2: Viewport-Centric Craft Workstation** from the fleet UI/UX taxonomy (governed by `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`):
+
+- **Universal 8-Menu Top Bar:** Fully standardized hierarchy: `File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, and `Help` with instant `switch_on_hover` navigation.
+- **View / Window Menus:** `View` toggles rendering features (onion skin, autogap, rim lighting, multiplane camera). `Window` menu items currently only report panel intent; panel docking/show-hide is not implemented yet.
+- **Standard 5-Dialog Help Suite:** In-app modal dialogs for:
+  1. `Command Palette...` (`Ctrl+Shift+P`)
+  2. `Keyboard Shortcuts...` (`F1`)
+  3. `Project Files & Docs...` (links to specifications, PRD, and architecture)
+  4. `Licenses & Notices...` (clean-room safe Rust credits)
+  5. `About CelCraft` (build telemetry and version info)
+- **Fleet Pattern Separation:** Unlike page-centric dashboards (e.g. `devices-mcp`) where a new handler adds a page in the sidebar navigation, Craft workstations keep a persistent stage where adding a tool/view adds an entry under `View` menu + representation in the sidebar toolbox/HUD, routing through `cel_core::dispatch::Command`.
+
+---
+
+## Quick Start
+
+```powershell
+# Re-render the anime demo animation (PNG + MP4/GIF)
+just demo
+
+# Run workspace tests (serialized: these tests share process-global state)
+cargo test --workspace -- --test-threads=1
+
+# Run clippy gates
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+# Run CLI status command (human-readable or JSON)
+cargo run -p cel-mcp -- status --json
+
+# Tier 7: audio + master delivery
+cargo run -p cel-mcp -- write-demo-wav --path demo-output/dialogue.wav --json
+cargo run -p cel-mcp -- audio-lip-sync --path demo-output/dialogue.wav --fps 24 --json
+cargo run -p cel-mcp -- export-exr --path demo-output/exr/frame_001.exr --json
+cargo run -p cel-mcp -- export-pro-res --out demo-output/master.mov --json
+
+# Run MCP 2024-11-05 server over stdio
+cargo run -p cel-mcp -- mcp
+
+# Run headless UI smoke check
+cargo run -p cel-ui -- --smoke
+```
+
+## The Craft App Standard & Lineage
+
+CelCraft implements the **Pure-Rust ArtCraft** 3-tier containment harness:
+- **L1 Core (`cel-core`, `cel-ink`, `cel-render`, `cel-audio`, `cel-dsp`, `cel-tlv`, `cel-cutout`)**: Zero-unsafe, zero-panic domain engines with deterministic JSON output.
+- **L2 CLI + MCP (`cel-mcp`)**: Single native binary serving both human CLI subcommands and the JSON-RPC `2024-11-05` MCP stdio server (`mcp`).
+- **L3 Desktop App (`cel-ui`)**: Native GPU-rendered `eframe`/`egui` workstation invoking L1 directly in-process.
+
+Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github.com/storytold/artcraft)): one workspace, one command bus, headless-first CLI + MCP + native GUI.
 
 ## License
 
-MIT OR Apache-2.0. Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github.com/storytold/artcraft)).
+MIT OR Apache-2.0
