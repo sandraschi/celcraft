@@ -29,11 +29,13 @@ Digital ink-and-paint and classical 2D animation workstation in pure, safe Rust,
 
 > Install the celcraft MCP extension: download `celcraft-1.6.0.mcpb` from https://github.com/sandraschi/celcraft/releases/latest and open it with Claude Desktop.
 
-**From a local checkout (Windows app, CLI, and MCP bundle):**
+**From a local checkout (Windows app and CLI):**
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
 ```
+
+Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH). `-RegisterClients` also registers the MCP exe with the IDEs that are installed. `-Clients cursor,claude-desktop` limits that list. `-Mcpb` installs the Claude Desktop extension bundle.
 
 For source builds, `just` recipes (`just demo`, `cargo test --workspace -- --test-threads=1`), and contributor setup, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 

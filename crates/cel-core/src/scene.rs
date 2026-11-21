@@ -13,10 +13,8 @@ pub const PLATE_MAX_EDGE: u32 = 640;
 ///
 /// Holds follow the X-sheet: frame 5 exposed as level frame 2 reads `paint_2`.
 pub fn cel_key(project: &Project, frame: u32) -> String {
-    let column = project
-        .shots
-        .first()
-        .map(|s| s.character_column.as_str())
+    let column = active_shot(project)
+        .map(|shot| shot.character_column.as_str())
         .unwrap_or("Col_A");
     let level_frame = project
         .xsheet
@@ -80,13 +78,50 @@ pub fn paint_fill(
     y: u32,
     paint_style: u16,
 ) -> Result<usize, String> {
-    let key = format!("paint_{frame}");
+    let key = cel_key(project, frame);
     let (w, h) = (project.width.max(1), project.height.max(1));
     let canvas = project
         .canvases
         .entry(key)
         .or_insert_with(|| TlvCanvas::new(w, h));
     flood_fill(canvas, x, y, paint_style, None).map_err(|e| e.to_string())
+}
+
+/// Binarize a scan onto a project-sized cel. Dark Sauvola pixels become ink.
+///
+/// Peg holes are not detected. The caller records that separately.
+pub fn import_scan_cel(path: &str, width: u32, height: u32) -> Result<(TlvCanvas, usize), String> {
+    if width == 0 || height == 0 {
+        return Err("scan target has zero dimension".into());
+    }
+    let reader = image::ImageReader::open(path).map_err(|e| e.to_string())?;
+    let gray = reader
+        .decode()
+        .map_err(|e| e.to_string())?
+        .to_luma8();
+    let gray = if gray.width() == width && gray.height() == height {
+        gray
+    } else {
+        image::imageops::resize(&gray, width, height, image::imageops::FilterType::Triangle)
+    };
+    let bin = cel_dsp::binarize_sauvola(
+        width as usize,
+        height as usize,
+        gray.as_raw(),
+        cel_dsp::SauvolaParams::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut canvas = TlvCanvas::new(width, height);
+    let mut ink = 0usize;
+    for (index, value) in bin.iter().enumerate() {
+        if *value == 0 {
+            let x = (index as u32) % width;
+            let y = (index as u32) / width;
+            let _ = canvas.set_ink(x, y, 1, 255);
+            ink += 1;
+        }
+    }
+    Ok((canvas, ink))
 }
 
 /// Load a PNG (or any `image`-decodable file) and store it as a compact plate.
@@ -256,9 +291,7 @@ pub fn stage_preview(
         Some(matte) => Some(scale_mask(matte, width, height)?),
         None => None,
     };
-    let shot = project
-        .shots
-        .first()
+    let shot = active_shot(project)
         .map(|s| s.name.clone())
         .unwrap_or_else(|| "Shot 01".into());
     Ok(StagePreview {
@@ -272,10 +305,26 @@ pub fn stage_preview(
     })
 }
 
+/// The shot the workstation is editing. Out-of-range indexes fall back to the first.
+pub fn active_shot(project: &Project) -> Option<&crate::project::Shot> {
+    project
+        .shots
+        .get(project.active_shot)
+        .or_else(|| project.shots.first())
+}
+
+/// True when pan or dolly should resample the plate and the cel.
+pub fn camera_displaces(camera: &cel_render::MultiplaneCamera) -> bool {
+    camera.pos_x.abs() > 0.01 || camera.pos_y.abs() > 0.01 || camera.pos_z.abs() > 0.01
+}
+
 /// Legacy files have no shot list. Give them the opening shot so save is stable.
 pub fn ensure_shot(project: &mut Project) {
     if project.shots.is_empty() {
         project.shots.push(crate::project::Shot::opening());
+    }
+    if project.active_shot >= project.shots.len() {
+        project.active_shot = 0;
     }
     project.file_format = 2;
 }
@@ -399,7 +448,9 @@ pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: 
             let expected = (width as usize).saturating_mul(height as usize);
             if let Ok(words) = rle_decode_u32(&encoded, expected) {
                 let plate_rgba = words_to_rgba(&words);
-                blend_over(&mut rgba, &plate_rgba);
+                let plate_z = project.camera.focal_distance.max(10.0) * 2.0;
+                let placed = place_layer(plate_rgba, &project.camera, plate_z, width, height);
+                blend_over(&mut rgba, &placed);
             }
         }
     }
@@ -407,9 +458,56 @@ pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: 
     if let Some(canvas) = project.canvases.get(&key) {
         let cel = downsample_canvas(canvas, width, height);
         let cel_rgba = animation::composite_rgba(&cel, &project.palette);
-        blend_over(&mut rgba, &cel_rgba);
+        let cel_z = (project.camera.focal_distance / 2.0).max(10.0);
+        let placed = place_layer(cel_rgba, &project.camera, cel_z, width, height);
+        blend_over(&mut rgba, &placed);
     }
     rgba
+}
+
+fn place_layer(
+    rgba: Vec<u8>,
+    camera: &cel_render::MultiplaneCamera,
+    layer_z: f32,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    let shifted = if camera_displaces(camera) {
+        cel_render::parallax_rgba(&rgba, width, height, camera, layer_z).pixels
+    } else {
+        rgba
+    };
+    if camera.aperture <= 0.5 {
+        return shifted;
+    }
+    let (_, coc) = camera.evaluate_depth(layer_z);
+    if coc < 0.5 {
+        return shifted;
+    }
+    blur_u8(&shifted, width, height, coc.min(4.0))
+}
+
+fn blur_u8(rgba: &[u8], width: u32, height: u32, radius: f32) -> Vec<u8> {
+    let colors: Vec<cel_tlv::ColorRgba> = rgba
+        .chunks(4)
+        .map(|px| {
+            cel_tlv::ColorRgba::new(
+                px.first().copied().unwrap_or(0) as f32 / 255.0,
+                px.get(1).copied().unwrap_or(0) as f32 / 255.0,
+                px.get(2).copied().unwrap_or(0) as f32 / 255.0,
+                px.get(3).copied().unwrap_or(0) as f32 / 255.0,
+            )
+        })
+        .collect();
+    let blurred = cel_render::apply_bokeh_blur(&colors, width, height, radius);
+    let mut out = Vec::with_capacity(blurred.len().saturating_mul(4));
+    for color in blurred {
+        out.push((color.r.clamp(0.0, 1.0) * 255.0).round() as u8);
+        out.push((color.g.clamp(0.0, 1.0) * 255.0).round() as u8);
+        out.push((color.b.clamp(0.0, 1.0) * 255.0).round() as u8);
+        out.push((color.a.clamp(0.0, 1.0) * 255.0).round() as u8);
+    }
+    out
 }
 
 fn words_to_rgba(words: &[u32]) -> Vec<u8> {

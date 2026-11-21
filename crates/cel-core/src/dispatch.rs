@@ -1,7 +1,7 @@
 //! Universal Command Bus for headless CLI, MCP, and egui in-process UI.
 #![forbid(unsafe_code)]
 
-use crate::project::{Project, ProjectPreset};
+use crate::project::{Project, ProjectPreset, Shot};
 use crate::scene;
 use crate::tnz_import::{export_project_to_tnz, import_tnz_to_project, parse_tnz};
 use cel_audio::analyze_dialogue_lip_sync;
@@ -165,7 +165,9 @@ pub enum Command {
     SaveProject { path: String },
     /// Open a `.celcraft` project JSON file as the active project.
     OpenProject { path: String },
-    /// Paint a straight ink stroke onto a frame's paint layer at project resolution.
+    /// Paint an ink stroke onto a frame's paint layer at project resolution.
+    ///
+    /// `radius` 0 is one pixel. Larger values stamp a disc. The radius is clamped to 64.
     DrawStroke {
         frame: u32,
         x0: i32,
@@ -174,7 +176,23 @@ pub enum Command {
         y1: i32,
         ink_style: u16,
         ink_tone: u8,
+        radius: u32,
     },
+    /// Clear ink and paint along a disc stroke. `radius` 0 is one pixel.
+    EraseStroke {
+        frame: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        radius: u32,
+    },
+    /// Read the packed pixel on the cel exposed at `frame`.
+    SampleCel { frame: u32, x: u32, y: u32 },
+    /// Append an empty drawing and expose it on `Col_A` at `frame`.
+    NewDrawing { frame: u32 },
+    /// Binarize a scan into the cel exposed at `frame`. Peg holes are not detected.
+    ImportScan { path: String, frame: u32 },
     /// Write a frame as OpenEXR 16-bit float.
     ExportExr {
         frame: u32,
@@ -203,6 +221,25 @@ pub enum Command {
     },
     /// Play a WAV through the default output device.
     PlayAudio { path: String },
+    /// Play a WAV from a timeline frame. `scrub` plays a short faded window.
+    SeekAudio {
+        path: String,
+        frame: u32,
+        fps: f32,
+        scrub: bool,
+    },
+    /// Append a shot. The active shot stays put.
+    AddShot {
+        name: String,
+        start_frame: u32,
+        end_frame: u32,
+    },
+    /// Rename one shot.
+    RenameShot { index: u32, name: String },
+    /// Choose which shot the character column comes from.
+    SelectShot { index: u32 },
+    /// List shots and the active index.
+    ListShots,
     /// Stop audio playback.
     StopAudio,
     /// BLAKE3 content-address the project canvases and report duplicates.
@@ -796,6 +833,9 @@ pub async fn dispatch(cmd: Command) -> Value {
                 aperture,
                 fov_deg: 60.0,
             };
+            with_project(|p| {
+                p.camera = cam;
+            });
 
             let fg_z = (focal_distance / 2.0).max(10.0);
             let bg_z = focal_distance * 2.0;
@@ -895,7 +935,18 @@ pub async fn dispatch(cmd: Command) -> Value {
             }
 
             let total = frame_count.max(1);
-            let source = with_project(|project| scene::delivery_source(project, 1));
+            let (source, parallax, bokeh, dialogue) = with_project(|project| {
+                (
+                    scene::delivery_source(project, 1),
+                    scene::camera_displaces(&project.camera),
+                    if project.camera.aperture > 0.5 {
+                        "cpu"
+                    } else {
+                        "off"
+                    },
+                    project.dialogue_path.clone(),
+                )
+            });
             let mut written = 0u32;
             let mut last = String::new();
             for f in 0..total {
@@ -935,7 +986,10 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "source": source,
                 "engine": "plate + character cel over meadow -> PNG",
                 "composite_device": cel_render::last_composite().0,
-                "composite_detail": cel_render::last_composite().1
+                "composite_detail": cel_render::last_composite().1,
+                "parallax_applied": parallax,
+                "bokeh": bokeh,
+                "dialogue_path": dialogue
             })
         }
         Command::ProjectJson => with_project(|p| match serde_json::to_value(p) {
@@ -1003,23 +1057,149 @@ pub async fn dispatch(cmd: Command) -> Value {
             y1,
             ink_style,
             ink_tone,
+            radius,
         } => with_project(|p| {
             let (w, h) = (p.width, p.height);
-            let key = format!("paint_{frame}");
+            let key = scene::cel_key(p, frame);
             let canvas = p
                 .canvases
                 .entry(key.clone())
                 .or_insert_with(|| TlvCanvas::new(w, h));
-            canvas.draw_line(x0, y0, x1, y1, ink_style, ink_tone);
+            canvas.draw_brush_line(
+                x0,
+                y0,
+                x1,
+                y1,
+                cel_tlv::BrushLine {
+                    ink_style,
+                    tone: ink_tone,
+                    radius,
+                },
+            );
             json!({
                 "status": "ok",
                 "frame": frame,
                 "canvas_key": key,
                 "width": w,
                 "height": h,
+                "radius": radius.min(64),
                 "stroke": [x0, y0, x1, y1]
             })
         }),
+        Command::EraseStroke {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            radius,
+        } => with_project(|p| {
+            let key = scene::cel_key(p, frame);
+            let Some(canvas) = p.canvases.get_mut(&key) else {
+                return json!({
+                    "status": "ok",
+                    "frame": frame,
+                    "erased": false
+                });
+            };
+            canvas.erase_brush_line(x0, y0, x1, y1, radius);
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": key,
+                "erased": true,
+                "radius": radius.min(64)
+            })
+        }),
+        Command::SampleCel { frame, x, y } => with_project(|p| {
+            let key = scene::cel_key(p, frame);
+            let Some(canvas) = p.canvases.get(&key) else {
+                return json!({
+                    "status": "ok",
+                    "frame": frame,
+                    "empty": true,
+                    "ink_style": 0,
+                    "paint_style": 0,
+                    "ink_tone": 0
+                });
+            };
+            if x >= canvas.width() || y >= canvas.height() {
+                return json!({
+                    "status": "error",
+                    "error": "sample is outside the cel"
+                });
+            }
+            let pixel = canvas
+                .get_pixel(x, y)
+                .unwrap_or(cel_tlv::PackedPixel::EMPTY);
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "x": x,
+                "y": y,
+                "empty": false,
+                "ink_style": pixel.ink_style(),
+                "paint_style": pixel.paint_style(),
+                "ink_tone": pixel.ink_tone()
+            })
+        }),
+        Command::NewDrawing { frame } => with_project(|p| {
+            let frame = frame.max(1);
+            let mut next = 1u32;
+            for key in p.canvases.keys() {
+                if let Some(rest) = key.strip_prefix("paint_") {
+                    if let Ok(n) = rest.parse::<u32>() {
+                        next = next.max(n.saturating_add(1));
+                    }
+                }
+            }
+            let key = format!("paint_{next}");
+            p.canvases
+                .insert(key.clone(), TlvCanvas::new(p.width, p.height));
+            p.xsheet.ensure_column("Col_A", "level_a");
+            let exposed = p.xsheet.set_exposure("Col_A", frame, next, false);
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "level_frame": next,
+                "canvas_key": key,
+                "column": "Col_A",
+                "exposed": exposed,
+                "total_frames": p.xsheet.total_frames
+            })
+        }),
+        Command::ImportScan { path, frame } => {
+            let frame = frame.max(1);
+            let (width, height) = with_project(|p| (p.width, p.height));
+            match scene::import_scan_cel(&path, width, height) {
+                Ok((canvas, ink)) => with_project(|p| {
+                    let level = p
+                        .xsheet
+                        .find_column("Col_A")
+                        .and_then(|col| col.get_cell(frame))
+                        .map(|cell| cell.level_frame)
+                        .filter(|level| *level > 0)
+                        .unwrap_or(frame);
+                    let key = format!("paint_{level}");
+                    p.canvases.insert(key.clone(), canvas);
+                    p.xsheet.ensure_column("Col_A", "level_a");
+                    let exposed = p.xsheet.set_exposure("Col_A", frame, level, false);
+                    json!({
+                        "status": "ok",
+                        "path": path,
+                        "frame": frame,
+                        "level_frame": level,
+                        "canvas_key": key,
+                        "ink_pixels": ink,
+                        "width": width,
+                        "height": height,
+                        "exposed": exposed,
+                        "peg_holes": "not detected"
+                    })
+                }),
+                Err(e) => json!({ "status": "error", "error": e }),
+            }
+        }
         Command::ExportExr {
             frame,
             total_frames,
@@ -1205,6 +1385,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 match cel_audio::analyze_dialogue_lip_sync(&audio.samples, audio.sample_rate, fps) {
                     Ok(exposures) => {
                         let inserted = with_project(|p| {
+                            p.dialogue_path = path.clone();
                             let idx = p.xsheet.ensure_column(&column, &column);
                             for e in &exposures {
                                 p.xsheet.set_cell_at(e.frame, idx, e.frame, false);
@@ -1238,6 +1419,92 @@ pub async fn dispatch(cmd: Command) -> Value {
             },
             Err(e) => json!({ "status": "error", "error": e.to_string() }),
         },
+        Command::SeekAudio {
+            path,
+            frame,
+            fps,
+            scrub,
+        } => match cel_audio::read_wav(&path) {
+            Ok(audio) => {
+                let start = cel_audio::frame_sample(frame, fps, audio.sample_rate);
+                let played = if scrub {
+                    cel_audio::scrub(audio.samples, audio.sample_rate, start)
+                } else {
+                    cel_audio::play_from(audio.samples, audio.sample_rate, start)
+                };
+                match played {
+                    Ok(()) => json!({
+                        "status": "ok",
+                        "path": path,
+                        "frame": frame,
+                        "start_sample": start,
+                        "scrub": scrub
+                    }),
+                    Err(e) => json!({ "status": "error", "error": e.to_string() }),
+                }
+            }
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
+        Command::AddShot {
+            name,
+            start_frame,
+            end_frame,
+        } => with_project(|p| {
+            scene::ensure_shot(p);
+            let start = start_frame.max(1);
+            let end = end_frame.max(start);
+            let name = if name.trim().is_empty() {
+                format!("Shot {:02}", p.shots.len() + 1)
+            } else {
+                name
+            };
+            p.shots.push(Shot {
+                name: name.clone(),
+                start_frame: start,
+                end_frame: end,
+                character_column: "Col_A".into(),
+                background: "BG".into(),
+            });
+            json!({
+                "status": "ok",
+                "index": p.shots.len().saturating_sub(1),
+                "name": name,
+                "shots": p.shots.len()
+            })
+        }),
+        Command::RenameShot { index, name } => with_project(|p| {
+            let Some(shot) = p.shots.get_mut(index as usize) else {
+                return json!({ "status": "error", "error": "shot index out of range" });
+            };
+            shot.name = name.clone();
+            json!({ "status": "ok", "index": index, "name": name })
+        }),
+        Command::SelectShot { index } => with_project(|p| {
+            scene::ensure_shot(p);
+            if index as usize >= p.shots.len() {
+                return json!({ "status": "error", "error": "shot index out of range" });
+            }
+            p.active_shot = index as usize;
+            let name = p
+                .shots
+                .get(p.active_shot)
+                .map(|s| s.name.clone())
+                .unwrap_or_default();
+            json!({
+                "status": "ok",
+                "index": p.active_shot,
+                "name": name,
+                "character_column": p.shots.get(p.active_shot).map(|s| s.character_column.clone()).unwrap_or_default()
+            })
+        }),
+        Command::ListShots => with_project(|p| {
+            scene::ensure_shot(p);
+            json!({
+                "status": "ok",
+                "active": p.active_shot,
+                "shots": p.shots
+            })
+        }),
         Command::StopAudio => match cel_audio::stop() {
             Ok(()) => json!({ "status": "ok", "playing": false }),
             Err(e) => json!({ "status": "error", "error": e.to_string() }),
@@ -1636,6 +1903,7 @@ mod tests {
             y1: 40,
             ink_style: 1,
             ink_tone: 255,
+            radius: 0,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -1738,6 +2006,7 @@ mod tests {
                 y1: 20,
                 ink_style: 1,
                 ink_tone: 255,
+                radius: 0,
             })
             .await;
         }
@@ -1775,6 +2044,7 @@ mod tests {
             y1: 1,
             ink_style: 1,
             ink_tone: 255,
+            radius: 0,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -1897,6 +2167,7 @@ mod tests {
             y1: 0,
             ink_style: 1,
             ink_tone: 255,
+            radius: 0,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -2124,5 +2395,206 @@ mod tests {
         }
         let out = std::env::temp_dir().join("celcraft-toonout-mask.png");
         img.save(&out).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_brush_radius_eraser_and_sample() {
+        let _ = dispatch(Command::ProjectNew {
+            name: "Brush".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+        let stroke = dispatch(Command::DrawStroke {
+            frame: 1,
+            x0: 8,
+            y0: 8,
+            x1: 8,
+            y1: 8,
+            ink_style: 4,
+            ink_tone: 255,
+            radius: 2,
+        })
+        .await;
+        assert_eq!(stroke["status"], "ok");
+        assert_eq!(stroke["radius"], 2);
+        let center = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 8,
+            y: 8,
+        })
+        .await;
+        assert_eq!(center["ink_style"], 4);
+        let edge = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 10,
+            y: 8,
+        })
+        .await;
+        assert_eq!(edge["ink_style"], 4);
+        let outside = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 14,
+            y: 8,
+        })
+        .await;
+        assert_eq!(outside["ink_style"], 0);
+        let erased = dispatch(Command::EraseStroke {
+            frame: 1,
+            x0: 8,
+            y0: 8,
+            x1: 8,
+            y1: 8,
+            radius: 2,
+        })
+        .await;
+        assert_eq!(erased["erased"], true);
+        let after = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 8,
+            y: 8,
+        })
+        .await;
+        assert_eq!(after["ink_style"], 0);
+        assert_eq!(after["paint_style"], 0);
+    }
+
+    #[tokio::test]
+    async fn test_new_drawing_receives_the_stroke_and_a_scan() {
+        let _ = dispatch(Command::ProjectNew {
+            name: "Drawings".into(),
+            width: 16,
+            height: 12,
+            fps: 24.0,
+        })
+        .await;
+        let first = dispatch(Command::NewDrawing { frame: 4 }).await;
+        assert_eq!(first["level_frame"], 1);
+        assert_eq!(first["canvas_key"], "paint_1");
+        assert_eq!(first["exposed"], true);
+        let second = dispatch(Command::NewDrawing { frame: 4 }).await;
+        assert_eq!(second["level_frame"], 2);
+        assert_eq!(second["canvas_key"], "paint_2");
+
+        let stroke = dispatch(Command::DrawStroke {
+            frame: 4,
+            x0: 1,
+            y0: 1,
+            x1: 4,
+            y1: 1,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 0,
+        })
+        .await;
+        assert_eq!(stroke["canvas_key"], "paint_2");
+
+        let png = std::env::temp_dir().join(format!("celcraft-scan-{}.png", std::process::id()));
+        let mut img = image::RgbaImage::new(16, 12);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            let dark = y >= 8;
+            *px = image::Rgba(if dark { [0, 0, 0, 255] } else { [255, 255, 255, 255] });
+            let _ = x;
+        }
+        img.save(&png).unwrap();
+        let scan = dispatch(Command::ImportScan {
+            path: png.to_string_lossy().to_string(),
+            frame: 4,
+        })
+        .await;
+        assert_eq!(scan["status"], "ok", "{scan}");
+        assert_eq!(scan["canvas_key"], "paint_2");
+        assert!(scan["ink_pixels"].as_u64().unwrap_or(0) > 0, "{scan}");
+        let _ = std::fs::remove_file(png);
+    }
+
+    #[tokio::test]
+    async fn test_tier10_camera_shots_and_dialogue_path() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let out = dir.join(format!("celcraft-t10-{pid}"));
+        let wav = dir.join(format!("celcraft-t10-{pid}.wav"));
+        let out_s = out.to_string_lossy().to_string();
+        let wav_s = wav.to_string_lossy().to_string();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Tier10".into(),
+            width: 16,
+            height: 12,
+            fps: 24.0,
+        })
+        .await;
+        let plain = dispatch(Command::RenderAnimation {
+            width: 8,
+            height: 4,
+            frame_count: 1,
+            fps: 24.0,
+            output_dir: out_s.clone(),
+        })
+        .await;
+        assert_eq!(plain["parallax_applied"], false);
+        assert_eq!(plain["bokeh"], "off");
+
+        let cam = dispatch(Command::ConfigureMultiplaneCamera {
+            pos_x: 4.0,
+            pos_y: 0.0,
+            pos_z: 0.0,
+            focal_distance: 1000.0,
+            aperture: 0.0,
+        })
+        .await;
+        assert_eq!(cam["status"], "ok");
+        let shifted = dispatch(Command::RenderAnimation {
+            width: 8,
+            height: 4,
+            frame_count: 1,
+            fps: 24.0,
+            output_dir: out_s,
+        })
+        .await;
+        assert_eq!(shifted["parallax_applied"], true);
+        assert_eq!(shifted["bokeh"], "off");
+
+        let added = dispatch(Command::AddShot {
+            name: "Shot 02".into(),
+            start_frame: 25,
+            end_frame: 48,
+        })
+        .await;
+        assert_eq!(added["status"], "ok");
+        let selected = dispatch(Command::SelectShot { index: 1 }).await;
+        assert_eq!(selected["name"], "Shot 02");
+        let renamed = dispatch(Command::RenameShot {
+            index: 1,
+            name: "Closeup".into(),
+        })
+        .await;
+        assert_eq!(renamed["status"], "ok");
+        let listed = dispatch(Command::ListShots).await;
+        assert_eq!(listed["active"], 1);
+        assert_eq!(listed["shots"][1]["name"], "Closeup");
+
+        let wrote = dispatch(Command::WriteDemoWav {
+            path: wav_s.clone(),
+            seconds: 0.2,
+        })
+        .await;
+        assert_eq!(wrote["status"], "ok");
+        let lip = dispatch(Command::AudioLipSyncWav {
+            path: wav_s.clone(),
+            fps: 24.0,
+            column: "Dialogue".into(),
+        })
+        .await;
+        assert_eq!(lip["status"], "ok", "{lip}");
+        let again = dispatch(Command::ListShots).await;
+        let _ = again;
+        let saved = dispatch(Command::ProjectJson).await;
+        let path = saved["project"]["dialogue_path"].as_str().unwrap_or("");
+        assert_eq!(path, wav_s);
+
+        let _ = std::fs::remove_file(wav);
+        let _ = std::fs::remove_dir_all(dir.join(format!("celcraft-t10-{pid}")));
     }
 }

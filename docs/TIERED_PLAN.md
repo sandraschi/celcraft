@@ -281,3 +281,71 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 **Tier 8 Verification Gate:** a short with an imported background plate and a character level (driven by X-sheet exposures) saves, reopens with its preview intact, plays with scrubbable audio, and exports ProRes; GPU and CPU renders match within tolerance; golden snapshots pass. Milestone 8.10, checked on a flat-color blob: the mask covers the figure, the corners stay empty, the outline becomes ink, and the mask survives save/open.
 
 **Carried gap:** 8.1-8.5, the weight-free cutout (8.10), and ISNet ONNX (8.11) shipped in 1.6.0. The 8.6 over-blend and the parallax resample match the CPU pixels on Dx12 (RTX 4090 here) and fall back to the CPU when no adapter is present. Bokeh, snapshots, docking, and scrub remain. ToonOut runs (DirectML on this machine, CPU if that session does not load). SAM is still 8.12. There is no multi-shot editor.
+
+---
+
+### Tier 9: A drawing room you can finish a cel in (`v1.7.0`)
+*Focus: the workstation can draw, correct, pick, and close a line. A short snippet still needs this before more GPU or SAM.*
+
+- [x] **Milestone 9.1: Brush, eraser, picker, tape bridge (`cel-tlv`, `cel-core`, `cel-ui`)**
+  - `draw_brush_line` / `erase_brush_line`. Radius 0 is one pixel. Radius is clamped to 64. Ink does not wipe paint. Erase clears both channels.
+  - `DrawStroke` gains `radius`. `EraseStroke` and `SampleCel` are commands, CLI subcommands (`erase-stroke`, `sample-cel`), and MCP tools (`cel_erase_stroke`, `cel_sample_cel`).
+  - The stage Pen, Eraser, and Tape use the toolbox radius (default 3). The project cel gets that radius scaled by `project_width / 560`. Tape forces tone 255 so flood fill treats the bridge as ink. Picker reads the project cel and copies a non-zero ink or paint style. Bucket fills with the picked paint style.
+  - A pen also scales the radius. See 9.2.
+- [x] **Milestone 9.2: Pressure width and a lazy stabilizer**
+  - `radius_from_force`: a mouse keeps the slider. Radius 0 stays one pixel. A pen on a wider brush scales the slider and keeps at least one pixel of radius. Coverage still follows force.
+  - `lazy_follow` at 0.42 on Pen and Eraser. The stroke catches up to the lift point. Tape stays on the pointer.
+- [x] **Milestone 9.3: New Drawing is a real level frame**
+  - `NewDrawing` appends an empty `paint_<n>` and exposes it on `Col_A` at the playhead. `DrawStroke`, `EraseStroke`, `SampleCel`, and `PaintFill` write `scene::cel_key`, so the stroke lands on that drawing.
+- [x] **Milestone 9.4: File dialogs for the canned ingest commands**
+  - Import Dialogue opens a WAV and runs `AudioLipSyncWav`. Import Scanned Peg Sheet opens one image. Ingest Scanner Batch opens many. Both run Sauvola into the exposed cel (`ImportScan`). Peg holes are not detected. Flood Fill Region Under Ink fills the last stage click.
+
+**Tier 9 Verification Gate:** on a blank project, a radius-3 stroke, an erase through its middle, a picker click, and a tape bridge survive save/open. Bucket fill stops on the tape. `cargo test -p cel-tlv -p cel-core -- --test-threads=1` covers the disc.
+
+---
+
+### Tier 10: The timeline composites the shot (`v1.8.0`)
+*Focus: playhead, plate, cel, and sound are one picture at project resolution.*
+
+- [x] **Milestone 10.1: Delivery uses the parallax resample**
+  - The project stores the multiplane camera. Pan or dolly resamples the plate at twice the focal distance and the cel at half, through the existing Dx12/CPU parallax. A new project has a zero pan, so delivery stays put.
+- [x] **Milestone 10.2: Audio seek**
+  - `SeekAudio` plays a WAV from the playhead. Dragging the frame slider scrubs a short faded window. Play starts at the playhead. Pause calls stop.
+- [x] **Milestone 10.3: Dialogue in the movie**
+  - Lip-sync stores `dialogue_path`. `render-animation` reports it. The CLI muxes that WAV into `animation_dialogue.mp4` when the file is on disk. A project with no WAV still writes a silent movie.
+- [x] **Milestone 10.4: Exports at project resolution**
+  - File export, Render Animation, and Ctrl+E use `project_w` x `project_h`. The stage texture stays 560x315.
+- [x] **Milestone 10.5: Shot list**
+  - Add, rename, and select a shot. The active shot's character column is what `cel_key` reads. `Shot 01` remains the default.
+  - MCP tools: `cel_seek_audio`, `cel_add_shot`, `cel_rename_shot`, `cel_select_shot`, `cel_list_shots`. The server lists 52 tools.
+- [x] **Milestone 10.6: Bokeh stays on the CPU**
+  - Aperture above 0.5 runs the existing box filter on the plate and the cel, capped at 4 pixels. There is no Dx12 bokeh shader. A new project uses aperture 0, so the picture stays sharp until the slider moves.
+
+**Tier 10 Verification Gate:** one shot with a plate, a drawn cel, and a WAV plays in sync, seeks, and exports ProRes at project resolution with the dialogue audible.
+
+---
+
+### Tier 11: A brush an anime artist will keep using (`v1.9.0`)
+*Focus: open brush tech. Clip Studio stays an export source (PNG, PSD, image sequence). Do not reverse `.clip`.*
+
+- [ ] **Milestone 11.1: Soft round brush**
+  - Spacing, opacity, and a falloff inside the disc. Still pure Rust, no new license.
+- [ ] **Milestone 11.2: libmypaint behind a feature flag**
+  - ISC license, the brush OpenToonz already ships. Flag off by default. Weights and brush files stay in the user cache. The default build stays free of that dependency.
+- [ ] **Milestone 11.3: Drawing round-trip**
+  - A cel drawn here exports a TLV level OpenToonz can open, and a TLV drawn in OpenToonz opens here as `paint_<frame>`.
+
+**Tier 11 Verification Gate:** a soft stroke and, with the feature on, one MyPaint brush stamp. A TLV written by CelCraft opens in OpenToonz as a Toonz raster level.
+
+---
+
+### Tier 12: Finish the workstation that 8.6-8.9 and 8.12 already named (`v1.10.0`)
+*These do not unblock drawing. They close the parity list.*
+
+- [ ] **Milestone 12.1: `egui_kittest` golden snapshots** (was 8.7)
+- [ ] **Milestone 12.2: Panel show/hide and docking** (was 8.8)
+- [ ] **Milestone 12.3: Click-prompted SAM** (rest of 8.12). Weights stay in the user cache. The app does not download them.
+- [ ] **Milestone 12.4: Remaining evaluator nodes**
+  - Normal maps on the CPU/GPU split. The over-blend and parallax stay as they are.
+
+**Tier 12 Verification Gate:** snapshots pass, the Window menu hides a panel, and a click on a bad cutout mask corrects the figure. SAM stays optional and absent from the installer.
