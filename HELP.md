@@ -10,7 +10,7 @@ Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio
 CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** containment architecture:
 
 - **L1 Core Engines (`cel-core`, `cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-cutout`, `cel-ink`)**: Immutable, deterministic domain engines with `#![forbid(unsafe_code)]` everywhere except `cel-ink` (the Windows Ink `WM_POINTER` pressure shim). Zero network sockets.
-- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2024-11-05` JSON-RPC server (`cel-mcp mcp`) with 43 tools and bundled skill resources.
+- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2024-11-05` JSON-RPC server (`cel-mcp mcp`) with 52 tools and bundled skill resources.
 - **L3 Desktop Workstation (`cel-ui`)**: Native `eframe`/`egui` 0.37 studio featuring a Stage Viewport, Palette Studio, virtualized Spreadsheet X-Sheet, Stylus Radial HUD, and local-first AI Chat Dock (`Ctrl+J`).
 
 ---

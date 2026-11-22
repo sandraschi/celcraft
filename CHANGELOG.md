@@ -5,6 +5,14 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- **Tier 9.1, drawing room.** Brush radius on `DrawStroke` (`radius` 0 is one pixel, clamped to 64). `EraseStroke` / `erase-stroke` / `cel_erase_stroke` clears ink and paint in that disc. `SampleCel` / `sample-cel` / `cel_sample_cel` reads one pixel. The stage Pen, Eraser, and Tape use the toolbox radius (default 3). Tape forces solid ink so a fill stops. Picker copies a non-zero ink and paint style. Bucket fills with that paint style.
+- **Tier 9.2.** Pen pressure scales brush radius (`radius_from_force`). A mouse keeps the slider. Pen and Eraser use a one-pole lazy follow (0.42) and catch up on release. Tape does not lag.
+- **Tier 9.3.** `NewDrawing` / `new-drawing` / `cel_new_drawing` appends an empty cel and exposes it on `Col_A`. Strokes, erases, samples, and fills follow that exposure.
+- **Tier 9.4.** Import Dialogue opens a WAV. Peg-sheet import and scanner batch open images and run Sauvola (`ImportScan` / `import-scan` / `cel_import_scan`). Peg holes are not detected. Flood Fill uses the last stage click.
+- **Tier 10.** Delivery parallax when the camera pans or dollies. CPU bokeh when aperture is above 0.5, capped at 4 pixels. A new project stays sharp. Timeline seek and scrub. Dialogue path on the project, muxed by the CLI into `animation_dialogue.mp4`. Exports use the project resolution. Shot add, rename, and select. MCP is 52 tools.
+
 ## [1.6.0] - 2026-11-13
 ### Added
 - **Tier 8.1-8.5, the scene workstation.** Native save/open/recent dialogs (`rfd`). Recent paths persist in `demo-output/recent-projects.txt`. `Ctrl+O` opens the dialog; `Ctrl+S` still saves the current path.

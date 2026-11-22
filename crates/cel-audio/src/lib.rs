@@ -11,7 +11,7 @@ pub mod playback;
 pub mod wav;
 pub mod waveform;
 
-pub use playback::{is_playing, play, stop};
+pub use playback::{frame_sample, is_playing, play, play_from, scrub, stop};
 pub use wav::{parse_wav, read_wav, write_demo_wav, WavAudio};
 pub use waveform::{peaks, WavePeak};
 
