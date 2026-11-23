@@ -1,4 +1,4 @@
-//! cel-mcp: CLI-first binary and pure-stdio MCP JSON-RPC 2024-11-05 server.
+//! cel-mcp: CLI-first binary and pure-stdio MCP JSON-RPC 2026-07-28 server.
 //!
 //! Subcommands support human-readable and machine-readable `--json` output.
 //! In `mcp` mode, stdout carries exclusively JSON-RPC line framing.
@@ -283,7 +283,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Run as pure-stdio MCP JSON-RPC 2024-11-05 server
+    /// Run as pure-stdio MCP JSON-RPC 2026-07-28 server
     Mcp,
     /// Save the active project to a .celcraft JSON file
     SaveProject {
@@ -315,9 +315,57 @@ enum Cmd {
         ink_style: u16,
         #[arg(long, default_value_t = 255)]
         ink_tone: u8,
+        /// Disc radius in pixels. 0 is a single pixel. Clamped to 64.
+        #[arg(long, default_value_t = 0)]
+        radius: u32,
         /// Save the project to this .celcraft path after drawing (one process = one state)
         #[arg(long)]
         save: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Clear ink and paint along a disc stroke
+    EraseStroke {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        x0: i32,
+        #[arg(long)]
+        y0: i32,
+        #[arg(long)]
+        x1: i32,
+        #[arg(long)]
+        y1: i32,
+        /// Disc radius in pixels. 0 is a single pixel.
+        #[arg(long, default_value_t = 0)]
+        radius: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read ink, paint, and tone at one cel pixel
+    SampleCel {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        x: u32,
+        #[arg(long)]
+        y: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Append an empty drawing and expose it on Col_A
+    NewDrawing {
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Binarize a scan into the cel exposed at this frame
+    ImportScan {
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
         #[arg(long)]
         json: bool,
     },
@@ -438,6 +486,52 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Play a WAV from a timeline frame
+    SeekAudio {
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value_t = 1)]
+        frame: u32,
+        #[arg(long, default_value_t = 24.0)]
+        fps: f32,
+        /// Play a short faded window instead of the rest of the file
+        #[arg(long)]
+        scrub: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Append a shot
+    AddShot {
+        #[arg(long, default_value = "")]
+        name: String,
+        #[arg(long, default_value_t = 1)]
+        start_frame: u32,
+        #[arg(long, default_value_t = 24)]
+        end_frame: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a shot
+    RenameShot {
+        #[arg(long)]
+        index: u32,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Select the active shot
+    SelectShot {
+        #[arg(long)]
+        index: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List shots
+    ListShots {
+        #[arg(long)]
+        json: bool,
+    },
     /// Stop audio playback
     StopAudio {
         #[arg(long)]
@@ -493,7 +587,7 @@ fn print_output(val: &Value, json_mode: bool) {
     }
 }
 
-fn encode_video(dir: &str, fps: f32, width: u32) -> Value {
+fn encode_video(dir: &str, fps: f32, width: u32, dialogue: Option<&str>) -> Value {
     use std::process::Command as Proc;
     let input = format!("{dir}/frame_%04d.png");
     let mp4 = format!("{dir}/animation.mp4");
@@ -530,10 +624,29 @@ fn encode_video(dir: &str, fps: f32, width: u32) -> Value {
         .map(|s| s.success())
         .unwrap_or(false);
 
+    let dialogue_mp4 = dialogue.and_then(|wav| {
+        if !std::path::Path::new(wav).is_file() {
+            return None;
+        }
+        let mixed = format!("{dir}/animation_dialogue.mp4");
+        let ok = Proc::new("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-i"])
+            .arg(&mp4)
+            .arg("-i")
+            .arg(wav)
+            .args(["-c:v", "copy", "-c:a", "aac", "-shortest"])
+            .arg(&mixed)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok { Some(mixed) } else { None }
+    });
+
     serde_json::json!({
         "status": "ok",
         "mp4": mp4,
         "gif": if gif_ok { Value::String(gif) } else { Value::Null },
+        "dialogue_mp4": dialogue_mp4,
         "fps": fps
     })
 }
@@ -855,7 +968,12 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             }));
             let mut result = res;
             if result["status"] == "ok" && !no_video {
-                let video = encode_video(&out, fps, width);
+                let dialogue = result
+                    .get("dialogue_path")
+                    .and_then(|v| v.as_str())
+                    .filter(|path| !path.is_empty())
+                    .map(|path| path.to_string());
+                let video = encode_video(&out, fps, width, dialogue.as_deref());
                 if let Some(obj) = result.as_object_mut() {
                     obj.insert("video".to_string(), video);
                 }
@@ -878,6 +996,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             y1,
             ink_style,
             ink_tone,
+            radius,
             save,
             json,
         } => {
@@ -889,6 +1008,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 y1,
                 ink_style,
                 ink_tone,
+                radius,
             }));
             let mut result = res;
             if let Some(path) = save {
@@ -898,6 +1018,37 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             print_output(&result, json);
+        }
+        Cmd::EraseStroke {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            radius,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::EraseStroke {
+                frame,
+                x0,
+                y0,
+                x1,
+                y1,
+                radius,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::SampleCel { frame, x, y, json } => {
+            let res = rt().block_on(dispatch(Command::SampleCel { frame, x, y }));
+            print_output(&res, json);
+        }
+        Cmd::NewDrawing { frame, json } => {
+            let res = rt().block_on(dispatch(Command::NewDrawing { frame }));
+            print_output(&res, json);
+        }
+        Cmd::ImportScan { path, frame, json } => {
+            let res = rt().block_on(dispatch(Command::ImportScan { path, frame }));
+            print_output(&res, json);
         }
         Cmd::PaintFill {
             frame,
@@ -1006,6 +1157,46 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 let secs = (samples / rate).clamp(0.0, 60.0);
                 std::thread::sleep(std::time::Duration::from_secs_f64(secs));
             }
+            print_output(&res, json);
+        }
+        Cmd::SeekAudio {
+            path,
+            frame,
+            fps,
+            scrub,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::SeekAudio {
+                path,
+                frame,
+                fps,
+                scrub,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::AddShot {
+            name,
+            start_frame,
+            end_frame,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AddShot {
+                name,
+                start_frame,
+                end_frame,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::RenameShot { index, name, json } => {
+            let res = rt().block_on(dispatch(Command::RenameShot { index, name }));
+            print_output(&res, json);
+        }
+        Cmd::SelectShot { index, json } => {
+            let res = rt().block_on(dispatch(Command::SelectShot { index }));
+            print_output(&res, json);
+        }
+        Cmd::ListShots { json } => {
+            let res = rt().block_on(dispatch(Command::ListShots));
             print_output(&res, json);
         }
         Cmd::StopAudio { json } => {

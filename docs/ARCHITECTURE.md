@@ -54,7 +54,7 @@ CelCraft is built around three inviolable principles:
 | `cel-audio` | L1 Audio | LPC formant acoustic lip-sync DSP (A/I/U/E/O), WAV reader/writer, waveform peak cache, CPAL playback on a worker thread (Tier 7 done). No scrub yet. |
 | `cel-cutout` | L1 Mask | `foreground-v1` (no weights), SkyTNT ISNet via `tract` on CPU, and BiRefNet ToonOut via ONNX Runtime (DirectML, then CPU). Weights stay in the user cache. The app does not download them. |
 | `cel-ink` | L1 Input | Windows Ink `WM_POINTER` pressure shim. The only crate that calls Win32. |
-| `cel-mcp` | L2 Driver | CLI-first binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2024-11-05 driver executing `cel_core::dispatch` (42 tools). The CLI runs on a larger worker stack (see Known limitations in CHANGELOG). |
+| `cel-mcp` | L2 Driver | CLI-first binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2026-07-28 driver executing `cel_core::dispatch` (42 tools). The CLI runs on a larger worker stack (see Known limitations in CHANGELOG). |
 | `cel-ui` | L3 App | `egui` / `eframe` workstation: Stage render, timeline, Pen painting, undo/redo, save/open, render export, X-sheet, character cutout |
 
 Current delivery note: `wgpu` draws the window through `eframe`. The plate/cel over-blend runs a compute shader when a Dx12 adapter is present, and uses the CPU integer blend otherwise. Parallax resample uses the same split. Delivery frames are not parallaxed. Bokeh stays on the CPU. BLAKE3 CAS (`blake3` crate) and CPAL playback shipped in 1.5.0. Everything remains in scope for the full-parity target.

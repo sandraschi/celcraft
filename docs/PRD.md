@@ -96,7 +96,7 @@ CelCraft is a ground-up, clean-room reimplementation written in 100% safe Rust (
 
 ### 3.7 Programmatic Driver & MCP Server (`cel-mcp`)
 - **FR-MCP-01:** Unified CLI binary with `--json` output flag for all subcommands.
-- **FR-MCP-02:** Standard pure-stdio MCP JSON-RPC 2024-11-05 server implementation.
+- **FR-MCP-02:** Standard pure-stdio MCP JSON-RPC 2026-07-28 server implementation.
 - **FR-MCP-03:** Tool catalog mirroring `Command::dispatch` operations (status, project creation, palette inspection/recoloring, X-sheet exposure, frame rendering).
 
 ### 3.8 Studio Interoperability & Multiplane Camera Rig

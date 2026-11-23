@@ -1,4 +1,4 @@
-//! cel-mcp: Pure-stdio JSON-RPC MCP 2024-11-05 server implementation.
+//! cel-mcp: Pure-stdio JSON-RPC MCP 2026-07-28 server implementation.
 //!
 //! Stdout carries strictly line-delimited JSON-RPC messages.
 //! Diagnostics and logs go to stderr via eprintln!.
@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use tokio::runtime::Runtime;
 
-pub const PROTOCOL_VERSION: &str = "2024-11-05";
+pub const PROTOCOL_VERSION: &str = "2026-07-28";
 
 type Args = Map<String, Value>;
 
@@ -488,7 +488,8 @@ fn tools() -> &'static [Tool] {
                 "x1": { "type": "integer", "description": "End X" },
                 "y1": { "type": "integer", "description": "End Y" },
                 "ink_style": { "type": "integer", "description": "Palette ink index (default 1)" },
-                "ink_tone": { "type": "integer", "description": "Ink coverage 0-255 (default 255)" }
+                "ink_tone": { "type": "integer", "description": "Ink coverage 0-255 (default 255)" },
+                "radius": { "type": "integer", "description": "Disc radius in pixels. 0 is one pixel (default 0). Clamped to 64." }
             }), &["frame", "x0", "y0", "x1", "y1"]),
             build: |a| Ok(Command::DrawStroke {
                 frame: req_u32(a, "frame")?,
@@ -498,6 +499,63 @@ fn tools() -> &'static [Tool] {
                 y1: req_i32(a, "y1")?,
                 ink_style: req_u32(a, "ink_style").unwrap_or(1) as u16,
                 ink_tone: req_u32(a, "ink_tone").unwrap_or(255) as u8,
+                radius: opt_u32(a, "radius")?.unwrap_or(0),
+            }),
+        },
+        Tool {
+            name: "cel_erase_stroke",
+            description: "Clear ink and paint along a disc stroke on a frame cel. Radius 0 is one pixel.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "x0": { "type": "integer", "description": "Start X" },
+                "y0": { "type": "integer", "description": "Start Y" },
+                "x1": { "type": "integer", "description": "End X" },
+                "y1": { "type": "integer", "description": "End Y" },
+                "radius": { "type": "integer", "description": "Disc radius in pixels. 0 is one pixel (default 0)." }
+            }), &["frame", "x0", "y0", "x1", "y1"]),
+            build: |a| Ok(Command::EraseStroke {
+                frame: req_u32(a, "frame")?,
+                x0: req_i32(a, "x0")?,
+                y0: req_i32(a, "y0")?,
+                x1: req_i32(a, "x1")?,
+                y1: req_i32(a, "y1")?,
+                radius: opt_u32(a, "radius")?.unwrap_or(0),
+            }),
+        },
+        Tool {
+            name: "cel_sample_cel",
+            description: "Read ink style, paint style, and ink tone at one pixel of a frame cel.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "x": { "type": "integer", "description": "Pixel X" },
+                "y": { "type": "integer", "description": "Pixel Y" }
+            }), &["frame", "x", "y"]),
+            build: |a| Ok(Command::SampleCel {
+                frame: req_u32(a, "frame")?,
+                x: req_u32(a, "x")?,
+                y: req_u32(a, "y")?,
+            }),
+        },
+        Tool {
+            name: "cel_new_drawing",
+            description: "Append an empty drawing and expose it on Col_A at the given timeline frame.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Timeline frame that shows the new drawing (default 1)" }
+            }), &[]),
+            build: |a| Ok(Command::NewDrawing {
+                frame: opt_u32(a, "frame")?.unwrap_or(1),
+            }),
+        },
+        Tool {
+            name: "cel_import_scan",
+            description: "Binarize a scan image into the cel exposed on Col_A at this frame. Peg holes are not detected.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Image path" },
+                "frame": { "type": "integer", "description": "Timeline frame (default 1)" }
+            }), &["path"]),
+            build: |a| Ok(Command::ImportScan {
+                path: req_str(a, "path")?,
+                frame: opt_u32(a, "frame")?.unwrap_or(1),
             }),
         },
         Tool {
@@ -589,6 +647,64 @@ fn tools() -> &'static [Tool] {
             build: |a| Ok(Command::PlayAudio {
                 path: req_str(a, "path")?,
             }),
+        },
+        Tool {
+            name: "cel_seek_audio",
+            description: "Play a WAV from a timeline frame. scrub=true plays a short faded window.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Input .wav path" },
+                "frame": { "type": "integer", "description": "1-based timeline frame (default 1)" },
+                "fps": { "type": "number", "description": "Project frame rate (default 24)" },
+                "scrub": { "type": "boolean", "description": "Play a short window instead of the rest of the file" }
+            }), &["path"]),
+            build: |a| Ok(Command::SeekAudio {
+                path: req_str(a, "path")?,
+                frame: opt_u32(a, "frame")?.unwrap_or(1),
+                fps: opt_f32(a, "fps")?.unwrap_or(24.0),
+                scrub: a.get("scrub").and_then(|v| v.as_bool()).unwrap_or(false),
+            }),
+        },
+        Tool {
+            name: "cel_add_shot",
+            description: "Append a shot. The active shot stays put.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Shot name. Empty picks the next Shot NN." },
+                "start_frame": { "type": "integer", "description": "First frame (default 1)" },
+                "end_frame": { "type": "integer", "description": "Last frame (default 24)" }
+            }), &[]),
+            build: |a| Ok(Command::AddShot {
+                name: a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                start_frame: opt_u32(a, "start_frame")?.unwrap_or(1),
+                end_frame: opt_u32(a, "end_frame")?.unwrap_or(24),
+            }),
+        },
+        Tool {
+            name: "cel_rename_shot",
+            description: "Rename a shot by index.",
+            schema: || obj(json!({
+                "index": { "type": "integer", "description": "Shot index" },
+                "name": { "type": "string", "description": "New name" }
+            }), &["index", "name"]),
+            build: |a| Ok(Command::RenameShot {
+                index: req_u32(a, "index")?,
+                name: req_str(a, "name")?,
+            }),
+        },
+        Tool {
+            name: "cel_select_shot",
+            description: "Select the shot whose character column the stage and delivery use.",
+            schema: || obj(json!({
+                "index": { "type": "integer", "description": "Shot index" }
+            }), &["index"]),
+            build: |a| Ok(Command::SelectShot {
+                index: req_u32(a, "index")?,
+            }),
+        },
+        Tool {
+            name: "cel_list_shots",
+            description: "List shots and the active index.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::ListShots),
         },
         Tool {
             name: "cel_stop_audio",

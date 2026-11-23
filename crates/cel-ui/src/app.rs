@@ -99,6 +99,12 @@ pub struct CelApp {
     paint_rev: u32,
     tex_rev: u32,
     stroke_last: Option<Pos2>,
+    lazy_pos: Option<Pos2>,
+    stroke_raw: Option<Pos2>,
+    last_fill_uv: Option<(f32, f32)>,
+    brush_radius: u32,
+    ink_style: u16,
+    paint_style: u16,
     undo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     redo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     save_path: String,
@@ -116,6 +122,10 @@ pub struct CelApp {
     // Tier 7.1: X-sheet clipboard (column, frame, level_frame, is_hold)
     clipboard: Vec<(String, u32, u32, bool)>,
     select_all_scope: bool,
+    shot_names: Vec<String>,
+    active_shot: usize,
+    shots_loaded: bool,
+    shot_rename: String,
 }
 
 impl Default for CelApp {
@@ -203,6 +213,12 @@ impl Default for CelApp {
             paint_rev: 0,
             tex_rev: 0,
             stroke_last: None,
+            lazy_pos: None,
+            stroke_raw: None,
+            last_fill_uv: None,
+            brush_radius: 3,
+            ink_style: 1,
+            paint_style: 2,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             save_path: "demo-output/project.celcraft".into(),
@@ -214,6 +230,10 @@ impl Default for CelApp {
             project_h: 1080,
             clipboard: Vec::new(),
             select_all_scope: false,
+            shot_names: vec!["Shot 01".into()],
+            active_shot: 0,
+            shots_loaded: false,
+            shot_rename: "Shot 01".into(),
             waveform: Vec::new(),
             audio_path: "demo-output/dialogue.wav".into(),
         }
@@ -244,9 +264,8 @@ fn install_pen_shim(frame: &eframe::Frame) {
     }
 }
 
-/// Pen coverage from the Ink shim, then from an egui touch force if the shim
-/// has not seen a packet yet. A mouse stays at solid ink.
-fn stroke_ink_tone(ui: &egui::Ui) -> u8 {
+/// Pen force from the Ink shim, then from an egui touch. `None` is a mouse.
+fn pointer_force(ui: &egui::Ui) -> Option<f32> {
     let from_shim = cel_ink::pen_force();
     let from_egui = ui.input(|input| {
         input.events.iter().rev().find_map(|event| match event {
@@ -258,7 +277,87 @@ fn stroke_ink_tone(ui: &egui::Ui) -> u8 {
             _ => None,
         })
     });
-    cel_ink::coverage_from_force(from_shim.or(from_egui))
+    from_shim.or(from_egui)
+}
+
+/// Pen coverage. A mouse stays at solid ink.
+fn stroke_ink_tone(ui: &egui::Ui) -> u8 {
+    cel_ink::coverage_from_force(pointer_force(ui))
+}
+
+struct StrokeSeg {
+    lx: i32,
+    ly: i32,
+    cx: i32,
+    cy: i32,
+    ink_tone: u8,
+    erase: bool,
+    preview_r: u32,
+}
+
+impl CelApp {
+    /// Write one brush segment into the 560x315 preview and the project cel.
+    fn stage_stroke(&mut self, seg: StrokeSeg) {
+        let StrokeSeg {
+            lx,
+            ly,
+            cx,
+            cy,
+            ink_tone,
+            erase,
+            preview_r,
+        } = seg;
+        if self.paint.is_none() || self.paint_frame != self.current_frame {
+            self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
+            self.paint_frame = self.current_frame;
+        }
+        if let Some(pc) = self.paint.as_mut() {
+            if erase {
+                pc.erase_brush_line(lx, ly, cx, cy, preview_r);
+            } else {
+                pc.draw_brush_line(
+                    lx,
+                    ly,
+                    cx,
+                    cy,
+                    cel_tlv::BrushLine {
+                        ink_style: self.ink_style,
+                        tone: ink_tone,
+                        radius: preview_r,
+                    },
+                );
+            }
+        }
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        let sx = self.project_w as f32 / 560.0;
+        let sy = self.project_h as f32 / 315.0;
+        let project_r = ((preview_r as f32) * sx).round() as u32;
+        let x0 = (lx as f32 * sx) as i32;
+        let y0 = (ly as f32 * sy) as i32;
+        let x1 = (cx as f32 * sx) as i32;
+        let y1 = (cy as f32 * sy) as i32;
+        if erase {
+            let _ = self.engine(Command::EraseStroke {
+                frame: self.current_frame,
+                x0,
+                y0,
+                x1,
+                y1,
+                radius: project_r,
+            });
+        } else {
+            let _ = self.engine(Command::DrawStroke {
+                frame: self.current_frame,
+                x0,
+                y0,
+                x1,
+                y1,
+                ink_style: self.ink_style,
+                ink_tone,
+                radius: project_r,
+            });
+        }
+    }
 }
 
 impl CelApp {
@@ -661,15 +760,15 @@ impl CelApp {
                 let _ = self.engine(Command::ExportExr {
                     frame: self.current_frame,
                     total_frames: self.total_frames,
-                    width: 640,
-                    height: 360,
+                    width: self.project_w,
+                    height: self.project_h,
                     path,
                 });
             }
             "Render: Pipe ProRes 4444 to FFmpeg" => {
                 let _ = self.engine(Command::ExportProRes {
-                    width: 640,
-                    height: 360,
+                    width: self.project_w,
+                    height: self.project_h,
                     frame_count: self.total_frames,
                     fps: self.fps,
                     output_path: "demo-output/master.mov".into(),
@@ -839,6 +938,193 @@ impl CelApp {
             fps: self.fps,
             column: "Dialogue".into(),
         });
+    }
+
+    fn import_dialogue_file(&mut self) {
+        let dialog = rfd::FileDialog::new().add_filter("WAV dialogue", &["wav"]);
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        let path = path.display().to_string();
+        self.audio_path = path.clone();
+        let wf = self.engine(Command::AudioWaveform {
+            path: path.clone(),
+            buckets: 160,
+        });
+        self.waveform_from(wf);
+        let res = self.engine(Command::AudioLipSyncWav {
+            path: path.clone(),
+            fps: self.fps,
+            column: "Dialogue".into(),
+        });
+        let exposures = res
+            .as_ref()
+            .and_then(|v| v.get("exposures"))
+            .and_then(|v| v.as_array())
+            .map(|rows| rows.len())
+            .unwrap_or(0);
+        self.status_text = format!("Dialogue {path}: {exposures} mouth exposures");
+    }
+
+    fn new_drawing(&mut self) {
+        self.push_undo_snapshot();
+        let Some(res) = self.engine(Command::NewDrawing {
+            frame: self.current_frame,
+        }) else {
+            self.status_text = "New drawing failed".into();
+            return;
+        };
+        if res.get("status").and_then(|v| v.as_str()) != Some("ok") {
+            self.status_text = "New drawing failed".into();
+            return;
+        }
+        let level = res.get("level_frame").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let total = res
+            .get("total_frames")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(self.total_frames as u64) as u32;
+        self.total_frames = self.total_frames.max(total);
+        self.exposures
+            .insert((self.current_frame, 0), (level, false));
+        self.preview_loaded_frame = 0;
+        self.load_stage_preview();
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        self.status_text = format!(
+            "Drawing {level} on Col_A at frame {}",
+            self.current_frame
+        );
+    }
+
+    fn import_scan_file(&mut self, path: String, frame: u32) -> bool {
+        let Some(res) = self.engine(Command::ImportScan { path, frame }) else {
+            return false;
+        };
+        if res.get("status").and_then(|v| v.as_str()) != Some("ok") {
+            self.status_text = res
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Scan import failed")
+                .to_string();
+            return false;
+        }
+        let level = res.get("level_frame").and_then(|v| v.as_u64()).unwrap_or(frame as u64) as u32;
+        let ink = res.get("ink_pixels").and_then(|v| v.as_u64()).unwrap_or(0);
+        self.exposures.insert((frame, 0), (level, false));
+        if frame > self.total_frames {
+            self.total_frames = frame;
+        }
+        if frame == self.current_frame {
+            self.preview_loaded_frame = 0;
+            self.load_stage_preview();
+            self.paint_rev = self.paint_rev.wrapping_add(1);
+        }
+        self.status_text = format!("Scan on frame {frame}, drawing {level}, {ink} ink pixels. Peg holes were not detected.");
+        true
+    }
+
+    fn pick_peg_scan(&mut self) {
+        let dialog = rfd::FileDialog::new().add_filter(
+            "Scanned cel",
+            &["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp"],
+        );
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        self.push_undo_snapshot();
+        let _ = self.import_scan_file(path.display().to_string(), self.current_frame);
+    }
+
+    fn pick_scan_batch(&mut self) {
+        let dialog = rfd::FileDialog::new().add_filter(
+            "Scanned cels",
+            &["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp"],
+        );
+        let Some(paths) = dialog.pick_files() else {
+            return;
+        };
+        self.push_undo_snapshot();
+        let mut imported = 0u32;
+        for (index, path) in paths.iter().enumerate() {
+            let frame = self.current_frame.saturating_add(index as u32);
+            if self.import_scan_file(path.display().to_string(), frame) {
+                imported = imported.saturating_add(1);
+            }
+        }
+        self.status_text = format!(
+            "Ingested {imported} scans from frame {}. Each frame is Sauvola ink. Peg holes were not detected.",
+            self.current_frame
+        );
+    }
+
+    fn fill_at(&mut self, u: f32, v: f32) {
+        let lx = (u * 559.0) as u32;
+        let ly = (v * 314.0) as u32;
+        if self.paint.is_none() || self.paint_frame != self.current_frame {
+            self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
+            self.paint_frame = self.current_frame;
+        }
+        self.push_undo_snapshot();
+        if let Some(pc) = self.paint.as_mut() {
+            let _ = cel_tlv::flood_fill(pc, lx, ly, self.paint_style, None);
+        }
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        let x = (u * self.project_w.saturating_sub(1) as f32) as u32;
+        let y = (v * self.project_h.saturating_sub(1) as f32) as u32;
+        let _ = self.engine(Command::PaintFill {
+            frame: self.current_frame,
+            x,
+            y,
+            paint_style: self.paint_style,
+        });
+        self.status_text = format!("Fill at {x},{y} on frame {}", self.current_frame);
+    }
+
+    fn push_camera(&mut self) {
+        let _ = self.engine(Command::ConfigureMultiplaneCamera {
+            pos_x: self.camera_pan_x,
+            pos_y: self.camera_pan_y,
+            pos_z: self.camera_dolly_z,
+            focal_distance: self.camera_focal_distance,
+            aperture: self.camera_aperture,
+        });
+    }
+
+    fn seek_audio(&mut self, scrub: bool) {
+        if self.audio_path.is_empty() {
+            return;
+        }
+        let path = self.audio_path.clone();
+        let _ = self.engine(Command::SeekAudio {
+            path,
+            frame: self.current_frame,
+            fps: self.fps,
+            scrub,
+        });
+    }
+
+    fn reload_shots(&mut self) {
+        let Some(res) = self.engine(Command::ListShots) else {
+            return;
+        };
+        let mut names = Vec::new();
+        if let Some(rows) = res.get("shots").and_then(|v| v.as_array()) {
+            for row in rows {
+                let name = row
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Shot")
+                    .to_string();
+                names.push(name);
+            }
+        }
+        if !names.is_empty() {
+            self.shot_names = names;
+        }
+        self.active_shot = res.get("active").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        if let Some(name) = self.shot_names.get(self.active_shot) {
+            self.shot_rename = name.clone();
+        }
+        self.shots_loaded = true;
     }
 
     fn undo(&mut self) {
@@ -1182,8 +1468,8 @@ impl CelApp {
                                         ui.label(RichText::new("CLI (cel-mcp <subcommand> --json)").strong());
                                         ui.code("cel-mcp status --json\ncel-mcp demo-scene --preset ghibli --json\ncel-mcp draw-stroke --frame 1 --x0 100 --y0 100 --x1 240 --y1 100 --save shot01.celcraft --json\ncel-mcp audio-lipsync-wav --path demo-output/dialogue.wav --fps 24 --column Dialogue --json\ncel-mcp render-animation --output-dir demo-output/render --json");
                                         ui.add_space(6.0);
-                                        ui.label(RichText::new("MCP 2024-11-05 Server (cel-mcp mcp)").strong());
-                                        ui.label("Exposes 43 tools (cel_status, cel_project_*, cel_palette_*, cel_xsheet_*, cel_draw_stroke, cel_paint_fill, cel_autogap_bridge, cel_vector_tape_add, cel_cutout_character, cel_audio_lipsync_wav, cel_render_animation, cel_export_exr, cel_export_prores, celcraft_skill_read) plus resources/list & resources/read.");
+                                        ui.label(RichText::new("MCP 2026-07-28 Server (cel-mcp mcp)").strong());
+                                        ui.label("Exposes 52 tools (cel_status, cel_project_*, cel_palette_*, cel_xsheet_*, cel_draw_stroke, cel_erase_stroke, cel_sample_cel, cel_paint_fill, cel_seek_audio, cel_add_shot, cel_rename_shot, cel_select_shot, cel_list_shots, cel_audio_lipsync_wav, cel_render_animation, cel_export_exr, cel_export_prores, celcraft_skill_read) plus resources/list & resources/read.");
                                     }
                                     HelpTab::TipsTricks => {
                                         ui.heading("Tips & Tricks");
@@ -1341,7 +1627,7 @@ impl CelApp {
                             ui.label("Safety: cel-ink is the only unsafe crate (WM_POINTER pen pressure). 0 panics • 0 tofus");
                             ui.label("Dual-Channel Engine: 32-bit packed raster (12b ink, 12b paint, 8b tone)");
                             ui.label("Render Pipelines: 16F Lossless ZIP OpenEXR & ProRes 4444 FFmpeg stream");
-                            ui.label("MCP: 43 tools + 3 bundled skill resources over stdio JSON-RPC (save/open, strokes, fill, plate, cutout, audio, render, CAS, skill_read)");
+                            ui.label("MCP: 52 tools + 3 bundled skill resources over stdio JSON-RPC (save/open, strokes, erase, sample, fill, seek, shots, plate, cutout, audio, render, CAS, skill_read)");
                             ui.label("Tier 8.1-8.5: file dialog, compact cels, paint fill, background plate, X-sheet character");
                             ui.separator();
                             ui.label(RichText::new("Crafted with pair programming on the fleet workspace.").weak());
@@ -1537,8 +1823,8 @@ impl eframe::App for CelApp {
             }
             if i.modifiers.command && i.key_pressed(egui::Key::E) {
                 let _ = self.engine(Command::RenderAnimation {
-                    width: 640,
-                    height: 360,
+                    width: self.project_w,
+                    height: self.project_h,
                     frame_count: self.total_frames,
                     fps: self.fps,
                     output_dir: "demo-output/ui-render".into(),
@@ -1611,8 +1897,7 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     if ui.button("Play Dialogue Audio").clicked() {
-                        let path = self.audio_path.clone();
-                        let _ = self.engine(Command::PlayAudio { path });
+                        self.seek_audio(false);
                         ui.close();
                     }
                     if ui.button("Stop Audio").clicked() {
@@ -1620,21 +1905,21 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Export EXR (preview frame)").clicked() {
+                    if ui.button("Export EXR").clicked() {
                         let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
                         let _ = self.engine(Command::ExportExr {
                             frame: self.current_frame,
                             total_frames: self.total_frames,
-                            width: 640,
-                            height: 360,
+                            width: self.project_w,
+                            height: self.project_h,
                             path,
                         });
                         ui.close();
                     }
-                    if ui.button("Export ProRes 4444 (preview)").clicked() {
+                    if ui.button("Export ProRes 4444").clicked() {
                         let _ = self.engine(Command::ExportProRes {
-                            width: 640,
-                            height: 360,
+                            width: self.project_w,
+                            height: self.project_h,
                             frame_count: self.total_frames,
                             fps: self.fps,
                             output_path: "demo-output/master.mov".into(),
@@ -1727,8 +2012,8 @@ impl eframe::App for CelApp {
                     ui.separator();
                     if ui.button("Render Animation (PNG + MP4)...").clicked() {
                         let _ = self.engine(Command::RenderAnimation {
-                            width: 640,
-                            height: 360,
+                            width: self.project_w,
+                            height: self.project_h,
                             frame_count: self.total_frames,
                             fps: self.fps,
                             output_dir: "demo-output/ui-render".into(),
@@ -1866,8 +2151,7 @@ impl eframe::App for CelApp {
                 // 4. Insert Menu (AniCraft / CelCraft Domain)
                 ui.menu_button("Insert", |ui| {
                     if ui.button("New Drawing / Exposure (F7)").clicked() {
-                        self.total_frames = self.total_frames.saturating_add(1);
-                        self.status_text = format!("Inserted new frame {}", self.total_frames);
+                        self.new_drawing();
                         ui.close();
                     }
                     if ui.button("Insert Keyframe (K)").clicked() {
@@ -1913,22 +2197,14 @@ impl eframe::App for CelApp {
                     }
                     ui.separator();
                     if ui.button("Import Dialogue Audio Track...").clicked() {
-                        let _ = self.engine(Command::AudioLipSync {
-                            sample_rate: Some(16000),
-                            fps: Some(self.fps),
-                            duration_sec: Some(1.0),
-                        });
+                        self.import_dialogue_file();
                         ui.close();
                     }
                     if ui
                         .button("Import Scanned Peg Sheet (Acme/Oxberry)...")
                         .clicked()
                     {
-                        let _ = self.engine(Command::PegAlign {
-                            center_x: 960.0,
-                            center_y: 540.0,
-                            angle_deg: 0.0,
-                        });
+                        self.pick_peg_scan();
                         ui.close();
                     }
                 });
@@ -2021,12 +2297,11 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     if ui.button("Flood Fill Region Under Ink").clicked() {
-                        let _ = self.engine(Command::FloodFill {
-                            seed_x: 20,
-                            seed_y: 20,
-                            paint_style: 2,
-                            use_autogap: self.autogap_enabled,
-                        });
+                        if let Some((u, v)) = self.last_fill_uv {
+                            self.fill_at(u, v);
+                        } else {
+                            self.status_text = "Click the stage, then Flood Fill".into();
+                        }
                         ui.close();
                     }
                     if ui.button("Isolate Active Swatch (Audit Mode)").clicked() {
@@ -2105,12 +2380,7 @@ impl eframe::App for CelApp {
                         .button("Ingest Scanner Batch (Auto-Peg + Sauvola)...")
                         .clicked()
                     {
-                        let _ = self.engine(Command::IngestScanBatch {
-                            level_name: "ScanCol".into(),
-                            width: 100,
-                            height: 100,
-                            frame_count: 5,
-                        });
+                        self.pick_scan_batch();
                         ui.close();
                     }
                     if ui.button("Configure 3D Multiplane Camera Rig...").clicked() {
@@ -2291,6 +2561,11 @@ impl eframe::App for CelApp {
                 });
 
                 ui.add_space(4.0);
+                ui.add(egui::Slider::new(&mut self.brush_radius, 0..=12).text("Brush radius"));
+                ui.label(format!(
+                    "Ink #{}   Paint #{}",
+                    self.ink_style, self.paint_style
+                ));
                 ui.checkbox(&mut self.autogap_enabled, "Directional Autogap");
                 ui.checkbox(
                     &mut self.normal_map_enabled,
@@ -2388,12 +2663,15 @@ impl eframe::App for CelApp {
                     egui::Rect::from_center_size(rect.center(), Vec2::new(draw_w, draw_h));
                 painter.image(tex_id, image_rect, uv, Color32::WHITE);
 
-                // Tier 6: pen drawing writes a real stroke into the project paint layer.
-                if self.selected_tool == "Pen" {
+                // Pen and Eraser follow pressure and a one-pole lazy point. Tape stays direct.
+                let drawing = matches!(self.selected_tool.as_str(), "Pen" | "Tape" | "Eraser");
+                if drawing {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if response.drag_started() && image_rect.contains(pos) {
                             self.push_undo_snapshot();
                             self.stroke_last = None;
+                            self.lazy_pos = None;
+                            self.stroke_raw = None;
                         }
                         if (response.dragged() || response.drag_started())
                             && image_rect.contains(pos)
@@ -2402,38 +2680,102 @@ impl eframe::App for CelApp {
                                 ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
                             let v =
                                 ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
-                            let cx = (u * 559.0) as i32;
-                            let cy = (v * 314.0) as i32;
+                            self.last_fill_uv = Some((u, v));
+                            let raw_x = u * 559.0;
+                            let raw_y = v * 314.0;
+                            let tape = self.selected_tool == "Tape";
+                            let followed = if tape {
+                                (raw_x, raw_y)
+                            } else {
+                                let prev = self.lazy_pos.map(|p| (p.x, p.y));
+                                cel_ink::lazy_follow(prev, raw_x, raw_y, 0.42)
+                            };
+                            let cx = followed.0.round() as i32;
+                            let cy = followed.1.round() as i32;
                             if self.paint.is_none() || self.paint_frame != self.current_frame {
-                                self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
-                                self.paint_frame = self.current_frame;
                                 self.stroke_last = None;
                             }
                             let (lx, ly) = match self.stroke_last {
                                 Some(p) => (p.x as i32, p.y as i32),
                                 None => (cx, cy),
                             };
-                            let ink_tone = stroke_ink_tone(ui);
-                            if let Some(pc) = self.paint.as_mut() {
-                                pc.draw_line(lx, ly, cx, cy, 1, ink_tone);
-                            }
-                            self.stroke_last = Some(Pos2::new(cx as f32, cy as f32));
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-
-                            let sx = self.project_w as f32 / 560.0;
-                            let sy = self.project_h as f32 / 315.0;
-                            let _ = self.engine(Command::DrawStroke {
-                                frame: self.current_frame,
-                                x0: (lx as f32 * sx) as i32,
-                                y0: (ly as f32 * sy) as i32,
-                                x1: (cx as f32 * sx) as i32,
-                                y1: (cy as f32 * sy) as i32,
-                                ink_style: 1,
+                            let erase = self.selected_tool == "Eraser";
+                            let ink_tone = if tape { 255 } else { stroke_ink_tone(ui) };
+                            let preview_r = if tape {
+                                self.brush_radius
+                            } else {
+                                cel_ink::radius_from_force(self.brush_radius, pointer_force(ui))
+                            };
+                            self.stage_stroke(StrokeSeg {
+                                lx,
+                                ly,
+                                cx,
+                                cy,
                                 ink_tone,
+                                erase,
+                                preview_r,
                             });
+                            self.lazy_pos = Some(Pos2::new(followed.0, followed.1));
+                            self.stroke_raw = Some(Pos2::new(raw_x, raw_y));
+                            self.stroke_last = Some(Pos2::new(cx as f32, cy as f32));
                         }
                         if response.drag_stopped() {
+                            if self.selected_tool != "Tape" {
+                                if let (Some(lazy), Some(raw)) = (self.lazy_pos, self.stroke_raw) {
+                                    let dx = (lazy.x - raw.x).abs();
+                                    let dy = (lazy.y - raw.y).abs();
+                                    if dx > 0.5 || dy > 0.5 {
+                                        self.stage_stroke(StrokeSeg {
+                                            lx: lazy.x.round() as i32,
+                                            ly: lazy.y.round() as i32,
+                                            cx: raw.x.round() as i32,
+                                            cy: raw.y.round() as i32,
+                                            ink_tone: stroke_ink_tone(ui),
+                                            erase: self.selected_tool == "Eraser",
+                                            preview_r: cel_ink::radius_from_force(
+                                                self.brush_radius,
+                                                pointer_force(ui),
+                                            ),
+                                        });
+                                    }
+                                }
+                            }
                             self.stroke_last = None;
+                            self.lazy_pos = None;
+                            self.stroke_raw = None;
+                            if self.selected_tool == "Tape" {
+                                self.status_text = format!(
+                                    "Tape bridge, ink #{} on frame {}",
+                                    self.ink_style, self.current_frame
+                                );
+                            }
+                        }
+                    }
+                } else if self.selected_tool == "Picker" && response.clicked() {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if image_rect.contains(pos) {
+                            let u = ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
+                            let v = ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
+                            self.last_fill_uv = Some((u, v));
+                            let x = (u * self.project_w.saturating_sub(1) as f32) as u32;
+                            let y = (v * self.project_h.saturating_sub(1) as f32) as u32;
+                            if let Some(res) = self.engine(Command::SampleCel {
+                                frame: self.current_frame,
+                                x,
+                                y,
+                            }) {
+                                let ink = res.get("ink_style").and_then(|v| v.as_u64()).unwrap_or(0);
+                                let paint = res.get("paint_style").and_then(|v| v.as_u64()).unwrap_or(0);
+                                if ink > 0 {
+                                    self.ink_style = ink as u16;
+                                }
+                                if paint > 0 {
+                                    self.paint_style = paint as u16;
+                                }
+                                self.status_text = format!(
+                                    "Picked ink #{ink}, paint #{paint} at {x},{y}"
+                                );
+                            }
                         }
                     }
                 } else if self.selected_tool == "Bucket" && response.clicked() {
@@ -2441,26 +2783,8 @@ impl eframe::App for CelApp {
                         if image_rect.contains(pos) {
                             let u = ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
                             let v = ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
-                            let lx = (u * 559.0) as u32;
-                            let ly = (v * 314.0) as u32;
-                            if self.paint.is_none() || self.paint_frame != self.current_frame {
-                                self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
-                                self.paint_frame = self.current_frame;
-                            }
-                            self.push_undo_snapshot();
-                            if let Some(pc) = self.paint.as_mut() {
-                                let _ = cel_tlv::flood_fill(pc, lx, ly, 2, None);
-                            }
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-                            let x = (u * self.project_w.saturating_sub(1) as f32) as u32;
-                            let y = (v * self.project_h.saturating_sub(1) as f32) as u32;
-                            let _ = self.engine(Command::PaintFill {
-                                frame: self.current_frame,
-                                x,
-                                y,
-                                paint_style: 2,
-                            });
-                            self.status_text = format!("Bucket fill at {x},{y} on frame {}", self.current_frame);
+                            self.last_fill_uv = Some((u, v));
+                            self.fill_at(u, v);
                         }
                     }
                 }
@@ -2547,11 +2871,15 @@ impl eframe::App for CelApp {
                 ui.group(|ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("3D Multiplane Camera:").strong().color(Color32::from_rgb(0, 215, 235)));
-                        ui.add(egui::Slider::new(&mut self.camera_focal_distance, 200.0..=3000.0).text("Focal Plane"));
-                        ui.add(egui::Slider::new(&mut self.camera_aperture, 0.0..=32.0).text("Bokeh DoF"));
-                        ui.add(egui::Slider::new(&mut self.camera_pan_x, -500.0..=500.0).text("Pan X"));
-                        ui.add(egui::Slider::new(&mut self.camera_pan_y, -500.0..=500.0).text("Pan Y"));
-                        ui.add(egui::Slider::new(&mut self.camera_dolly_z, -1000.0..=1000.0).text("Dolly Z"));
+                        let mut cam_changed = false;
+                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_focal_distance, 200.0..=3000.0).text("Focal Plane")).changed();
+                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_aperture, 0.0..=32.0).text("Bokeh DoF")).changed();
+                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_pan_x, -500.0..=500.0).text("Pan X")).changed();
+                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_pan_y, -500.0..=500.0).text("Pan Y")).changed();
+                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_dolly_z, -1000.0..=1000.0).text("Dolly Z")).changed();
+                        if cam_changed {
+                            self.push_camera();
+                        }
                     });
                 });
             }
@@ -2600,6 +2928,11 @@ impl eframe::App for CelApp {
                 {
                     self.playing = !self.playing;
                     self.play_accum = 0.0;
+                    if self.playing {
+                        self.seek_audio(false);
+                    } else {
+                        let _ = self.engine(Command::StopAudio);
+                    }
                 }
                 if ui.button("|<").clicked() {
                     self.current_frame = 1;
@@ -2614,15 +2947,58 @@ impl eframe::App for CelApp {
                     self.current_frame = self.total_frames;
                 }
                 let mut frame = self.current_frame;
-                if ui
-                    .add(egui::Slider::new(&mut frame, 1..=self.total_frames).text("frame"))
-                    .changed()
-                {
+                let frame_slider =
+                    ui.add(egui::Slider::new(&mut frame, 1..=self.total_frames).text("frame"));
+                if frame_slider.dragged() {
+                    self.current_frame = frame;
+                    self.seek_audio(true);
+                } else if frame_slider.changed() {
                     self.current_frame = frame;
                 }
                 ui.label(format!("{:.0} fps", self.fps));
                 let secs = (self.current_frame.saturating_sub(1)) as f32 / self.fps.max(1.0);
                 ui.label(format!("t={secs:.2}s"));
+            });
+            if !self.shots_loaded {
+                self.reload_shots();
+            }
+            ui.horizontal(|ui| {
+                ui.label("Shots");
+                let names = self.shot_names.clone();
+                for (index, name) in names.iter().enumerate() {
+                    if ui
+                        .selectable_label(index == self.active_shot, name)
+                        .clicked()
+                    {
+                        let _ = self.engine(Command::SelectShot {
+                            index: index as u32,
+                        });
+                        self.active_shot = index;
+                        self.shot_rename = name.clone();
+                        self.preview_loaded_frame = 0;
+                    }
+                }
+                if ui.button("Add Shot").clicked() {
+                    let start = self.total_frames.saturating_add(1);
+                    let end = start.saturating_add(23);
+                    let _ = self.engine(Command::AddShot {
+                        name: String::new(),
+                        start_frame: start,
+                        end_frame: end,
+                    });
+                    self.shots_loaded = false;
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.shot_rename).desired_width(120.0),
+                );
+                if ui.button("Rename").clicked() {
+                    let name = self.shot_rename.clone();
+                    let _ = self.engine(Command::RenameShot {
+                        index: self.active_shot as u32,
+                        name,
+                    });
+                    self.shots_loaded = false;
+                }
             });
 
             ui.separator();

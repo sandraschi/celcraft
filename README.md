@@ -173,7 +173,7 @@ cargo run -p cel-mcp -- audio-lip-sync --path demo-output/dialogue.wav --fps 24 
 cargo run -p cel-mcp -- export-exr --path demo-output/exr/frame_001.exr --json
 cargo run -p cel-mcp -- export-pro-res --out demo-output/master.mov --json
 
-# Run MCP 2024-11-05 server over stdio
+# Run MCP 2026-07-28 server over stdio
 cargo run -p cel-mcp -- mcp
 
 # Run headless UI smoke check
@@ -184,7 +184,7 @@ cargo run -p cel-ui -- --smoke
 
 CelCraft implements the **Pure-Rust ArtCraft** 3-tier containment harness:
 - **L1 Core (`cel-core`, `cel-ink`, `cel-render`, `cel-audio`, `cel-dsp`, `cel-tlv`, `cel-cutout`)**: Zero-unsafe, zero-panic domain engines with deterministic JSON output.
-- **L2 CLI + MCP (`cel-mcp`)**: Single native binary serving both human CLI subcommands and the JSON-RPC `2024-11-05` MCP stdio server (`mcp`).
+- **L2 CLI + MCP (`cel-mcp`)**: Single native binary serving both human CLI subcommands and the JSON-RPC `2026-07-28` MCP stdio server (`mcp`).
 - **L3 Desktop App (`cel-ui`)**: Native GPU-rendered `eframe`/`egui` workstation invoking L1 directly in-process.
 
 Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github.com/storytold/artcraft)): one workspace, one command bus, headless-first CLI + MCP + native GUI.

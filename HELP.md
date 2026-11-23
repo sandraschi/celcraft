@@ -10,7 +10,7 @@ Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio
 CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** containment architecture:
 
 - **L1 Core Engines (`cel-core`, `cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-cutout`, `cel-ink`)**: Immutable, deterministic domain engines with `#![forbid(unsafe_code)]` everywhere except `cel-ink` (the Windows Ink `WM_POINTER` pressure shim). Zero network sockets.
-- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2024-11-05` JSON-RPC server (`cel-mcp mcp`) with 43 tools and bundled skill resources.
+- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2026-07-28` JSON-RPC server (`cel-mcp mcp`) with 52 tools and bundled skill resources.
 - **L3 Desktop Workstation (`cel-ui`)**: Native `eframe`/`egui` 0.37 studio featuring a Stage Viewport, Palette Studio, virtualized Spreadsheet X-Sheet, Stylus Radial HUD, and local-first AI Chat Dock (`Ctrl+J`).
 
 ---
@@ -65,7 +65,7 @@ cel-mcp render-animation --width 640 --height 360 --frame-count 48 --fps 24 --ou
 ```
 
 ### MCP `stdio` Server (`cel-mcp mcp`)
-Launch `cel-mcp mcp` over stdio (JSON-RPC `2024-11-05`). Key tool groups:
+Launch `cel-mcp mcp` over stdio (JSON-RPC `2026-07-28`). Key tool groups:
 - **Project & X-Sheet**: `cel_status`, `cel_project_new`, `cel_open_project`, `cel_save_project`, `cel_project_json`, `cel_xsheet_get`, `cel_xsheet_set_cell`, `cel_xsheet_clear_cell`, `cel_cas_index`
 - **Ink, Paint & Palette**: `cel_palette_list`, `cel_palette_set`, `cel_palette_isolate_swatch`, `cel_draw_stroke`, `cel_paint_fill`, `cel_flood_fill`, `cel_autogap_bridge`, `cel_vector_tape_add`, `cel_optical_flow_propagate`
 - **Scan, Cutout & Legacy**: `cel_peg_align`, `cel_binarize_scan`, `cel_scan_ingest_batch`, `cel_import_plate`, `cel_cutout_character`, `cel_trace_contour`, `cel_import_tnz`, `cel_export_tnz`, `cel_import_tlv`

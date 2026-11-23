@@ -6,7 +6,7 @@ Pure-Rust workspace (`crates/cel-core` L1, `crates/cel-tlv` L1, `crates/cel-dsp`
 
 - `just gates` (or `cargo test --workspace` + `cargo clippy --workspace --all-targets --all-features -- -D warnings` + `cargo fmt --all --check`). Must stay green.
 - `cargo run -p cel-mcp -- <cmd> [--json]` - every feature callable from CLI, machine-readable JSON on stdout.
-- `cargo run -p cel-mcp -- mcp` - MCP 2024-11-05 over stdio.
+- `cargo run -p cel-mcp -- mcp` - MCP 2026-07-28 over stdio.
 - `cargo run -p cel-ui -- --smoke` - headless app smoke test.
 - `cargo run -p cel-ui` - native egui desktop animation workstation.
 
@@ -30,7 +30,7 @@ Pure-Rust workspace (`crates/cel-core` L1, `crates/cel-tlv` L1, `crates/cel-dsp`
 - `crates/cel-audio/`: L1 audio playback and waveform abstractions, LPC formant phoneme mapping (A, I, U, E, O).
 - `crates/cel-cutout/`: L1 figure masks. `foreground-v1` needs no weights. `isnet-onnx` reads SkyTNT ISNet from the user cache. `toonout-onnx` reads BiRefNet ToonOut through ONNX Runtime (DirectML, then CPU).
 - `crates/cel-ink/`: Windows-only `WM_POINTER` pressure shim. The only crate that calls Win32.
-- `crates/cel-mcp/`: L2 CLI binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2024-11-05 server.
+- `crates/cel-mcp/`: L2 CLI binary (`clap` + `--json`) and pure-stdio MCP JSON-RPC 2026-07-28 server.
 - `crates/cel-ui/`: L3 native `egui`/`eframe` workstation desktop app.
 - `docs/`: PRD, Tiered Plan, Architecture specification, and Handover docs.
 
