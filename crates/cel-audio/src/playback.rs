@@ -179,6 +179,15 @@ fn resample_linear(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
     out
 }
 
+/// Sample index of a 1-based timeline frame.
+pub fn frame_sample(frame: u32, fps: f32, sample_rate: u32) -> usize {
+    if fps <= 0.0 || sample_rate == 0 {
+        return 0;
+    }
+    let seconds = frame.saturating_sub(1) as f32 / fps;
+    (seconds * sample_rate as f32).round().max(0.0) as usize
+}
+
 /// Start playing mono samples at `sample_rate`. Replaces any current playback.
 pub fn play(samples: Vec<f32>, sample_rate: u32) -> Result<(), AudioError> {
     if samples.is_empty() {
@@ -187,6 +196,43 @@ pub fn play(samples: Vec<f32>, sample_rate: u32) -> Result<(), AudioError> {
     worker_sender()?
         .send(Cmd::Play(samples, sample_rate))
         .map_err(|_| AudioError::DeviceUnavailable("audio worker stopped".into()))
+}
+
+/// Play from a sample index through the end of the buffer.
+pub fn play_from(samples: Vec<f32>, sample_rate: u32, start: usize) -> Result<(), AudioError> {
+    if samples.is_empty() {
+        return Err(AudioError::EmptyBuffer);
+    }
+    let start = start.min(samples.len().saturating_sub(1));
+    play(samples[start..].to_vec(), sample_rate)
+}
+
+/// Play a short window at `start` with a 32-sample fade so a scrub does not click.
+pub fn scrub(samples: Vec<f32>, sample_rate: u32, start: usize) -> Result<(), AudioError> {
+    if samples.is_empty() {
+        return Err(AudioError::EmptyBuffer);
+    }
+    let start = start.min(samples.len().saturating_sub(1));
+    let window = (sample_rate as usize / 12).max(32);
+    let end = (start.saturating_add(window)).min(samples.len());
+    let mut slice = samples[start..end].to_vec();
+    fade_edges(&mut slice, 32);
+    play(slice, sample_rate)
+}
+
+fn fade_edges(samples: &mut [f32], fade: usize) {
+    let len = samples.len();
+    let fade = fade.min(len / 2);
+    for (index, sample) in samples.iter_mut().enumerate() {
+        let edge = if index < fade {
+            index as f32 / fade.max(1) as f32
+        } else if index + fade >= len {
+            (len - index) as f32 / fade.max(1) as f32
+        } else {
+            1.0
+        };
+        *sample *= edge.clamp(0.0, 1.0);
+    }
 }
 
 /// Stop playback and drop the active stream.
@@ -212,5 +258,12 @@ mod tests {
         assert!((out.len() as i64 - 48_000).abs() < 4);
         let same = resample_linear(&input, 16_000, 16_000);
         assert_eq!(same.len(), input.len());
+    }
+
+    #[test]
+    fn frame_sample_is_zero_on_frame_one() {
+        assert_eq!(frame_sample(1, 24.0, 16_000), 0);
+        assert_eq!(frame_sample(25, 24.0, 16_000), 16_000);
+        assert_eq!(frame_sample(3, 0.0, 16_000), 0);
     }
 }
