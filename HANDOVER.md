@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
-**Date:** 2026-11-14
-**Version:** 1.6.0
-**Status:** Tier 8.1-8.5, the weight-free cutout (8.10), and ISNet ONNX (8.11) landed. The 8.6 over-blend and the multiplane parallax resample run on Dx12 and match the CPU pixels. ToonOut runs behind `CutoutCharacter` (DirectML on this machine). Bokeh, the rest of the evaluator DAG, snapshots, docking, scrub, and SAM remain.
+**Date:** 2026-11-20
+**Version:** 1.6.0, Tier 9.1 in the working tree
+**Status:** Tier 9 and Tier 10 are in the working tree. Delivery parallaxes when the camera moves and defocuses on the CPU when aperture is above 0.5. Timeline seek and scrub, dialogue mux, project-resolution export, and a shot list are in. Peg holes are not detected. Snapshots, docking, and SAM remain. Next is Tier 11 in `docs/TIERED_PLAN.md`.
 
 ---
 
@@ -17,7 +17,7 @@
 - **GPU over-blend (start of 8.6).** `composite_over` runs a wgpu compute shader with the same integer formula as the CPU path. Delivery uses it. `render-animation` JSON includes `composite_device` and `composite_detail`. This machine reported `gpu` / `NVIDIA GeForce RTX 4090 / Dx12`. No adapter returns the CPU buffer. The compute backend compiled here is dx12.
 - **Multiplane parallax.** Nearest-neighbour resample in fixed point (Q=64). The GPU buffer matches the CPU buffer. A foreground layer pans farther than a background layer. `ConfigureMultiplaneCamera` runs a 32-pixel probe and reports `parallax_device` and `parallax_matches_cpu`. Bokeh blur stays the CPU box filter. Delivery frames are not parallaxed.
 - **Desktop UI**: File, Edit, and the drawing tools that are real do dispatch. That includes TNZ/TLV import, Cut/Copy/Paste/Select All, the command palette, `Ctrl+N/S/O/E/0` and `Ctrl+X/C/V/A`, Seed Preset (Ghibli, Neo-Tokyo, OVA Mecha Cockpit), Stage playback, Pen, Bucket, save/open, Render Animation, the waveform strip, Generate/Play/Stop audio, preview EXR/ProRes, Index Project, and the Help dialogs. `K` / `H` / `+` / `-` / `Delete` write the X-sheet. Tape, Picker, and Eraser only change the label, except Insert > Vector Tape, which drops one canned guide. Several Insert and Commands items run a fixed call instead of a file dialog. The Window menu sets status text and does not hide panels. `Ctrl+E` renders PNG/MP4. The shortcuts sheet still calls that key an EXR/ProRes export.
-- **Pen.** A curve is a chain of 1-pixel lines between pointer samples on the 560x315 stage, scaled into the project cel. `cel-ink` maps Windows Ink pressure to how solid that pixel is, for any active digitizer Windows reports as a pen. Width stays 1 pixel. A mouse or a capacitive screen stays solid.
+- **Pen.** A curve is a chain of discs on the 560x315 stage. Toolbox radius defaults to 3. A pen scales that radius. A mouse keeps it. Pen and Eraser lag at follow 0.42 and catch up on release. Tape stays direct at tone 255. Strokes write the cel `Col_A` exposes at the playhead.
 - **Assets**: three fal.ai anime plates (`assets/reference/`: Ghibli meadow, Neo-Tokyo alley, OVA cockpit) plus deterministic TNZ/TLV fixtures (`assets/fixtures/`).
 - **First short**: `demo-output/short/` - 120 PNG frames, `short_with_dialogue.mp4` (h264 + AAC mux, 5 s), `lipsync.json` (120 exposures), `master.mov` (ProRes), `master_0060.exr`.
 
@@ -28,7 +28,7 @@
 - **Window panel docking/show-hide.** Window menu items report intent.
 - **Audio scrub/seek.** Playback is still fire-and-forget.
 - **Multi-shot editor.** The project stores one `Shot 01`. There is no UI to add shots.
-- **Tape, Picker, and Eraser on the Stage** only change the tool label. Insert > Vector Tape adds one canned guide. `F7`, `F5`, and `T` are menu titles, not keys. New Drawing only raises the local frame count. Import Dialogue, Import Peg Sheet, Ingest Scanner Batch, and Flood Fill Region Under Ink do not open a file.
+- **Insert > Vector Tape** still adds one canned guide on the demo barrier, separate from the stage Tape tool. `F7`, `F5`, and `T` are menu titles, not keys. Peg-hole detection is not in the scan import. The Window menu still does not hide panels.
 - **Pen width, tilt, barrel buttons, and hover.** Pressure changes coverage only. Win32 reports at most 1024 levels. A capacitive panel has no pressure to report.
 - **SAM (Tier 8.12).** Not linked. ToonOut is in, and on the collage still it kept the painted plate rather than the three figures alone. `foreground-v1` still fails on a crowd, a busy background, and a figure that touches every corner. ISNet is CPU-only and slow in a debug build. A still with no character can return an empty figure.
 

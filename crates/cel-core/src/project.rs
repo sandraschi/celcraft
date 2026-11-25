@@ -3,6 +3,7 @@
 
 use crate::palette::Palette;
 use crate::xsheet::XSheet;
+use cel_render::MultiplaneCamera;
 use cel_tlv::{ColorRgba, TlvCanvas};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -85,6 +86,22 @@ pub struct Project {
     /// Shots. Empty on legacy files; open fills in `Shot::opening`.
     #[serde(default)]
     pub shots: Vec<Shot>,
+    /// Which shot `cel_key` reads. Legacy files use the first shot.
+    #[serde(default)]
+    pub active_shot: usize,
+    /// Multiplane camera. Aperture 0 keeps delivery sharp.
+    #[serde(default = "sharp_camera")]
+    pub camera: MultiplaneCamera,
+    /// WAV used by render mux and timeline seek. Empty when none is loaded.
+    #[serde(default)]
+    pub dialogue_path: String,
+}
+
+fn sharp_camera() -> MultiplaneCamera {
+    MultiplaneCamera {
+        aperture: 0.0,
+        ..MultiplaneCamera::default()
+    }
 }
 
 fn default_file_format() -> u32 {
@@ -111,6 +128,9 @@ impl Project {
             plate: None,
             matte: None,
             shots: vec![Shot::opening()],
+            active_shot: 0,
+            camera: sharp_camera(),
+            dialogue_path: String::new(),
         }
     }
 
