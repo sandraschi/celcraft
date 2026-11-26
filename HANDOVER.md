@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-27
-**Version:** 1.8.0 (Tiers 1-10 shipped)
-**Status:** Tiers 9 and 10 are committed and released as v1.8.0. Parallel `cargo test --workspace` passes (61 passed, 0 failed, 2 ignored; 63 total). Next is Tier 11 (soft round brush, optional `libmypaint` flag, OpenToonz TLV round-trip) and Tier 12 (`egui_kittest` snapshots, panel show/hide & docking, click-prompted SAM, GPU normal maps) in `docs/TIERED_PLAN.md`.
+**Version:** 1.9.0 (Tiers 1-11 + Tier 12.2/12.4 shipped)
+**Status:** Released v1.8.0 (Tiers 8-10) and v1.9.0 (Tier 11.1 soft round brush, Tier 11.3 `.tlv` file round-trip, Tier 12.2 Window panel show/hide + Ctrl+wheel zoom, Tier 12.4 GPU normal-map compute shader, headless UI layout test). Parallel `cargo test --workspace` passes (64 passed, 0 failed, 2 ignored; 66 total). MCP surface is 55 tools. Remaining planned items: optional `libmypaint` C binding (11.2), `egui_kittest` golden PNG snapshots (12.1), and click-prompted SAM cutout (12.3).
 
 ---
 

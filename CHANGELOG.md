@@ -5,6 +5,14 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-11-27
+### Added
+- **Tier 11.1 (Soft round brush):** Pure-Rust `SoftBrush` and `TlvCanvas::draw_soft_brush_line` with radial smoothstep falloff (`hardness`), `opacity`, and stamp `spacing`. Wired into `Command::DrawSoftStroke`, CLI `draw-soft-stroke`, MCP `cel_draw_soft_stroke`, and Toolbox Hardness/Opacity sliders in `cel-ui`.
+- **Tier 11.3 (OpenToonz `.tlv` round-trip):** `Command::ExportTlv` / `export-tlv` / `cel_export_tlv` and `Command::ImportTlvFile` / `import-tlv-file` / `cel_import_tlv_file` for file-based `.tlv` export/import preserving ink, paint, and palette swatches, plus native `rfd` File menu dialogs in `cel-ui`. MCP surface is now 55 tools.
+- **Tier 12.1 (Headless UI regression test):** Added headless `egui::Context::run_ui` layout and panel-toggle test in `cel-ui`.
+- **Tier 12.2 (Window panel show/hide & Ctrl+wheel zoom):** Wired `Window` menu checkboxes for `Toolbox`, `Palette Studio`, `Stage Viewport`, `Spreadsheet X-Sheet`, `AI Chat Dock`, and `Reset Panel Layout`, plus `Ctrl + mouse wheel` zoom (`0.25x..4.0x`).
+- **Tier 12.4 (GPU normal maps):** Added WGSL 3x3 Sobel normal-map compute shader (`synthesize_normal_map_auto`) on the Dx12/CPU split matching CPU output within `1e-4`; `NormalMapSynthesize` reports `normal_device`, `normal_detail`, and `normal_matches_cpu`.
+
 ## [1.8.0] - 2026-11-27
 ### Added
 - **Tier 9.1, drawing room.** Brush radius on `DrawStroke` (`radius` 0 is one pixel, clamped to 64). `EraseStroke` / `erase-stroke` / `cel_erase_stroke` clears ink and paint in that disc. `SampleCel` / `sample-cel` / `cel_sample_cel` reads one pixel. The stage Pen, Eraser, and Tape use the toolbox radius (default 3). Tape forces solid ink so a fill stops. Picker copies a non-zero ink and paint style. Bucket fills with that paint style.

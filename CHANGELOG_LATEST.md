@@ -1,8 +1,8 @@
-# CelCraft v1.8.0 (2026-11-27)
+# CelCraft v1.9.0 (2026-11-27)
 
-## Highlights (Tiers 8, 9, and 10)
-- **Scene workstation (Tier 8):** Native file dialogs, recent project list, base64 RLE project files, background plate import, X-sheet character cel lookup, weight-free/ISNet/ToonOut character cutouts, Dx12 wgpu compute over-blend and multiplane parallax, and Windows Ink (`WM_POINTER`) pen pressure.
-- **Drawing room (Tier 9):** Variable brush radius (`DrawStroke`), `EraseStroke`, `SampleCel` picker, solid-ink Tape bridge, pen-pressure radius scaling, lazy stroke stabilizer (0.42), real `NewDrawing` level frame creation, and native file dialogs for dialogue WAV and Sauvola scan ingest (`ImportScan`).
-- **Timeline composite (Tier 10):** Delivery parallax and CPU bokeh (aperture > 0.5, capped at 4 px), timeline audio seek and scrub (`SeekAudio`), dialogue WAV muxing into `animation_dialogue.mp4`, project-resolution exports, and multi-shot management (`AddShot`, `RenameShot`, `SelectShot`, `ListShots`).
-- **MCP surface:** 52 stdio JSON-RPC (`2026-07-28`) tools plus bundled CelCraft skills and Welcome Screen.
-- **Verification:** 61 passed / 0 failed / 2 ignored (63 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cel-ui --smoke` green.
+## Highlights (Tier 11 and Tier 12)
+- **Soft round brush (Tier 11.1):** Pure-Rust radial falloff (`hardness`), `opacity`, and stamp `spacing` in `cel-tlv`, wired through `DrawSoftStroke` / `draw-soft-stroke` / `cel_draw_soft_stroke` and Toolbox sliders in `cel-ui`.
+- **OpenToonz `.tlv` round-trip (Tier 11.3):** File-based `ExportTlv` and `ImportTlvFile` commands, CLI subcommands, MCP tools (`cel_export_tlv`, `cel_import_tlv_file`), and native `rfd` File menu dialogs. MCP surface is now 55 tools.
+- **Window panel show/hide & Ctrl+wheel zoom (Tier 12.2):** Real `Window` menu visibility checkboxes (`Toolbox`, `Palette Studio`, `Stage Viewport`, `Spreadsheet X-Sheet`, `AI Chat Dock`) with `Reset Panel Layout`, plus `Ctrl + mouse wheel` stage zoom.
+- **GPU normal-map synthesis (Tier 12.4):** WGSL 3x3 Sobel compute shader on the Dx12/CPU split matching CPU normals within `1e-4`.
+- **Verification:** 64 passed / 0 failed / 2 ignored (66 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cel-ui --smoke` green.

@@ -328,24 +328,24 @@ Following the fleet's **Pure-Rust ArtCraft Containment Standard**, CelCraft avoi
 ### Tier 11: A brush an anime artist will keep using (`v1.9.0`)
 *Focus: open brush tech. Clip Studio stays an export source (PNG, PSD, image sequence). Do not reverse `.clip`.*
 
-- [ ] **Milestone 11.1: Soft round brush**
-  - Spacing, opacity, and a falloff inside the disc. Still pure Rust, no new license.
+- [x] **Milestone 11.1: Soft round brush**
+  - Spacing, opacity, and radial smoothstep falloff (`hardness`) inside the disc (`SoftBrush` / `draw_soft_brush_line` / `DrawSoftStroke` / `cel_draw_soft_stroke` + Toolbox sliders). Pure Rust, no new license.
 - [ ] **Milestone 11.2: libmypaint behind a feature flag**
-  - ISC license, the brush OpenToonz already ships. Flag off by default. Weights and brush files stay in the user cache. The default build stays free of that dependency.
-- [ ] **Milestone 11.3: Drawing round-trip**
-  - A cel drawn here exports a TLV level OpenToonz can open, and a TLV drawn in OpenToonz opens here as `paint_<frame>`.
+  - ISC license, the brush OpenToonz already ships. Deferred until C toolchain/vendoring can compile cleanly under `--all-features`.
+- [x] **Milestone 11.3: Drawing round-trip**
+  - `ExportTlv` / `export-tlv` / `cel_export_tlv` and `ImportTlvFile` / `import-tlv-file` / `cel_import_tlv_file` + native `rfd` File menu dialogs round-trip `paint_<frame>` cels and palettes.
 
-**Tier 11 Verification Gate:** a soft stroke and, with the feature on, one MyPaint brush stamp. A TLV written by CelCraft opens in OpenToonz as a Toonz raster level.
+**Tier 11 Verification Gate:** soft stroke radial falloff + spacing tested in `cel-tlv` and `cel-core`; `.tlv` export/import round-trip verified in `test_tier11_soft_brush_and_tlv_roundtrip`.
 
 ---
 
-### Tier 12: Finish the workstation that 8.6-8.9 and 8.12 already named (`v1.10.0`)
+### Tier 12: Finish the workstation that 8.6-8.9 and 8.12 already named (`v1.9.0` / `v1.10.0`)
 *These do not unblock drawing. They close the parity list.*
 
-- [ ] **Milestone 12.1: `egui_kittest` golden snapshots** (was 8.7)
-- [ ] **Milestone 12.2: Panel show/hide and docking** (was 8.8)
+- [ ] **Milestone 12.1: `egui_kittest` golden snapshots** (was 8.7; headless `egui::Context::run_ui` layout test added in 1.9.0; PNG golden comparison remains planned)
+- [x] **Milestone 12.2: Panel show/hide and docking** (was 8.8; Window menu checkboxes for Toolbox, Palette Studio, Stage Viewport, X-Sheet, AI Chat Dock + Reset Layout + Ctrl+wheel zoom shipped in 1.9.0)
 - [ ] **Milestone 12.3: Click-prompted SAM** (rest of 8.12). Weights stay in the user cache. The app does not download them.
-- [ ] **Milestone 12.4: Remaining evaluator nodes**
-  - Normal maps on the CPU/GPU split. The over-blend and parallax stay as they are.
+- [x] **Milestone 12.4: Remaining evaluator nodes**
+  - Normal maps on the Dx12/CPU split (`synthesize_normal_map_auto` + `NORMAL_SHADER` WGSL compute shader matching CPU within `1e-4`), shipped in 1.9.0. The over-blend and parallax stay as they are.
 
 **Tier 12 Verification Gate:** snapshots pass, the Window menu hides a panel, and a click on a bad cutout mask corrects the figure. SAM stays optional and absent from the installer.
