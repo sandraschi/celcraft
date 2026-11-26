@@ -30,6 +30,37 @@ pub fn coverage_from_force(force: Option<f32>) -> u8 {
     }
 }
 
+/// Brush radius from pen force. A mouse (`None`, or force at or below the feather
+/// threshold) keeps the slider. Radius 0 stays one pixel. A pen on a wider brush
+/// scales the slider and keeps at least one pixel of radius.
+pub fn radius_from_force(slider: u32, force: Option<f32>) -> u32 {
+    let Some(force) = force else {
+        return slider;
+    };
+    if force <= 0.02 || slider == 0 {
+        return slider;
+    }
+    let scaled = (slider as f32 * force.clamp(0.0, 1.0)).round() as u32;
+    scaled.clamp(1, slider)
+}
+
+/// One-pole follow so a fast pointer sample does not chord across the cel.
+///
+/// `follow` is how far the point moves toward the target this sample. `0.42`
+/// is the workstation default. The first sample (`prev` is `None`) sits on the target.
+pub fn lazy_follow(
+    prev: Option<(f32, f32)>,
+    target_x: f32,
+    target_y: f32,
+    follow: f32,
+) -> (f32, f32) {
+    let Some((px, py)) = prev else {
+        return (target_x, target_y);
+    };
+    let follow = follow.clamp(0.05, 1.0);
+    (px + (target_x - px) * follow, py + (target_y - py) * follow)
+}
+
 /// Latest pen pressure as `0.0..=1.0`. `None` when no pen is in contact.
 pub fn pen_force() -> Option<f32> {
     match PEN_PRESSURE.load(Ordering::Relaxed) {
@@ -145,6 +176,24 @@ mod tests {
         assert_eq!(coverage_from_force(Some(1.0)), 255);
         assert!(coverage_from_force(Some(0.05)) >= 32);
         assert!(coverage_from_force(Some(0.05)) < 128);
+    }
+
+    #[test]
+    fn pen_scales_radius_and_mouse_keeps_the_slider() {
+        assert_eq!(radius_from_force(6, None), 6);
+        assert_eq!(radius_from_force(6, Some(0.0)), 6);
+        assert_eq!(radius_from_force(0, Some(0.4)), 0);
+        assert_eq!(radius_from_force(6, Some(0.5)), 3);
+        assert_eq!(radius_from_force(6, Some(0.05)), 1);
+        assert_eq!(radius_from_force(6, Some(1.0)), 6);
+    }
+
+    #[test]
+    fn lazy_follow_starts_on_the_pointer_and_then_lags() {
+        assert_eq!(lazy_follow(None, 10.0, 4.0, 0.42), (10.0, 4.0));
+        let next = lazy_follow(Some((0.0, 0.0)), 10.0, 0.0, 0.42);
+        assert!((next.0 - 4.2).abs() < 0.001);
+        assert!(next.0 < 10.0);
     }
 
     #[test]

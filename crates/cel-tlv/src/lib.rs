@@ -83,6 +83,14 @@ impl ColorRgba {
     }
 }
 
+/// Ink disc stamped by [`TlvCanvas::draw_brush_line`].
+#[derive(Clone, Copy, Debug)]
+pub struct BrushLine {
+    pub ink_style: u16,
+    pub tone: u8,
+    pub radius: u32,
+}
+
 /// Packed 32-bit dual-channel pixel word.
 ///
 /// Bit layout:
@@ -328,6 +336,78 @@ impl TlvCanvas {
             }
         }
     }
+
+    /// Stamp a disc of ink along the segment. Radius 0 is one pixel.
+    ///
+    /// Radius is clamped to 64. Paint already on those pixels stays.
+    pub fn draw_brush_line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, brush: BrushLine) {
+        let radius = brush.radius.min(64);
+        for (x, y) in line_points(x0, y0, x1, y1) {
+            self.stamp_disc(x, y, radius, Some((brush.ink_style, brush.tone)));
+        }
+    }
+
+    /// Clear ink and paint inside a disc along the segment. Radius 0 is one pixel.
+    pub fn erase_brush_line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, radius: u32) {
+        let radius = radius.min(64);
+        for (x, y) in line_points(x0, y0, x1, y1) {
+            self.stamp_disc(x, y, radius, None);
+        }
+    }
+
+    fn stamp_disc(&mut self, cx: i32, cy: i32, radius: u32, ink: Option<(u16, u8)>) {
+        let r = radius as i32;
+        let r2 = r.saturating_mul(r);
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) > r2 {
+                    continue;
+                }
+                let Some(x) = cx.checked_add(dx) else {
+                    continue;
+                };
+                let Some(y) = cy.checked_add(dy) else {
+                    continue;
+                };
+                if x < 0 || y < 0 || (x as u32) >= self.width || (y as u32) >= self.height {
+                    continue;
+                }
+                if let Some((ink_style, tone)) = ink {
+                    let _ = self.set_ink(x as u32, y as u32, ink_style, tone);
+                } else {
+                    let _ = self.set_pixel(x as u32, y as u32, PackedPixel::EMPTY);
+                }
+            }
+        }
+    }
+}
+
+/// Bresenham points, including both endpoints.
+fn line_points(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
+    let dx = (x1 - x0).abs();
+    let dy = (y1 - y0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx - dy;
+    let mut curr_x = x0;
+    let mut curr_y = y0;
+    let mut points = Vec::new();
+    loop {
+        points.push((curr_x, curr_y));
+        if curr_x == x1 && curr_y == y1 {
+            break;
+        }
+        let e2 = err.saturating_mul(2);
+        if e2 > -dy {
+            err = err.saturating_sub(dy);
+            curr_x = curr_x.saturating_add(sx);
+        }
+        if e2 < dx {
+            err = err.saturating_add(dx);
+            curr_y = curr_y.saturating_add(sy);
+        }
+    }
+    points
 }
 
 impl Serialize for TlvCanvas {
@@ -538,6 +618,66 @@ mod tests {
         assert_eq!(
             old.get_pixel(1, 0).unwrap_or(PackedPixel::EMPTY).to_u32(),
             1
+        );
+    }
+
+    #[test]
+    fn brush_disc_covers_the_radius_and_erase_clears_it() {
+        let mut canvas = TlvCanvas::new(20, 20);
+        canvas.set_paint(8, 8, 3).unwrap_or(());
+        canvas.draw_brush_line(
+            8,
+            8,
+            8,
+            8,
+            BrushLine {
+                ink_style: 4,
+                tone: 255,
+                radius: 2,
+            },
+        );
+        assert_eq!(
+            canvas
+                .get_pixel(8, 8)
+                .unwrap_or(PackedPixel::EMPTY)
+                .ink_style(),
+            4
+        );
+        assert_eq!(
+            canvas
+                .get_pixel(8, 8)
+                .unwrap_or(PackedPixel::EMPTY)
+                .paint_style(),
+            3
+        );
+        assert_eq!(
+            canvas
+                .get_pixel(10, 8)
+                .unwrap_or(PackedPixel::EMPTY)
+                .ink_style(),
+            4
+        );
+        assert_eq!(
+            canvas
+                .get_pixel(14, 8)
+                .unwrap_or(PackedPixel::EMPTY)
+                .ink_style(),
+            0
+        );
+        canvas.erase_brush_line(8, 8, 8, 8, 2);
+        assert_eq!(
+            canvas
+                .get_pixel(8, 8)
+                .unwrap_or(PackedPixel::EMPTY)
+                .to_u32(),
+            0
+        );
+        assert_eq!(
+            canvas
+                .get_pixel(10, 8)
+                .unwrap_or(PackedPixel::EMPTY)
+                .to_u32(),
+            0
         );
     }
 }
