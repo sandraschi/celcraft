@@ -91,6 +91,22 @@ pub struct BrushLine {
     pub radius: u32,
 }
 
+/// Soft round ink brush stamped by [`TlvCanvas::draw_soft_brush_line`].
+///
+/// - `radius`: disc radius in pixels (0 = single pixel, clamped to 64).
+/// - `hardness`: 0.0 (full radial smoothstep falloff) to 1.0 (hard disc).
+/// - `opacity`: 0.0..=1.0 multiplier on ink coverage.
+/// - `spacing`: stamp step as a fraction of radius (clamped to 0.05..=4.0; default 0.25).
+#[derive(Clone, Copy, Debug)]
+pub struct SoftBrush {
+    pub ink_style: u16,
+    pub tone: u8,
+    pub radius: u32,
+    pub hardness: f32,
+    pub opacity: f32,
+    pub spacing: f32,
+}
+
 /// Packed 32-bit dual-channel pixel word.
 ///
 /// Bit layout:
@@ -344,6 +360,115 @@ impl TlvCanvas {
         let radius = brush.radius.min(64);
         for (x, y) in line_points(x0, y0, x1, y1) {
             self.stamp_disc(x, y, radius, Some((brush.ink_style, brush.tone)));
+        }
+    }
+
+    /// Stamp a soft round brush along the segment with radial falloff, opacity, and spacing.
+    ///
+    /// Radius is clamped to 64. Paint already on those pixels stays.
+    /// Returns the number of brush dabs stamped.
+    pub fn draw_soft_brush_line(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        brush: SoftBrush,
+    ) -> usize {
+        let radius = brush.radius.min(64);
+        let hardness = brush.hardness.clamp(0.0, 1.0);
+        let opacity = brush.opacity.clamp(0.0, 1.0);
+        let spacing = brush.spacing.clamp(0.05, 4.0);
+        let base_alpha = (brush.tone as f32 / 255.0) * opacity;
+        if base_alpha <= 0.0 {
+            return 0;
+        }
+
+        let dx = (x1 - x0) as f32;
+        let dy = (y1 - y0) as f32;
+        let dist = (dx * dx + dy * dy).sqrt();
+        let step = (radius.max(1) as f32 * spacing).max(1.0);
+        let steps = if dist <= 0.0 {
+            0usize
+        } else {
+            (dist / step).ceil() as usize
+        };
+
+        let mut dabs = 0usize;
+        for i in 0..=steps {
+            let t = if steps == 0 {
+                0.0
+            } else {
+                i as f32 / steps as f32
+            };
+            let cx = (x0 as f32 + dx * t).round() as i32;
+            let cy = (y0 as f32 + dy * t).round() as i32;
+            self.stamp_soft_disc(cx, cy, radius, brush.ink_style, base_alpha, hardness);
+            dabs = dabs.saturating_add(1);
+        }
+        dabs
+    }
+
+    fn stamp_soft_disc(
+        &mut self,
+        cx: i32,
+        cy: i32,
+        radius: u32,
+        ink_style: u16,
+        base_alpha: f32,
+        hardness: f32,
+    ) {
+        if radius == 0 {
+            if cx >= 0 && cy >= 0 && (cx as u32) < self.width && (cy as u32) < self.height {
+                self.blend_soft_ink(cx as u32, cy as u32, ink_style, base_alpha);
+            }
+            return;
+        }
+        let r = radius as i32;
+        let rf = radius as f32;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let d = ((dx * dx + dy * dy) as f32).sqrt();
+                if d > rf {
+                    continue;
+                }
+                let Some(x) = cx.checked_add(dx) else {
+                    continue;
+                };
+                let Some(y) = cy.checked_add(dy) else {
+                    continue;
+                };
+                if x < 0 || y < 0 || (x as u32) >= self.width || (y as u32) >= self.height {
+                    continue;
+                }
+                let t = d / rf;
+                let falloff = if t <= hardness || hardness >= 1.0 {
+                    1.0
+                } else {
+                    let u = ((t - hardness) / (1.0 - hardness)).clamp(0.0, 1.0);
+                    1.0 - u * u * (3.0 - 2.0 * u)
+                };
+                let alpha = base_alpha * falloff;
+                if alpha > 0.0 {
+                    self.blend_soft_ink(x as u32, y as u32, ink_style, alpha);
+                }
+            }
+        }
+    }
+
+    fn blend_soft_ink(&mut self, x: u32, y: u32, ink_style: u16, src_alpha: f32) {
+        let Ok(prev) = self.get_pixel(x, y) else {
+            return;
+        };
+        let prev_alpha = if prev.ink_style() == ink_style || prev.ink_tone() == 0 {
+            prev.ink_tone() as f32 / 255.0
+        } else {
+            0.0
+        };
+        let combined = (prev_alpha + src_alpha * (1.0 - prev_alpha)).clamp(0.0, 1.0);
+        let tone = (combined * 255.0).round() as u8;
+        if tone > 0 {
+            let _ = self.set_ink(x, y, ink_style, tone);
         }
     }
 
@@ -679,5 +804,51 @@ mod tests {
                 .to_u32(),
             0
         );
+    }
+
+    #[test]
+    fn soft_brush_falls_off_radially_respects_spacing_and_keeps_paint() {
+        let mut canvas = TlvCanvas::new(32, 32);
+        canvas.set_paint(16, 16, 5).unwrap_or(());
+        let dabs = canvas.draw_soft_brush_line(
+            16,
+            16,
+            16,
+            16,
+            SoftBrush {
+                ink_style: 2,
+                tone: 255,
+                radius: 6,
+                hardness: 0.2,
+                opacity: 0.8,
+                spacing: 0.5,
+            },
+        );
+        assert_eq!(dabs, 1);
+        let center = canvas.get_pixel(16, 16).unwrap_or(PackedPixel::EMPTY);
+        let mid = canvas.get_pixel(20, 16).unwrap_or(PackedPixel::EMPTY);
+        let outside = canvas.get_pixel(24, 16).unwrap_or(PackedPixel::EMPTY);
+        assert_eq!(center.ink_style(), 2);
+        assert_eq!(center.paint_style(), 5);
+        assert!(center.ink_tone() > mid.ink_tone());
+        assert!(mid.ink_tone() > 0);
+        assert_eq!(outside.ink_tone(), 0);
+
+        // Wide spacing across a 20px segment with radius 4 (step = 8px -> ceil(20/8)+1 = 4 dabs)
+        let line_dabs = canvas.draw_soft_brush_line(
+            4,
+            4,
+            24,
+            4,
+            SoftBrush {
+                ink_style: 1,
+                tone: 255,
+                radius: 4,
+                hardness: 0.5,
+                opacity: 1.0,
+                spacing: 2.0,
+            },
+        );
+        assert_eq!(line_dabs, 4);
     }
 }

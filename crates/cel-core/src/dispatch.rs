@@ -178,6 +178,28 @@ pub enum Command {
         ink_tone: u8,
         radius: u32,
     },
+    /// Paint a soft round ink stroke with radial falloff, opacity, and spacing (Tier 11.1).
+    DrawSoftStroke {
+        frame: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        ink_style: u16,
+        ink_tone: u8,
+        radius: u32,
+        hardness: f32,
+        opacity: f32,
+        spacing: f32,
+    },
+    /// Export the project's level cels (`paint_<n>`) and palette to an OpenToonz `.tlv` file (Tier 11.3).
+    ExportTlv { path: String },
+    /// Import an OpenToonz `.tlv` file from disk into `paint_<frame_id>` (or `<level_name>_<frame_id>`) and expose on the active shot's character column (Tier 11.3).
+    ImportTlvFile {
+        path: String,
+        level_name: Option<String>,
+        import_palette: bool,
+    },
     /// Clear ink and paint along a disc stroke. `radius` 0 is one pixel.
     EraseStroke {
         frame: u32,
@@ -647,7 +669,14 @@ pub async fn dispatch(cmd: Command) -> Value {
             }
 
             let dist = compute_distance_field(width, height, &mask);
-            let normals = synthesize_normal_map(width, height, &dist, 10.0);
+            let cpu_normals = synthesize_normal_map(width, height, &dist, 10.0);
+            let synth =
+                cel_render::normal_map::synthesize_normal_map_auto(width, height, &dist, 10.0);
+            let normals_match = synth.normals.len() == cpu_normals.len()
+                && synth.normals.iter().zip(cpu_normals.iter()).all(|(a, b)| {
+                    (a.x - b.x).abs() < 1e-4 && (a.y - b.y).abs() < 1e-4 && (a.z - b.z).abs() < 1e-4
+                });
+            let normals = synth.normals;
 
             // Sample lighting on center and edge
             let center_normal = normals
@@ -671,6 +700,9 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "width": width,
                 "height": height,
                 "total_normals": normals.len(),
+                "normal_device": synth.device,
+                "normal_detail": synth.detail,
+                "normal_matches_cpu": normals_match,
                 "center_normal": [center_normal.x, center_normal.y, center_normal.z],
                 "edge_normal": [edge_normal.x, edge_normal.y, edge_normal.z],
                 "lit_center_color": [lit_center.r, lit_center.g, lit_center.b],
@@ -1086,6 +1118,168 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "stroke": [x0, y0, x1, y1]
             })
         }),
+        Command::DrawSoftStroke {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            ink_style,
+            ink_tone,
+            radius,
+            hardness,
+            opacity,
+            spacing,
+        } => with_project(|p| {
+            let (w, h) = (p.width, p.height);
+            let key = scene::cel_key(p, frame);
+            let canvas = p
+                .canvases
+                .entry(key.clone())
+                .or_insert_with(|| TlvCanvas::new(w, h));
+            let dabs = canvas.draw_soft_brush_line(
+                x0,
+                y0,
+                x1,
+                y1,
+                cel_tlv::SoftBrush {
+                    ink_style,
+                    tone: ink_tone,
+                    radius,
+                    hardness,
+                    opacity,
+                    spacing,
+                },
+            );
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": key,
+                "width": w,
+                "height": h,
+                "radius": radius.min(64),
+                "hardness": hardness.clamp(0.0, 1.0),
+                "opacity": opacity.clamp(0.0, 1.0),
+                "spacing": spacing.clamp(0.05, 4.0),
+                "dabs": dabs,
+                "stroke": [x0, y0, x1, y1]
+            })
+        }),
+        Command::ExportTlv { path } => with_project(|p| {
+            let max_idx = p
+                .palette
+                .all_swatches()
+                .iter()
+                .map(|s| s.index as usize)
+                .max()
+                .unwrap_or(0);
+            let mut palette_rgba = vec![[0u8; 4]; max_idx.saturating_add(1)];
+            for s in p.palette.all_swatches() {
+                if let Some(slot) = palette_rgba.get_mut(s.index as usize) {
+                    *slot = [
+                        (s.color.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (s.color.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (s.color.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (s.color.a.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    ];
+                }
+            }
+
+            let mut frame_pairs: Vec<(u32, &TlvCanvas)> = p
+                .canvases
+                .iter()
+                .filter_map(|(k, c)| {
+                    k.strip_prefix("paint_")
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .map(|fid| (fid, c))
+                })
+                .collect();
+            frame_pairs.sort_by_key(|(fid, _)| *fid);
+            if frame_pairs.is_empty() {
+                return json!({
+                    "status": "error",
+                    "error": "no paint_<frame> canvases in active project to export"
+                });
+            }
+
+            let (w, h) = (p.width, p.height);
+            match cel_tlv::legacy_tlv::encode_tlv(w, h, &palette_rgba, &frame_pairs) {
+                Ok(bytes) => {
+                    if let Some(parent) = std::path::Path::new(&path).parent() {
+                        if !parent.as_os_str().is_empty() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                    }
+                    match std::fs::write(&path, &bytes) {
+                        Ok(()) => json!({
+                            "status": "ok",
+                            "path": path,
+                            "width": w,
+                            "height": h,
+                            "frames_exported": frame_pairs.len(),
+                            "palette_swatches": palette_rgba.len(),
+                            "bytes": bytes.len()
+                        }),
+                        Err(e) => json!({ "status": "error", "error": e.to_string() }),
+                    }
+                }
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            }
+        }),
+        Command::ImportTlvFile {
+            path,
+            level_name,
+            import_palette,
+        } => match std::fs::read(&path) {
+            Ok(bytes) => match decode_tlv(&bytes) {
+                Ok(tlv_file) => with_project(|p| {
+                    let prefix = level_name.unwrap_or_else(|| "paint".to_string());
+                    let col = scene::active_shot(p)
+                        .map(|shot| shot.character_column.clone())
+                        .unwrap_or_else(|| "Col_A".to_string());
+                    let frame_count = tlv_file.frames.len();
+                    if import_palette {
+                        for (idx, rgba) in tlv_file.palette.iter().enumerate() {
+                            if idx == 0 || idx > 4095 {
+                                continue;
+                            }
+                            let _ = p.palette.set_swatch(
+                                idx as u16,
+                                format!("TLV_{idx}"),
+                                cel_tlv::ColorRgba::new(
+                                    rgba[0] as f32 / 255.0,
+                                    rgba[1] as f32 / 255.0,
+                                    rgba[2] as f32 / 255.0,
+                                    rgba[3] as f32 / 255.0,
+                                ),
+                                Some("tlv".into()),
+                            );
+                        }
+                    }
+                    if prefix == "paint" {
+                        p.xsheet.ensure_column(&col, "level_a");
+                    }
+                    for (fid, canvas) in tlv_file.frames {
+                        let key = format!("{prefix}_{fid}");
+                        p.canvases.insert(key, canvas);
+                        if prefix == "paint" {
+                            p.xsheet.set_exposure(&col, fid, fid, false);
+                        }
+                    }
+                    json!({
+                        "status": "ok",
+                        "path": path,
+                        "level_name": prefix,
+                        "column": col,
+                        "frames_imported": frame_count,
+                        "palette_swatches": tlv_file.palette.len(),
+                        "canvas_dimensions": [tlv_file.width, tlv_file.height]
+                    })
+                }),
+                Err(e) => json!({ "status": "error", "error": e.to_string() }),
+            },
+            Err(e) => json!({ "status": "error", "error": e.to_string() }),
+        },
         Command::EraseStroke {
             frame,
             x0,
@@ -2523,6 +2717,88 @@ mod tests {
         assert_eq!(scan["canvas_key"], "paint_2");
         assert!(scan["ink_pixels"].as_u64().unwrap_or(0) > 0, "{scan}");
         let _ = std::fs::remove_file(png);
+    }
+
+    #[tokio::test]
+    async fn test_tier11_soft_brush_and_tlv_roundtrip() {
+        let _guard = test_lock().lock().await;
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let tlv_path = dir.join(format!("celcraft-t11-{pid}.tlv"));
+        let tlv_s = tlv_path.to_string_lossy().to_string();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Tier11".into(),
+            width: 48,
+            height: 36,
+            fps: 24.0,
+        })
+        .await;
+        let soft = dispatch(Command::DrawSoftStroke {
+            frame: 1,
+            x0: 12,
+            y0: 12,
+            x1: 28,
+            y1: 12,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 5,
+            hardness: 0.25,
+            opacity: 0.85,
+            spacing: 0.5,
+        })
+        .await;
+        assert_eq!(soft["status"], "ok");
+        assert!(soft["dabs"].as_u64().unwrap_or(0) >= 2);
+
+        let center = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 12,
+            y: 12,
+        })
+        .await;
+        let edge = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 12,
+            y: 16,
+        })
+        .await;
+        assert!(center["ink_tone"].as_u64().unwrap_or(0) > edge["ink_tone"].as_u64().unwrap_or(0));
+
+        let exported = dispatch(Command::ExportTlv {
+            path: tlv_s.clone(),
+        })
+        .await;
+        assert_eq!(exported["status"], "ok", "{exported}");
+        assert_eq!(exported["frames_exported"], 1);
+        assert!(exported["bytes"].as_u64().unwrap_or(0) > 18);
+
+        // Fresh project, import the .tlv back in, verify pixels survive round-trip.
+        let _ = dispatch(Command::ProjectNew {
+            name: "Tier11Import".into(),
+            width: 48,
+            height: 36,
+            fps: 24.0,
+        })
+        .await;
+        let imported = dispatch(Command::ImportTlvFile {
+            path: tlv_s.clone(),
+            level_name: None,
+            import_palette: true,
+        })
+        .await;
+        assert_eq!(imported["status"], "ok", "{imported}");
+        assert_eq!(imported["frames_imported"], 1);
+        let reloaded = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 12,
+            y: 12,
+        })
+        .await;
+        assert_eq!(reloaded["ink_style"], center["ink_style"]);
+        assert_eq!(reloaded["ink_tone"], center["ink_tone"]);
+
+        let _ = std::fs::remove_file(tlv_path);
     }
 
     #[tokio::test]

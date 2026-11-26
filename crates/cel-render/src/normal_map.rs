@@ -209,6 +209,36 @@ pub fn synthesize_normal_map(
     normals
 }
 
+/// Normal-map synthesis result carrying the execution device (`gpu` or `cpu`).
+#[derive(Clone, Debug)]
+pub struct NormalMapSynthesis {
+    pub normals: Vec<SurfaceNormal>,
+    pub device: String,
+    pub detail: String,
+}
+
+/// Synthesize surface normals on the GPU compute shader when an adapter is available,
+/// falling back to [`synthesize_normal_map`] on the CPU otherwise.
+pub fn synthesize_normal_map_auto(
+    width: usize,
+    height: usize,
+    dist: &[f32],
+    max_height: f32,
+) -> NormalMapSynthesis {
+    match crate::gpu::try_normal_map(width, height, dist, max_height) {
+        Ok((normals, name)) => NormalMapSynthesis {
+            normals,
+            device: "gpu".into(),
+            detail: name,
+        },
+        Err(reason) => NormalMapSynthesis {
+            normals: synthesize_normal_map(width, height, dist, max_height),
+            device: "cpu".into(),
+            detail: reason,
+        },
+    }
+}
+
 /// Apply dynamic 3D rim lighting and directional diffuse lighting to a flat cel pixel.
 pub fn apply_cel_lighting(
     base_color: ColorRgba,
@@ -257,6 +287,17 @@ mod tests {
 
         // Center pixel (5, 5) should have higher distance than border (3, 3)
         assert!(dist[5 * width + 5] > dist[3 * width + 3]);
+
+        let normals = synthesize_normal_map(width, height, &dist, 10.0);
+        assert_eq!(normals.len(), 100);
+        let auto = synthesize_normal_map_auto(width, height, &dist, 10.0);
+        assert_eq!(auto.normals.len(), normals.len());
+        assert!(auto.device == "gpu" || auto.device == "cpu");
+        for (a, b) in auto.normals.iter().zip(normals.iter()) {
+            assert!((a.x - b.x).abs() < 1e-4, "nx mismatch: {} vs {}", a.x, b.x);
+            assert!((a.y - b.y).abs() < 1e-4, "ny mismatch: {} vs {}", a.y, b.y);
+            assert!((a.z - b.z).abs() < 1e-4, "nz mismatch: {} vs {}", a.z, b.z);
+        }
 
         let normals = synthesize_normal_map(width, height, &dist, 5.0);
         assert_eq!(normals.len(), 100);

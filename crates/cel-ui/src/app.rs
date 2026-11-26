@@ -103,8 +103,15 @@ pub struct CelApp {
     stroke_raw: Option<Pos2>,
     last_fill_uv: Option<(f32, f32)>,
     brush_radius: u32,
+    brush_hardness: f32,
+    brush_opacity: f32,
     ink_style: u16,
     paint_style: u16,
+    // Tier 12.2: Window menu panel visibility
+    show_toolbox: bool,
+    show_palette: bool,
+    show_stage: bool,
+    show_xsheet: bool,
     undo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     redo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     save_path: String,
@@ -217,8 +224,14 @@ impl Default for CelApp {
             stroke_raw: None,
             last_fill_uv: None,
             brush_radius: 3,
+            brush_hardness: 1.0,
+            brush_opacity: 1.0,
             ink_style: 1,
             paint_style: 2,
+            show_toolbox: true,
+            show_palette: true,
+            show_stage: true,
+            show_xsheet: true,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             save_path: "demo-output/project.celcraft".into(),
@@ -311,9 +324,27 @@ impl CelApp {
             self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
             self.paint_frame = self.current_frame;
         }
+        let soft = !erase
+            && self.selected_tool != "Tape"
+            && (self.brush_hardness < 0.99 || self.brush_opacity < 0.99);
         if let Some(pc) = self.paint.as_mut() {
             if erase {
                 pc.erase_brush_line(lx, ly, cx, cy, preview_r);
+            } else if soft {
+                pc.draw_soft_brush_line(
+                    lx,
+                    ly,
+                    cx,
+                    cy,
+                    cel_tlv::SoftBrush {
+                        ink_style: self.ink_style,
+                        tone: ink_tone,
+                        radius: preview_r,
+                        hardness: self.brush_hardness,
+                        opacity: self.brush_opacity,
+                        spacing: 0.25,
+                    },
+                );
             } else {
                 pc.draw_brush_line(
                     lx,
@@ -344,6 +375,20 @@ impl CelApp {
                 x1,
                 y1,
                 radius: project_r,
+            });
+        } else if soft {
+            let _ = self.engine(Command::DrawSoftStroke {
+                frame: self.current_frame,
+                x0,
+                y0,
+                x1,
+                y1,
+                ink_style: self.ink_style,
+                ink_tone,
+                radius: project_r,
+                hardness: self.brush_hardness,
+                opacity: self.brush_opacity,
+                spacing: 0.25,
             });
         } else {
             let _ = self.engine(Command::DrawStroke {
@@ -2055,7 +2100,34 @@ impl eframe::App for CelApp {
                         let _ = self.engine(Command::ExportTnz);
                         ui.close();
                     }
+                    if ui.button("Export Toonz Level (.tlv)...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Toonz Level", &["tlv"])
+                            .set_file_name("level.tlv")
+                            .save_file()
+                        {
+                            let path_s = path.to_string_lossy().to_string();
+                            let _ = self.engine(Command::ExportTlv { path: path_s });
+                        }
+                        ui.close();
+                    }
                     if ui.button("Import Toonz Level (.tlv)...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Toonz Level", &["tlv"])
+                            .pick_file()
+                        {
+                            let path_s = path.to_string_lossy().to_string();
+                            let _ = self.engine(Command::ImportTlvFile {
+                                path: path_s,
+                                level_name: None,
+                                import_palette: true,
+                            });
+                            self.preview_loaded_frame = 0;
+                            self.load_stage_preview();
+                        }
+                        ui.close();
+                    }
+                    if ui.button("Import Sample TLV Fixture").clicked() {
                         let hex: String = SAMPLE_TLV.iter().map(|b| format!("{:02X}", b)).collect();
                         let _ = self.engine(Command::ImportTlv {
                             level_name: "SampleLevel".into(),
@@ -2415,30 +2487,62 @@ impl eframe::App for CelApp {
                 // 7. Window Menu
                 ui.menu_button("Window", |ui| {
                     if ui.button("Reset Panel Layout").clicked() {
-                        self.status_text = "Reset layout to default workstation docking".into();
+                        self.show_toolbox = true;
+                        self.show_palette = true;
+                        self.show_stage = true;
+                        self.show_xsheet = true;
+                        self.zoom = 1.0;
+                        self.status_text = "Reset layout to default workstation panels".into();
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Toolbox").clicked() {
-                        self.status_text = "Toggled Toolbox".into();
-                        ui.close();
+                    if ui.checkbox(&mut self.show_toolbox, "Toolbox").changed() {
+                        self.status_text = if self.show_toolbox {
+                            "Shown Toolbox".into()
+                        } else {
+                            "Hidden Toolbox".into()
+                        };
                     }
-                    if ui.button("Stage Viewport").clicked() {
-                        self.status_text = "Toggled Stage Viewport".into();
-                        ui.close();
+                    if ui
+                        .checkbox(&mut self.show_palette, "Palette Studio")
+                        .changed()
+                    {
+                        self.status_text = if self.show_palette {
+                            "Shown Palette Studio".into()
+                        } else {
+                            "Hidden Palette Studio".into()
+                        };
                     }
-                    if ui.button("Spreadsheet X-Sheet").clicked() {
-                        self.status_text = "Toggled X-Sheet".into();
-                        ui.close();
+                    if ui
+                        .checkbox(&mut self.show_stage, "Stage Viewport")
+                        .changed()
+                    {
+                        self.status_text = if self.show_stage {
+                            "Shown Stage Viewport".into()
+                        } else {
+                            "Hidden Stage Viewport".into()
+                        };
                     }
-                    if ui.button("Palette Studio").clicked() {
-                        self.status_text = "Toggled Palette Studio".into();
-                        ui.close();
+                    if ui
+                        .checkbox(&mut self.show_xsheet, "Spreadsheet X-Sheet")
+                        .changed()
+                    {
+                        self.status_text = if self.show_xsheet {
+                            "Shown X-Sheet".into()
+                        } else {
+                            "Hidden X-Sheet".into()
+                        };
                     }
                     ui.separator();
-                    if ui.button("AI Chat Dock (Ctrl+J)").clicked() {
-                        self.chat_dock.open = !self.chat_dock.open;
-                        ui.close();
+                    if ui
+                        .checkbox(&mut self.chat_dock.open, "AI Chat Dock (Ctrl+J)")
+                        .changed()
+                    {
+                        self.status_text = if self.chat_dock.open {
+                            "Opened AI Chat Dock".into()
+                        } else {
+                            "Closed AI Chat Dock".into()
+                        };
                     }
                 });
 
@@ -2543,90 +2647,130 @@ impl eframe::App for CelApp {
             });
         });
 
+        // Ctrl + mouse wheel zoom (Craft Fleet standard)
+        let ctrl_scroll = ui.ctx().input(|i| {
+            if i.modifiers.ctrl {
+                i.smooth_scroll_delta.y
+            } else {
+                0.0
+            }
+        });
+        if ctrl_scroll.abs() > 0.1 {
+            let factor = if ctrl_scroll > 0.0 { 1.1 } else { 1.0 / 1.1 };
+            self.zoom = (self.zoom * factor).clamp(0.25, 4.0);
+        }
+
         // Left sidebar: Palette Studio & Tools
-        egui::Panel::left("palette_studio")
-            .default_size(260.0)
-            .show(ui, |ui| {
-                ui.heading("Toolbox");
-                ui.horizontal_wrapped(|ui| {
-                    for tool in &["Pen", "Bucket", "Tape", "Picker", "Eraser"] {
-                        if ui
-                            .selectable_label(self.selected_tool == *tool, *tool)
-                            .clicked()
-                        {
-                            self.selected_tool = (*tool).into();
-                            self.status_text = format!("Selected Tool: {tool}");
-                        }
-                    }
-                });
-
-                ui.add_space(4.0);
-                ui.add(egui::Slider::new(&mut self.brush_radius, 0..=12).text("Brush radius"));
-                ui.label(format!(
-                    "Ink #{}   Paint #{}",
-                    self.ink_style, self.paint_style
-                ));
-                ui.checkbox(&mut self.autogap_enabled, "Directional Autogap");
-                ui.checkbox(
-                    &mut self.normal_map_enabled,
-                    "2.5D Rim Lighting (Normal Maps)",
-                );
-                ui.checkbox(&mut self.lip_sync_active, "LPC Lip-Sync Tracks");
-
-                ui.separator();
-                ui.heading("Onion Skinning");
-                ui.checkbox(&mut self.onion_skin_enabled, "Enable Onion Skinning");
-                if self.onion_skin_enabled {
-                    ui.horizontal(|ui| {
-                        ui.label("Backward:");
-                        ui.add(egui::DragValue::new(&mut self.onion_backward_frames).range(1..=5));
-                        ui.label("Forward:");
-                        ui.add(egui::DragValue::new(&mut self.onion_forward_frames).range(0..=3));
-                    });
-                }
-
-                ui.separator();
-                ui.heading("Palette Studio");
-                ui.horizontal(|ui| {
-                    ui.label(format!("Swatches: {}", self.swatches.len()));
-                    if self.isolated_swatch.is_some() && ui.button("Clear Isolate").clicked() {
-                        self.isolated_swatch = None;
-                        self.status_text = "Cleared swatch isolation mode".into();
-                    }
-                });
-                ui.separator();
-
-                for s in &mut self.swatches {
-                    let is_isolated = self.isolated_swatch == Some(s.index);
-                    ui.group(|ui| {
-                        ui.horizontal(|ui| {
-                            let mut rgb = [s.color.r(), s.color.g(), s.color.b()];
-                            if ui.color_edit_button_srgb(&mut rgb).changed() {
-                                s.color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                                self.status_text =
-                                    format!("Recolored swatch #{}: {}", s.index, s.name);
-                            }
-                            ui.label(RichText::new(format!("{}: {}", s.index, s.name)).strong());
-                            if ui
-                                .button(if is_isolated { "Un-Isolate" } else { "Isolate" })
-                                .clicked()
-                            {
-                                if is_isolated {
-                                    self.isolated_swatch = None;
-                                    self.status_text = "Cleared isolate mode".into();
-                                } else {
-                                    self.isolated_swatch = Some(s.index);
-                                    self.status_text =
-                                        format!("Isolated Swatch #{}: {}", s.index, s.name);
+        if self.show_toolbox || self.show_palette {
+            egui::Panel::left("palette_studio")
+                .default_size(260.0)
+                .show(ui, |ui| {
+                    if self.show_toolbox {
+                        ui.heading("Toolbox");
+                        ui.horizontal_wrapped(|ui| {
+                            for tool in &["Pen", "Bucket", "Tape", "Picker", "Eraser"] {
+                                if ui
+                                    .selectable_label(self.selected_tool == *tool, *tool)
+                                    .clicked()
+                                {
+                                    self.selected_tool = (*tool).into();
+                                    self.status_text = format!("Selected Tool: {tool}");
                                 }
                             }
                         });
-                    });
-                }
-            });
+
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::Slider::new(&mut self.brush_radius, 0..=12).text("Brush radius"),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.brush_hardness, 0.0..=1.0).text("Hardness"),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.brush_opacity, 0.05..=1.0).text("Opacity"),
+                        );
+                        ui.label(format!(
+                            "Ink #{}   Paint #{}",
+                            self.ink_style, self.paint_style
+                        ));
+                        ui.checkbox(&mut self.autogap_enabled, "Directional Autogap");
+                        ui.checkbox(
+                            &mut self.normal_map_enabled,
+                            "2.5D Rim Lighting (Normal Maps)",
+                        );
+                        ui.checkbox(&mut self.lip_sync_active, "LPC Lip-Sync Tracks");
+
+                        ui.separator();
+                        ui.heading("Onion Skinning");
+                        ui.checkbox(&mut self.onion_skin_enabled, "Enable Onion Skinning");
+                        if self.onion_skin_enabled {
+                            ui.horizontal(|ui| {
+                                ui.label("Backward:");
+                                ui.add(
+                                    egui::DragValue::new(&mut self.onion_backward_frames)
+                                        .range(1..=5),
+                                );
+                                ui.label("Forward:");
+                                ui.add(
+                                    egui::DragValue::new(&mut self.onion_forward_frames)
+                                        .range(0..=3),
+                                );
+                            });
+                        }
+                    }
+
+                    if self.show_toolbox && self.show_palette {
+                        ui.separator();
+                    }
+                    if self.show_palette {
+                        ui.heading("Palette Studio");
+                        ui.horizontal(|ui| {
+                            ui.label(format!("Swatches: {}", self.swatches.len()));
+                            if self.isolated_swatch.is_some()
+                                && ui.button("Clear Isolate").clicked()
+                            {
+                                self.isolated_swatch = None;
+                                self.status_text = "Cleared swatch isolation mode".into();
+                            }
+                        });
+                        ui.separator();
+
+                        for s in &mut self.swatches {
+                            let is_isolated = self.isolated_swatch == Some(s.index);
+                            ui.group(|ui| {
+                                ui.horizontal(|ui| {
+                                    let mut rgb = [s.color.r(), s.color.g(), s.color.b()];
+                                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                                        s.color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                                        self.status_text =
+                                            format!("Recolored swatch #{}: {}", s.index, s.name);
+                                    }
+                                    ui.label(
+                                        RichText::new(format!("{}: {}", s.index, s.name)).strong(),
+                                    );
+                                    if ui
+                                        .button(if is_isolated { "Un-Isolate" } else { "Isolate" })
+                                        .clicked()
+                                    {
+                                        if is_isolated {
+                                            self.isolated_swatch = None;
+                                            self.status_text = "Cleared isolate mode".into();
+                                        } else {
+                                            self.isolated_swatch = Some(s.index);
+                                            self.status_text =
+                                                format!("Isolated Swatch #{}: {}", s.index, s.name);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
+                });
+        }
 
         // Central Area: Stage Viewport (top) and Virtualized Spreadsheet X-Sheet (bottom)
         ui.vertical(|ui| {
+            if self.show_stage {
             ui.heading("Stage Viewport (Evaluator DAG)");
 
             let viewport_height = 270.0;
@@ -2883,6 +3027,7 @@ impl eframe::App for CelApp {
                     });
                 });
             }
+            }
 
             ui.separator();
 
@@ -3004,6 +3149,7 @@ impl eframe::App for CelApp {
             ui.separator();
 
             // Real-Time Virtualized Spreadsheet Exposure Sheet (X-Sheet)
+            if self.show_xsheet {
             ui.horizontal(|ui| {
                 ui.heading("X-Sheet (Spreadsheet Workstation)");
                 ui.label(RichText::new("Hotkeys: [↑/↓] Frame • [K] Keyframe • [H] Hold • [+] Extend • [-] Reduce • [Del] Clear").color(Color32::from_rgb(170, 180, 195)));
@@ -3091,6 +3237,7 @@ impl eframe::App for CelApp {
                     }
                 });
             });
+            }
         });
 
         // Optional right dock: Local-First Ctrl+J AI Chat Dock
@@ -3161,5 +3308,44 @@ impl eframe::App for CelApp {
             crate::welcome::WelcomeAction::EnterWorkspace | crate::welcome::WelcomeAction::None => {
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+
+    #[test]
+    fn headless_panel_layout_and_toggles_render_cleanly() {
+        let mut app = CelApp::default();
+        assert!(app.show_toolbox);
+        assert!(app.show_palette);
+        assert!(app.show_stage);
+        assert!(app.show_xsheet);
+        assert!((app.brush_hardness - 1.0).abs() < 1e-6);
+        assert!((app.brush_opacity - 1.0).abs() < 1e-6);
+
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput::default();
+        let mut out = ctx.run_ui(raw.clone(), |ui| {
+            // Render left sidebar toggle states and central panels without panicking.
+            app.show_toolbox = false;
+            app.show_xsheet = false;
+            if app.show_toolbox || app.show_palette {
+                egui::Panel::left("test_palette").show(ui, |ui| {
+                    ui.heading("Palette Studio");
+                });
+            }
+            ui.label(format!("Zoom: {:.2}", app.zoom));
+        });
+        assert!(!out.shapes.is_empty());
+        out.textures_delta.clear();
+
+        // Reset panel visibility
+        app.show_toolbox = true;
+        app.show_palette = true;
+        app.show_stage = true;
+        app.show_xsheet = true;
+        assert!(app.show_toolbox && app.show_palette && app.show_stage && app.show_xsheet);
     }
 }

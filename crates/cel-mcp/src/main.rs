@@ -324,6 +324,51 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Paint a soft round ink stroke with radial falloff, opacity, and spacing
+    DrawSoftStroke {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        x0: i32,
+        #[arg(long)]
+        y0: i32,
+        #[arg(long)]
+        x1: i32,
+        #[arg(long)]
+        y1: i32,
+        #[arg(long, default_value_t = 1)]
+        ink_style: u16,
+        #[arg(long, default_value_t = 255)]
+        ink_tone: u8,
+        #[arg(long, default_value_t = 4)]
+        radius: u32,
+        #[arg(long, default_value_t = 0.5)]
+        hardness: f32,
+        #[arg(long, default_value_t = 1.0)]
+        opacity: f32,
+        #[arg(long, default_value_t = 0.25)]
+        spacing: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export the project's paint_<n> cels and palette to an OpenToonz .tlv file
+    ExportTlv {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import an OpenToonz .tlv file from disk into paint_<frame> cels
+    ImportTlvFile {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        level_name: Option<String>,
+        #[arg(long, default_value_t = true)]
+        import_palette: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Clear ink and paint along a disc stroke
     EraseStroke {
         #[arg(long)]
@@ -1022,6 +1067,52 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             print_output(&result, json);
+        }
+        Cmd::DrawSoftStroke {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            ink_style,
+            ink_tone,
+            radius,
+            hardness,
+            opacity,
+            spacing,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::DrawSoftStroke {
+                frame,
+                x0,
+                y0,
+                x1,
+                y1,
+                ink_style,
+                ink_tone,
+                radius,
+                hardness,
+                opacity,
+                spacing,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExportTlv { path, json } => {
+            let res = rt().block_on(dispatch(Command::ExportTlv { path }));
+            print_output(&res, json);
+        }
+        Cmd::ImportTlvFile {
+            path,
+            level_name,
+            import_palette,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ImportTlvFile {
+                path,
+                level_name,
+                import_palette,
+            }));
+            print_output(&res, json);
         }
         Cmd::EraseStroke {
             frame,

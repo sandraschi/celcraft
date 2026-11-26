@@ -503,6 +503,60 @@ fn tools() -> &'static [Tool] {
             }),
         },
         Tool {
+            name: "cel_draw_soft_stroke",
+            description: "Paint a soft round ink stroke with radial falloff (hardness), opacity, and stamp spacing onto a frame cel.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "x0": { "type": "integer", "description": "Start X" },
+                "y0": { "type": "integer", "description": "Start Y" },
+                "x1": { "type": "integer", "description": "End X" },
+                "y1": { "type": "integer", "description": "End Y" },
+                "ink_style": { "type": "integer", "description": "Palette ink index (default 1)" },
+                "ink_tone": { "type": "integer", "description": "Ink coverage 0-255 (default 255)" },
+                "radius": { "type": "integer", "description": "Disc radius in pixels (default 4, clamped to 64)" },
+                "hardness": { "type": "number", "description": "Edge hardness 0.0 (soft) to 1.0 (hard), default 0.5" },
+                "opacity": { "type": "number", "description": "Brush opacity 0.0..1.0, default 1.0" },
+                "spacing": { "type": "number", "description": "Stamp spacing as fraction of radius (0.05..4.0), default 0.25" }
+            }), &["frame", "x0", "y0", "x1", "y1"]),
+            build: |a| Ok(Command::DrawSoftStroke {
+                frame: req_u32(a, "frame")?,
+                x0: req_i32(a, "x0")?,
+                y0: req_i32(a, "y0")?,
+                x1: req_i32(a, "x1")?,
+                y1: req_i32(a, "y1")?,
+                ink_style: req_u32(a, "ink_style").unwrap_or(1) as u16,
+                ink_tone: req_u32(a, "ink_tone").unwrap_or(255) as u8,
+                radius: opt_u32(a, "radius")?.unwrap_or(4),
+                hardness: opt_f32(a, "hardness")?.unwrap_or(0.5),
+                opacity: opt_f32(a, "opacity")?.unwrap_or(1.0),
+                spacing: opt_f32(a, "spacing")?.unwrap_or(0.25),
+            }),
+        },
+        Tool {
+            name: "cel_export_tlv",
+            description: "Export the active project's paint_<n> cels and palette to an OpenToonz .tlv binary level file on disk.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Output .tlv file path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ExportTlv {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_import_tlv_file",
+            description: "Import an OpenToonz .tlv file from disk into paint_<frame> cels and expose them on the active shot's character column.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Input .tlv file path" },
+                "level_name": { "type": "string", "description": "Optional level prefix (default: paint)" },
+                "import_palette": { "type": "boolean", "description": "Import TLV palette swatches into the project (default: false)" }
+            }), &["path"]),
+            build: |a| Ok(Command::ImportTlvFile {
+                path: req_str(a, "path")?,
+                level_name: opt_str(a, "level_name")?,
+                import_palette: opt_bool(a, "import_palette")?,
+            }),
+        },
+        Tool {
             name: "cel_erase_stroke",
             description: "Clear ink and paint along a disc stroke on a frame cel. Radius 0 is one pixel.",
             schema: || obj(json!({

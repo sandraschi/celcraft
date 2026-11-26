@@ -82,6 +82,52 @@ fn parallax(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
+/// 3x3 Sobel normal-map synthesis from a distance field. Matches `normal_map::synthesize_normal_map`.
+const NORMAL_SHADER: &str = r#"
+struct Params {
+    width: u32,
+    height: u32,
+    count: u32,
+    factor: f32,
+}
+
+@group(0) @binding(0) var<storage, read> dist_in: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out_normals: array<vec4<f32>>;
+@group(0) @binding(2) var<uniform> params: Params;
+
+fn sample_d(x: u32, y: u32) -> f32 {
+    return dist_in[y * params.width + x];
+}
+
+@compute @workgroup_size(64)
+fn normal_map(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= params.count || params.width == 0u) {
+        return;
+    }
+    let x = i % params.width;
+    let y = i / params.width;
+    if (x == 0u || y == 0u || x + 1u >= params.width || y + 1u >= params.height) {
+        out_normals[i] = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+        return;
+    }
+    let gx = (sample_d(x + 1u, y - 1u) + 2.0 * sample_d(x + 1u, y) + sample_d(x + 1u, y + 1u))
+        - (sample_d(x - 1u, y - 1u) + 2.0 * sample_d(x - 1u, y) + sample_d(x - 1u, y + 1u));
+    let gy = (sample_d(x - 1u, y + 1u) + 2.0 * sample_d(x, y + 1u) + sample_d(x + 1u, y + 1u))
+        - (sample_d(x - 1u, y - 1u) + 2.0 * sample_d(x, y - 1u) + sample_d(x + 1u, y - 1u));
+    let nx = -gx * params.factor;
+    let ny = -gy * params.factor;
+    let nz_sq = 1.0 - (nx * nx + ny * ny);
+    let nz = select(0.1, sqrt(nz_sq), nz_sq > 0.0);
+    let len = sqrt(nx * nx + ny * ny + nz * nz);
+    if (len > 1e-6) {
+        out_normals[i] = vec4<f32>(nx / len, ny / len, nz / len, 0.0);
+    } else {
+        out_normals[i] = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+    }
+}
+"#;
+
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -89,6 +135,8 @@ struct Gpu {
     over_layout: wgpu::BindGroupLayout,
     parallax_pipeline: wgpu::ComputePipeline,
     parallax_layout: wgpu::BindGroupLayout,
+    normal_pipeline: wgpu::ComputePipeline,
+    normal_layout: wgpu::BindGroupLayout,
     name: String,
 }
 
@@ -335,6 +383,25 @@ fn open_gpu() -> Result<Gpu, String> {
         "parallax",
         &parallax_layout,
     );
+    let normal_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("celcraft-normal-map"),
+        source: wgpu::ShaderSource::Wgsl(NORMAL_SHADER.into()),
+    });
+    let normal_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("celcraft-normal-map"),
+        entries: &[
+            storage_entry(0, true),
+            storage_entry(1, false),
+            uniform_entry(2),
+        ],
+    });
+    let normal_pipeline = compute_pipeline(
+        &device,
+        "celcraft-normal-map",
+        &normal_shader,
+        "normal_map",
+        &normal_layout,
+    );
     Ok(Gpu {
         device,
         queue,
@@ -342,6 +409,8 @@ fn open_gpu() -> Result<Gpu, String> {
         over_layout,
         parallax_pipeline,
         parallax_layout,
+        normal_pipeline,
+        normal_layout,
         name: format!("{} / {:?}", info.name, info.backend),
     })
 }
@@ -472,6 +541,119 @@ pub(crate) fn try_parallax(
     gpu.queue.submit(Some(encoder.finish()));
     let rgba = read_mapped(&gpu.device, &staging, pixels)?;
     Ok((rgba, gpu.name.clone()))
+}
+
+/// GPU 3x3 Sobel normal-map synthesis from a distance field.
+pub(crate) fn try_normal_map(
+    width: usize,
+    height: usize,
+    dist: &[f32],
+    max_height: f32,
+) -> Result<(Vec<crate::normal_map::SurfaceNormal>, String), String> {
+    let pixels = width.saturating_mul(height);
+    if pixels == 0 || width == 0 {
+        return Err("nothing to synthesize".into());
+    }
+    let guard = gpu_state()?;
+    let Some(Slot::Ready(gpu)) = guard.as_ref() else {
+        return Err("gpu slot was empty".into());
+    };
+    let in_bytes_len = padded_bytes(pixels);
+    let mut in_bytes = vec![0u8; in_bytes_len];
+    for i in 0..pixels {
+        let v = dist.get(i).copied().unwrap_or(0.0);
+        let b = i.saturating_mul(4);
+        if let Some(slot) = in_bytes.get_mut(b..b + 4) {
+            slot.copy_from_slice(&v.to_le_bytes());
+        }
+    }
+    let out_bytes_len = (pixels.saturating_mul(16).max(16)).div_ceil(256) * 256;
+    let dist_buf = buffer_init(&gpu.device, &in_bytes, wgpu::BufferUsages::STORAGE);
+    let out_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("celcraft-normal-out"),
+        size: out_bytes_len as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let factor = (1.0 / max_height.max(1.0)).min(1.0);
+    let mut params = [0u8; 16];
+    params[0..4].copy_from_slice(&(width as u32).to_le_bytes());
+    params[4..8].copy_from_slice(&(height as u32).to_le_bytes());
+    params[8..12].copy_from_slice(&(pixels as u32).to_le_bytes());
+    params[12..16].copy_from_slice(&factor.to_le_bytes());
+    let param_buf = buffer_init(&gpu.device, &params, wgpu::BufferUsages::UNIFORM);
+    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("celcraft-normal-map"),
+        layout: &gpu.normal_layout,
+        entries: &[
+            entry(0, &dist_buf),
+            entry(1, &out_buf),
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: param_buf.as_entire_binding(),
+            },
+        ],
+    });
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("celcraft-normal-map"),
+        });
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("celcraft-normal-map"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&gpu.normal_pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        let groups = (pixels as u32).saturating_add(63) / 64;
+        pass.dispatch_workgroups(groups.max(1), 1, 1);
+    }
+    let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("celcraft-normal-read"),
+        size: out_bytes_len as u64,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_buffer_to_buffer(&out_buf, 0, &staging, 0, out_bytes_len as u64);
+    gpu.queue.submit(Some(encoder.finish()));
+
+    let (send, recv) = std::sync::mpsc::channel();
+    staging
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            let _ = send.send(result);
+        });
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|err| err.to_string())?;
+    recv.recv()
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())?;
+    let mapped = staging
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|err| err.to_string())?;
+    let mut normals = Vec::with_capacity(pixels);
+    for i in 0..pixels {
+        let base = i.saturating_mul(16);
+        let read_f32 = |off: usize| -> f32 {
+            f32::from_le_bytes([
+                mapped.get(base + off).copied().unwrap_or(0),
+                mapped.get(base + off + 1).copied().unwrap_or(0),
+                mapped.get(base + off + 2).copied().unwrap_or(0),
+                mapped.get(base + off + 3).copied().unwrap_or(0),
+            ])
+        };
+        normals.push(crate::normal_map::SurfaceNormal {
+            x: read_f32(0),
+            y: read_f32(4),
+            z: read_f32(8),
+        });
+    }
+    drop(mapped);
+    staging.unmap();
+    Ok((normals, gpu.name.clone()))
 }
 
 fn read_mapped(
