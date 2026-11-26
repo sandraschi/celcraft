@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
-**Date:** 2026-11-20
-**Version:** 1.6.0, Tier 9.1 in the working tree
-**Status:** Tier 9 and Tier 10 are in the working tree. Delivery parallaxes when the camera moves and defocuses on the CPU when aperture is above 0.5. Timeline seek and scrub, dialogue mux, project-resolution export, and a shot list are in. Peg holes are not detected. Snapshots, docking, and SAM remain. Next is Tier 11 in `docs/TIERED_PLAN.md`.
+**Date:** 2026-11-27
+**Version:** 1.8.0 (Tiers 1-10 shipped)
+**Status:** Tiers 9 and 10 are committed and released as v1.8.0. Parallel `cargo test --workspace` passes (61 passed, 0 failed, 2 ignored; 63 total). Next is Tier 11 (soft round brush, optional `libmypaint` flag, OpenToonz TLV round-trip) and Tier 12 (`egui_kittest` snapshots, panel show/hide & docking, click-prompted SAM, GPU normal maps) in `docs/TIERED_PLAN.md`.
 
 ---
 

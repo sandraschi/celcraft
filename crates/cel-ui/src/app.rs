@@ -989,10 +989,7 @@ impl CelApp {
         self.preview_loaded_frame = 0;
         self.load_stage_preview();
         self.paint_rev = self.paint_rev.wrapping_add(1);
-        self.status_text = format!(
-            "Drawing {level} on Col_A at frame {}",
-            self.current_frame
-        );
+        self.status_text = format!("Drawing {level} on Col_A at frame {}", self.current_frame);
     }
 
     fn import_scan_file(&mut self, path: String, frame: u32) -> bool {
@@ -1007,7 +1004,10 @@ impl CelApp {
                 .to_string();
             return false;
         }
-        let level = res.get("level_frame").and_then(|v| v.as_u64()).unwrap_or(frame as u64) as u32;
+        let level = res
+            .get("level_frame")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(frame as u64) as u32;
         let ink = res.get("ink_pixels").and_then(|v| v.as_u64()).unwrap_or(0);
         self.exposures.insert((frame, 0), (level, false));
         if frame > self.total_frames {

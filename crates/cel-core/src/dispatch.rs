@@ -320,7 +320,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             "status": "ok",
             "app": "celcraft",
             "version": env!("CARGO_PKG_VERSION"),
-            "tier": "Tier 8: Scene workstation (file dialog, compact cels, paint fill, background plate)",
+            "tier": "Tier 10: Drawing room and timeline composite (brush/eraser/picker, parallax/bokeh, audio seek, multi-shot)",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -1691,7 +1691,7 @@ mod tests {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
         assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
-        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 8"));
+        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 10"));
     }
 
     #[tokio::test]

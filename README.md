@@ -15,28 +15,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
 
 Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH). `-RegisterClients` also registers the MCP exe with the IDEs that are installed. `-Clients cursor,claude-desktop` limits that list. `-Mcpb` installs the Claude Desktop extension bundle.
 
-**Version 1.6.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 1.8.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
 ---
 
-## Status: what is real, what is a shell (v1.6.0)
+## Status: what is real, what is a shell (v1.8.0)
 
-This repo is explicit about the gap between the engine and the desktop UI.
+This repo is explicit about the gap between the engine and the desktop UI (`Implemented`, `Partial`, `Planned`).
 
 | Area | State |
 | :--- | :--- |
-| Rust engine (ink/paint raster, autogap fill, Sauvola binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` parse, multiplane math) | **Real**, unit-tested, zero unsafe |
-| CLI (`cel-mcp <cmd> --json`) and MCP stdio server | **Real**; commands run engine code and return data |
-| `render-animation` | **Real output**: writes PNG frames, assembles MP4/GIF with ffmpeg |
-| Audio & master delivery | **Real (Tier 7):** CPAL playback (worker thread), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR write command, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
-| `render-frame` | Metadata only. Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
-| Project files & ink strokes | **Real.** `.celcraft` save/open. Canvases are base64 RLE. Legacy `pixels` arrays still open. `draw-stroke` writes ink into `paint_<frame>`. `paint-fill` flood-fills the paint channel. |
-| Background plate and character cel | **Real (Tier 8.5).** PNG import (`import-plate`) stores a plate at a 640px long edge. The stage draws it under the cel. An X-sheet hold on `Col_A` shows that level frame. One default shot, `Shot 01`. |
-| Character cutout | **Real.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses the corner color. `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`) from `%LOCALAPPDATA%\CelCraft\models\isnetis.onnx`. `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`) from `birefnet-toonout-fp16.onnx` in that same cache, DirectML first. The stage keeps the figure and fades the field. `trace-contour` writes 1-pixel ink. SAM is not in this build. |
-| Desktop UI (`cel-ui`) | **Wired.** File Open / Save As / Open Recent use a native dialog. Open rebuilds the stage preview, keeping ink lines. Seed Preset loads Ghibli, Neo-Tokyo, or OVA Mecha Cockpit through `DemoScene`. The Pen draws 1-pixel links. On Windows, any active digitizer that Windows Ink reports as a pen varies ink coverage. A mouse or a capacitive screen stays solid. Width stays 1 pixel. Bucket fills the stage. Tape, Picker, and Eraser only change the tool label. `K` / `H` / `+` / `-` / `Delete` write the X-sheet. The Window menu sets a status line and does not hide panels. |
-| Delivery | **Scene composite.** PNG, EXR, and ProRes draw the plate and the character cel over the meadow. The over-blend is a Dx12 compute shader when an adapter is present, and the same integer blend on the CPU otherwise. `render-animation` reports `composite_device`. An empty project still exports the meadow. Parallax resample uses the same Dx12 split. Delivery frames are not parallaxed. Bokeh stays on the CPU. |
+| Rust engine (ink/paint raster, brush/eraser/picker, autogap fill, Sauvola binarize, peg warp, normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` parse, multiplane math) | **Implemented**, unit-tested (63 workspace tests), zero unsafe |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (52 tools) | **Implemented**; commands run engine code and return JSON |
+| `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
+| Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
+| `render-frame` | **Partial (metadata only).** Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
+| Project files & drawing room | **Implemented (Tier 8 + Tier 9).** `.celcraft` save/open with base64 RLE canvases (legacy `pixels` arrays still open). `draw-stroke` (with brush radius), `erase-stroke`, `sample-cel`, `paint-fill`, `new-drawing`, and `import-scan` (Sauvola). |
+| Background plate, character cel & multi-shot | **Implemented (Tier 8.5 + Tier 10.5).** PNG import (`import-plate`) stores a plate at 640px long edge. X-sheet hold on the active shot's character column (`Col_A` default) selects the level frame. Shots can be added, renamed, and selected (`Shot 01` default). |
+| Character cutout | **Partial.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses corner color; `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`); `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`, DirectML first). `trace-contour` writes 1-pixel ink. Click-prompted SAM is **Planned** (Tier 12). |
+| Desktop UI (`cel-ui`) | **Partial (wired workstation).** File Open / Save As / Open Recent, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer on Pen/Eraser), Picker, Bucket, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, and multi-shot controls. Window menu panel show/hide/docking and `egui_kittest` golden snapshots are **Planned** (Tier 12). |
+| Delivery | **Implemented (Tier 8.6 + Tier 10).** PNG, EXR, and ProRes composite plate and cel over meadow at project resolution, applying Dx12/CPU multiplane parallax when camera moves and CPU bokeh when aperture > 0.5 (capped at 4 px). `render-animation` reports `composite_device`. |
 
 ### See a real animation now
 
@@ -89,7 +89,11 @@ The unimplemented pieces are planned work, not dropped scope. See `docs/TIERED_P
 - **Tier 8.6, started.** The plate/cel over-blend and the multiplane parallax resample are wgpu compute shaders and match the CPU pixels (RTX 4090, Dx12, on this machine). Bokeh stays on the CPU. Snapshots, docking, and scrub are 8.7-8.9.
 - **Tier 8.10: DONE in 1.6.0, weight-free.** `CutoutCharacter` and `TraceContour` (CLI, MCP, File menu). Runner name `foreground-v1`. A plain field and one figure separate. A crowd, or a figure that fills every corner, does not.
 - **Tier 8.11: ISNet ONNX is in.** Same command, `--runner isnet`. Weights stay in the user cache and are not in git or the installer. A debug run on one character still took about a minute.
-- **Tier 8.12, started.** `--runner toonout` runs BiRefNet ToonOut through ONNX Runtime. DirectML loaded on this machine (`cutout_device` `directml`). Weights stay in the user cache. On one collage still the mask kept the painted plate, not a tight figure. A click-prompted SAM is the rest of 8.12.
+- **Tier 8.12, started.** `--runner toonout` runs BiRefNet ToonOut through ONNX Runtime. DirectML loaded on this machine (`cutout_device` `directml`). Weights stay in the user cache. On one collage still the mask kept the painted plate, not a tight figure. A click-prompted SAM is moved to Tier 12.
+- **Tier 9 (Drawing room): DONE in 1.8.0.** Variable brush radius, `EraseStroke`, `SampleCel` picker, solid-ink Tape bridge, pen-pressure radius scaling, lazy stabilizer (0.42), real `NewDrawing` level frames, native file dialogs for dialogue WAV and Sauvola scan ingest (`ImportScan`).
+- **Tier 10 (Timeline composite): DONE in 1.8.0.** Delivery parallax + CPU bokeh, timeline audio seek/scrub, dialogue WAV muxing, project-resolution exports, multi-shot list, 52 MCP tools.
+- **Tier 11 (Soft brush & OpenToonz TLV round-trip): PLANNED.**
+- **Tier 12 (Golden snapshots, panel docking, click-prompted SAM, GPU normal maps): PLANNED.**
 
 ---
 
@@ -103,7 +107,7 @@ crates/
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
 |-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (42 tools)
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (52 tools)
 |-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/

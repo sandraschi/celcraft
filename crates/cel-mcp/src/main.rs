@@ -639,7 +639,11 @@ fn encode_video(dir: &str, fps: f32, width: u32, dialogue: Option<&str>) -> Valu
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if ok { Some(mixed) } else { None }
+        if ok {
+            Some(mixed)
+        } else {
+            None
+        }
     });
 
     serde_json::json!({
