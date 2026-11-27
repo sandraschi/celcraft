@@ -38,12 +38,12 @@ pub struct ChatDockState {
 impl Default for ChatDockState {
     fn default() -> Self {
         Self {
-            open: false,
+            open: true,
             maximized: false,
             input: String::new(),
             messages: vec![ChatMessage {
                 role: "assistant",
-                content: "CelCraft Local Studio Assistant (100% offline, 0 sockets).\nAsk about ink-and-paint, X-sheet timing, LPC lip-sync, OpenEXR/ProRes export, or bundled skills. Try:\n• \"status\"\n• \"palette\"\n• \"xsheet\"\n• \"cas\"\n• \"how do I export video?\"".into(),
+                content: "CelCraft Studio Assistant (hidable right sidebar, Ctrl+J).\nAsk about ink-and-paint, X-sheet timing, Shinkai Post-FX, LPC lip-sync, OpenEXR/ProRes export, or bundled skills. Try:\n- \"status\"\n- \"palette\"\n- \"xsheet\"\n- \"cas\"\n- \"how do I export video?\"".into(),
                 snippet: None,
             }],
         }
@@ -51,6 +51,20 @@ impl Default for ChatDockState {
 }
 
 impl ChatDockState {
+    pub fn send_external_prompt(
+        &mut self,
+        prompt: String,
+        rt: Option<&Runtime>,
+        ctx_info: &ChatContext<'_>,
+    ) {
+        self.open = true;
+        self.messages.push(ChatMessage {
+            role: "user",
+            content: prompt.clone(),
+            snippet: None,
+        });
+        self.run_local_query(&prompt, rt, ctx_info);
+    }
     pub fn ui(&mut self, ui: &mut Ui, rt: Option<&Runtime>, ctx_info: &ChatContext<'_>) {
         ui.horizontal(|ui| {
             ui.heading(

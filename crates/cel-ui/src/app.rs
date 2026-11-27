@@ -121,10 +121,18 @@ pub struct CelApp {
     ink_style: u16,
     paint_style: u16,
     // Tier 12.2: Window menu panel visibility
+    left_sidebar_open: bool,
     show_toolbox: bool,
     show_palette: bool,
     show_stage: bool,
     show_xsheet: bool,
+    // Tier 18: Horizontal workspace tabs, skinning, Kanban, Depot CRUD, LLM, Settings, Help
+    active_tab: crate::sections::WorkspaceTab,
+    help_section_tab: crate::sections::HelpSectionTab,
+    kanban: crate::kanban::KanbanState,
+    depot: crate::depot::DepotState,
+    llm: crate::sections::LlmConfig,
+    settings: crate::sections::AppSettings,
     undo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     redo_stack: Vec<(String, Option<cel_tlv::TlvCanvas>)>,
     save_path: String,
@@ -252,10 +260,17 @@ impl Default for CelApp {
             brush_opacity: 1.0,
             ink_style: 1,
             paint_style: 2,
+            left_sidebar_open: true,
             show_toolbox: true,
             show_palette: true,
             show_stage: true,
             show_xsheet: true,
+            active_tab: crate::sections::WorkspaceTab::Workstation,
+            help_section_tab: crate::sections::HelpSectionTab::QuickStart,
+            kanban: crate::kanban::KanbanState::default(),
+            depot: crate::depot::DepotState::default(),
+            llm: crate::sections::LlmConfig::default(),
+            settings: crate::sections::AppSettings::default(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             save_path: "demo-output/project.celcraft".into(),
@@ -473,6 +488,151 @@ impl CelApp {
         self.recent.truncate(8);
         let _ = std::fs::create_dir_all("demo-output");
         let _ = std::fs::write("demo-output/recent-projects.txt", self.recent.join("\n"));
+    }
+
+    fn load_rich_demo(&mut self, demo: crate::sections::RichDemo) {
+        use crate::sections::RichDemo;
+        self.project_w = 1920;
+        self.project_h = 1080;
+        self.resolution = "1920x1080".into();
+        self.fps = 24.0;
+        self.total_frames = 24;
+        self.current_frame = 1;
+        self.paint = None;
+        self.plate_rgba = None;
+        self.matte = None;
+        self.preview_loaded_frame = 0;
+
+        let (name, preset, bloom, shafts, rim, grain, grade, p_kind, p_density, pan_end) =
+            match demo {
+                RichDemo::ShinkaiRooftop => (
+                    "Shinkai Golden Hour Rooftop",
+                    "ghibli",
+                    0.65,
+                    0.70,
+                    0.55,
+                    0.02,
+                    "shinkai_golden_hour",
+                    "cherry_blossoms",
+                    120,
+                    36.0,
+                ),
+                RichDemo::RainyTrainCrossing => (
+                    "Rainy Tokyo Train Crossing",
+                    "cyberpunk",
+                    0.45,
+                    0.25,
+                    0.65,
+                    0.03,
+                    "shinkai_twilight",
+                    "rain",
+                    180,
+                    60.0,
+                ),
+                RichDemo::GhibliWindmill => (
+                    "Ghibli Pastoral Meadow",
+                    "ghibli",
+                    0.25,
+                    0.35,
+                    0.20,
+                    0.01,
+                    "ghibli_pastoral",
+                    "dust_motes",
+                    80,
+                    20.0,
+                ),
+                RichDemo::CyberpunkAlley => (
+                    "Neo-Tokyo Rainy Alley",
+                    "cyberpunk",
+                    0.95,
+                    0.15,
+                    0.85,
+                    0.04,
+                    "cyberpunk_neon",
+                    "rain",
+                    220,
+                    -45.0,
+                ),
+                RichDemo::OvaMechaLaunch => (
+                    "1980s OVA Mecha Launch",
+                    "retro80s",
+                    0.55,
+                    0.45,
+                    0.75,
+                    0.06,
+                    "shinkai_twilight",
+                    "dust_motes",
+                    100,
+                    0.0,
+                ),
+            };
+
+        self.project_name = name.into();
+        self.fx_bloom = bloom;
+        self.fx_sun_shafts = shafts;
+        self.fx_rim_light = rim;
+        self.fx_grain = grain;
+        self.fx_grade = grade.into();
+        self.particle_kind = p_kind.into();
+        self.particle_density = p_density;
+
+        let _ = self.engine(Command::DemoScene {
+            preset: preset.into(),
+        });
+        let _ = self.engine(Command::DrawBezierInk {
+            frame: 1,
+            p0: [520.0, 960.0],
+            p1: [760.0, 320.0],
+            p2: [1160.0, 320.0],
+            p3: [1400.0, 960.0],
+            ink_style: 1,
+            ink_tone: 255,
+            start_radius: 6.0,
+            end_radius: 2.0,
+            hardness: 0.85,
+        });
+        let _ = self.engine(Command::ConfigurePostFx {
+            bloom_strength: bloom,
+            bloom_threshold: 0.72,
+            bloom_radius: 8,
+            sun_shafts: shafts,
+            sun_x: 0.78,
+            sun_y: 0.18,
+            rim_light: rim,
+            grade_preset: grade.into(),
+            grain,
+        });
+        let _ = self.engine(Command::ConfigureParticles {
+            kind: p_kind.into(),
+            density: p_density,
+            wind_x: 0.22,
+            fall_speed: 0.55,
+            size: 1.1,
+            opacity: 0.8,
+        });
+        let _ = self.engine(Command::SetCameraKeyframe {
+            frame: 1,
+            pos_x: 0.0,
+            pos_y: 0.0,
+            pos_z: 0.0,
+            focal_distance: 1000.0,
+            aperture: 0.0,
+            easing: "ease_in_out".into(),
+        });
+        let _ = self.engine(Command::SetCameraKeyframe {
+            frame: 24,
+            pos_x: pan_end,
+            pos_y: 0.0,
+            pos_z: 80.0,
+            focal_distance: 1000.0,
+            aperture: 1.5,
+            easing: "ease_in_out".into(),
+        });
+        self.load_stage_preview();
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        self.playing = true;
+        self.active_tab = crate::sections::WorkspaceTab::Workstation;
+        self.status_text = format!("Loaded playable demo: {name}");
     }
 
     fn load_stage_preview(&mut self) {
@@ -2747,21 +2907,70 @@ impl eframe::App for CelApp {
 
                 // Right-aligned status indicators + Local AI Chat Dock toggle
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let chat_lbl = if self.chat_dock.open {
+                        "Chat >>"
+                    } else {
+                        "<< Chat"
+                    };
                     if ui
-                        .selectable_label(self.chat_dock.open, "Chat (Ctrl+J)")
+                        .selectable_label(self.chat_dock.open, chat_lbl)
+                        .on_hover_text("Toggle right AI Chat sidebar (Ctrl+J)")
                         .clicked()
                     {
                         self.chat_dock.open = !self.chat_dock.open;
                     }
                     ui.separator();
-                    ui.label(
-                        RichText::new("100% Safe Rust • 0 Sockets • Zero Tofu")
-                            .color(Color32::GREEN)
-                            .small(),
-                    );
+                    egui::ComboBox::from_id_salt("topbar_skin_combo")
+                        .selected_text(self.settings.skin.label())
+                        .width(120.0)
+                        .show_ui(ui, |ui| {
+                            for s in crate::skins::AppSkin::ALL {
+                                ui.selectable_value(&mut self.settings.skin, s, s.label());
+                            }
+                        });
                     ui.separator();
                     ui.label(RichText::new(&self.project_name).strong());
                 });
+            });
+        });
+
+        // Apply active skin & UI scale every frame (high contrast in both dark and light modes).
+        crate::skins::apply_skin(ui.ctx(), self.settings.skin);
+        ui.ctx()
+            .set_zoom_factor(self.settings.ui_scale.clamp(0.85, 1.5));
+
+        // Ctrl+B toggles left sidebar
+        if ui
+            .ctx()
+            .input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::B))
+        {
+            self.left_sidebar_open = !self.left_sidebar_open;
+        }
+
+        // Horizontal Workspace Tab Bar with hidable Left/Right sidebar toggles
+        egui::Panel::top("workspace_tabs").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let left_lbl = if self.left_sidebar_open {
+                    "<< Tools"
+                } else {
+                    "Tools >>"
+                };
+                if ui
+                    .selectable_label(self.left_sidebar_open, left_lbl)
+                    .on_hover_text("Toggle left Toolbox & Palette sidebar (Ctrl+B)")
+                    .clicked()
+                {
+                    self.left_sidebar_open = !self.left_sidebar_open;
+                }
+                ui.separator();
+                for tab in crate::sections::WorkspaceTab::ALL {
+                    if ui
+                        .selectable_label(self.active_tab == tab, tab.label())
+                        .clicked()
+                    {
+                        self.active_tab = tab;
+                    }
+                }
             });
         });
 
@@ -2769,7 +2978,9 @@ impl eframe::App for CelApp {
         egui::Panel::bottom("bottom_panel").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Status:");
-                ui.label(RichText::new(&self.status_text).color(Color32::from_rgb(220, 220, 220)));
+                ui.label(RichText::new(&self.status_text).color(self.settings.skin.body_text()));
+                ui.separator();
+                ui.label(format!("Tab: {}", self.active_tab.label()));
                 ui.separator();
                 ui.label(format!("Tool: {}", self.selected_tool));
                 ui.separator();
@@ -2778,7 +2989,7 @@ impl eframe::App for CelApp {
                     ui.separator();
                     ui.label(
                         RichText::new(format!("ISOLATE AUDIT: Swatch #{iso}"))
-                            .color(Color32::from_rgb(255, 120, 80))
+                            .color(Color32::from_rgb(220, 75, 45))
                             .strong(),
                     );
                 }
@@ -2798,8 +3009,11 @@ impl eframe::App for CelApp {
             self.zoom = (self.zoom * factor).clamp(0.25, 4.0);
         }
 
-        // Left sidebar: Palette Studio & Tools
-        if self.show_toolbox || self.show_palette {
+        // Left sidebar: Hidable Palette Studio & Tools (visible in Workstation tab)
+        if self.active_tab == crate::sections::WorkspaceTab::Workstation
+            && self.left_sidebar_open
+            && (self.show_toolbox || self.show_palette)
+        {
             egui::Panel::left("palette_studio")
                 .default_size(260.0)
                 .show(ui, |ui| {
@@ -2906,8 +3120,38 @@ impl eframe::App for CelApp {
                 });
         }
 
-        // Central Area: Stage Viewport (top) and Virtualized Spreadsheet X-Sheet (bottom)
-        ui.vertical(|ui| {
+        // Central Area: routes by active horizontal workspace tab
+        let mut pending_chat_prompt: Option<String> = None;
+        let mut pending_demo: Option<crate::sections::RichDemo> = None;
+        let mut pending_depot_action = crate::depot::DepotAction::None;
+
+        match self.active_tab {
+            crate::sections::WorkspaceTab::Kanban => {
+                self.kanban.ui(ui, self.settings.skin);
+            }
+            crate::sections::WorkspaceTab::Depot => {
+                pending_depot_action = self.depot.ui(ui, self.settings.skin);
+            }
+            crate::sections::WorkspaceTab::Demos => {
+                pending_demo = crate::sections::render_demos_tab(ui, self.settings.skin);
+            }
+            crate::sections::WorkspaceTab::Llm => {
+                pending_chat_prompt =
+                    crate::sections::render_llm_tab(ui, &mut self.llm, self.settings.skin);
+            }
+            crate::sections::WorkspaceTab::Settings => {
+                let cur_skin = self.settings.skin;
+                let _ = crate::sections::render_settings_tab(ui, &mut self.settings, cur_skin);
+            }
+            crate::sections::WorkspaceTab::Help => {
+                crate::sections::render_help_tab(
+                    ui,
+                    &mut self.help_section_tab,
+                    self.settings.skin,
+                );
+            }
+            crate::sections::WorkspaceTab::Workstation => {
+                ui.vertical(|ui| {
             if self.show_stage {
             ui.horizontal(|ui| {
                 let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
@@ -3590,8 +3834,53 @@ impl eframe::App for CelApp {
             });
             }
         });
+            }
+        }
 
-        // Optional right dock: Local-First Ctrl+J AI Chat Dock
+        if let Some(demo) = pending_demo {
+            self.load_rich_demo(demo);
+        }
+        match pending_depot_action {
+            crate::depot::DepotAction::None => {}
+            crate::depot::DepotAction::LoadPlate(path) => {
+                let _ = self.engine(Command::ImportPlate { path: path.clone() });
+                self.preview_loaded_frame = 0;
+                self.load_stage_preview();
+                self.active_tab = crate::sections::WorkspaceTab::Workstation;
+                self.status_text = format!("Loaded plate from Depot: {path}");
+            }
+            crate::depot::DepotAction::ImportTlv(path) => {
+                let _ = self.engine(Command::ImportTlvFile {
+                    path: path.clone(),
+                    level_name: None,
+                    import_palette: true,
+                });
+                self.preview_loaded_frame = 0;
+                self.load_stage_preview();
+                self.active_tab = crate::sections::WorkspaceTab::Workstation;
+                self.status_text = format!("Imported TLV from Depot: {path}");
+            }
+            crate::depot::DepotAction::ImportPaletteGpl(path) => {
+                let _ = self.engine(Command::ImportPaletteGpl { path: path.clone() });
+                self.active_tab = crate::sections::WorkspaceTab::Workstation;
+                self.status_text = format!("Imported GPL palette from Depot: {path}");
+            }
+        }
+
+        // Optional right dock: Hidable Local-First Ctrl+J AI Chat Sidebar
+        if let Some(prompt) = pending_chat_prompt {
+            let chat_ctx = crate::chat_dock::ChatContext {
+                project_name: &self.project_name,
+                resolution: &self.resolution,
+                fps: self.fps,
+                current_frame: self.current_frame,
+                total_frames: self.total_frames,
+                selected_tool: &self.selected_tool,
+                swatch_count: self.swatches.len(),
+            };
+            self.chat_dock
+                .send_external_prompt(prompt, Self::engine_runtime(), &chat_ctx);
+        }
         if self.chat_dock.open {
             let max_w = if self.chat_dock.maximized {
                 680.0

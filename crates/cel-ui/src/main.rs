@@ -6,6 +6,10 @@
 
 mod app;
 mod chat_dock;
+mod depot;
+mod kanban;
+mod sections;
+mod skins;
 mod tofu_guard;
 mod viewport;
 mod welcome;

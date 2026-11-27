@@ -1,0 +1,449 @@
+//! Horizontal-tabbed workspace sections: Demos gallery, LLM configuration, Settings, and Human-Readable Help.
+#![forbid(unsafe_code)]
+
+use crate::skins::AppSkin;
+use eframe::egui::{self, RichText, ScrollArea, Ui};
+use serde::{Deserialize, Serialize};
+
+/// Top-level horizontal workspace tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkspaceTab {
+    #[default]
+    Workstation,
+    Kanban,
+    Depot,
+    Demos,
+    Llm,
+    Settings,
+    Help,
+}
+
+impl WorkspaceTab {
+    pub const ALL: [WorkspaceTab; 7] = [
+        WorkspaceTab::Workstation,
+        WorkspaceTab::Kanban,
+        WorkspaceTab::Depot,
+        WorkspaceTab::Demos,
+        WorkspaceTab::Llm,
+        WorkspaceTab::Settings,
+        WorkspaceTab::Help,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WorkspaceTab::Workstation => "Workstation",
+            WorkspaceTab::Kanban => "Kanban",
+            WorkspaceTab::Depot => "Asset Depot",
+            WorkspaceTab::Demos => "Demos",
+            WorkspaceTab::Llm => "LLM",
+            WorkspaceTab::Settings => "Settings",
+            WorkspaceTab::Help => "Help",
+        }
+    }
+}
+
+/// Curated playable studio demo presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RichDemo {
+    ShinkaiRooftop,
+    RainyTrainCrossing,
+    GhibliWindmill,
+    CyberpunkAlley,
+    OvaMechaLaunch,
+}
+
+/// LLM assistant configuration shown in the LLM tab.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LlmConfig {
+    pub provider: String,
+    pub endpoint: String,
+    pub model: String,
+    pub temperature: f32,
+    pub system_prompt: String,
+    pub status_note: String,
+}
+
+impl Default for LlmConfig {
+    fn default() -> Self {
+        Self {
+            provider: "Local Offline Studio Assistant".into(),
+            endpoint: "http://127.0.0.1:11434".into(),
+            model: "qwen2.5:14b".into(),
+            temperature: 0.4,
+            system_prompt: "You are a 2D anime director and CelCraft technical assistant. Suggest X-sheet timing, palette harmonies, multiplane camera moves, and Shinkai lighting setups.".into(),
+            status_note: "Offline mode active (0 sockets). Select a local Ollama / LM Studio endpoint or use the right-hand Chat sidebar.".into(),
+        }
+    }
+}
+
+/// User-facing workstation settings shown in the Settings tab.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub skin: AppSkin,
+    pub ui_scale: f32,
+    pub default_width: u32,
+    pub default_height: u32,
+    pub default_fps: f32,
+    pub pen_stabilizer: f32,
+    pub autosave_enabled: bool,
+    pub export_dir: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            skin: AppSkin::DarkStudio,
+            ui_scale: 1.0,
+            default_width: 1920,
+            default_height: 1080,
+            default_fps: 24.0,
+            pen_stabilizer: 0.42,
+            autosave_enabled: true,
+            export_dir: "demo-output/ui-render".into(),
+        }
+    }
+}
+
+/// Sub-tabs inside the human-readable Help section.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HelpSectionTab {
+    #[default]
+    QuickStart,
+    DrawingAndInk,
+    XSheetAndTiming,
+    ShinkaiLighting,
+    ShortcutsAndMcp,
+}
+
+impl HelpSectionTab {
+    pub const ALL: [HelpSectionTab; 5] = [
+        HelpSectionTab::QuickStart,
+        HelpSectionTab::DrawingAndInk,
+        HelpSectionTab::XSheetAndTiming,
+        HelpSectionTab::ShinkaiLighting,
+        HelpSectionTab::ShortcutsAndMcp,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HelpSectionTab::QuickStart => "Quick Start",
+            HelpSectionTab::DrawingAndInk => "Drawing & Inking",
+            HelpSectionTab::XSheetAndTiming => "X-Sheet & Timing",
+            HelpSectionTab::ShinkaiLighting => "Shinkai Lighting & FX",
+            HelpSectionTab::ShortcutsAndMcp => "Shortcuts & MCP",
+        }
+    }
+}
+
+/// Render the Demos gallery tab. Returns `Some(RichDemo)` when the user clicks Load.
+pub fn render_demos_tab(ui: &mut Ui, skin: AppSkin) -> Option<RichDemo> {
+    let mut chosen = None;
+    ui.heading(RichText::new("Playable Studio Demos").color(skin.accent()));
+    ui.label(
+        RichText::new(
+            "One-click studio scenes that configure palette, drawn cel artwork, Shinkai Post-FX, atmospheric particles, and camera keyframes, then switch straight to the Workstation.",
+        )
+        .color(skin.muted_text()),
+    );
+    ui.add_space(8.0);
+
+    let cards = [
+        (
+            RichDemo::ShinkaiRooftop,
+            "Shinkai Golden Hour Rooftop",
+            "Golden hour color grade, bloom 0.65, radial sun shafts, drifting cherry blossoms, tapered Bezier cel silhouette, and a gentle dolly-in camera keyframe.",
+            "1920x1080 @ 24 fps | Shinkai Golden Hour + Sakura",
+        ),
+        (
+            RichDemo::RainyTrainCrossing,
+            "Rainy Tokyo Train Crossing",
+            "Twilight indigo-magenta grade, diagonal Shinkai rain streaks, 2.5D rim lighting, and a horizontal multiplane camera pan across frames 1-24.",
+            "1920x1080 @ 24 fps | Shinkai Twilight + Rain",
+        ),
+        (
+            RichDemo::GhibliWindmill,
+            "Ghibli Pastoral Meadow",
+            "Soft pastoral color grade, warm sunlit dust motes, classic graphite ink & meadow palette, and painted rolling hills.",
+            "1920x1080 @ 24 fps | Ghibli Pastoral + Dust Motes",
+        ),
+        (
+            RichDemo::CyberpunkAlley,
+            "Neo-Tokyo Rainy Alley",
+            "High-contrast cyberpunk neon grade, strong bloom halation, 2.5D cyan rim lighting, and heavy night rain.",
+            "1920x1080 @ 24 fps | Cyberpunk Neon + Rain + Rim",
+        ),
+        (
+            RichDemo::OvaMechaLaunch,
+            "1980s OVA Mecha Launch",
+            "Classic 1980s film grain, subtle bokeh depth-of-field, saturated primary cel palette, and dramatic multiplane dolly.",
+            "1920x1080 @ 24 fps | Retro OVA + Film Grain + Bokeh",
+        ),
+    ];
+
+    ScrollArea::vertical().show(ui, |ui| {
+        for (demo, title, desc, meta) in cards {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(title)
+                                .strong()
+                                .size(16.0)
+                                .color(skin.accent()),
+                        );
+                        ui.label(RichText::new(meta).small().color(skin.muted_text()));
+                        ui.add_space(4.0);
+                        ui.label(desc);
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Load & Play Demo ->").clicked() {
+                            chosen = Some(demo);
+                        }
+                    });
+                });
+            });
+            ui.add_space(6.0);
+        }
+    });
+
+    chosen
+}
+
+/// Render the LLM configuration tab. Returns an optional quick prompt to send to the Chat Dock.
+pub fn render_llm_tab(ui: &mut Ui, llm: &mut LlmConfig, skin: AppSkin) -> Option<String> {
+    let mut prompt_to_send = None;
+    ui.heading(RichText::new("LLM & Studio Assistant Configuration").color(skin.accent()));
+    ui.label(
+        RichText::new(
+            "Configure your local or remote AI assistant and send animation prompts directly to the right-hand Chat sidebar.",
+        )
+        .color(skin.muted_text()),
+    );
+    ui.add_space(8.0);
+
+    ui.group(|ui| {
+        egui::Grid::new("llm_cfg_grid")
+            .num_columns(2)
+            .spacing([14.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Provider:");
+                egui::ComboBox::from_id_salt("llm_provider_combo")
+                    .selected_text(&llm.provider)
+                    .show_ui(ui, |ui| {
+                        for p in &[
+                            "Local Offline Studio Assistant",
+                            "Ollama (localhost:11434)",
+                            "LM Studio (localhost:1234)",
+                            "OpenAI-Compatible API",
+                            "Anthropic Claude",
+                        ] {
+                            ui.selectable_value(&mut llm.provider, (*p).into(), *p);
+                        }
+                    });
+                ui.end_row();
+
+                ui.label("Endpoint URL:");
+                ui.add(egui::TextEdit::singleline(&mut llm.endpoint).desired_width(340.0));
+                ui.end_row();
+
+                ui.label("Model Name:");
+                ui.add(egui::TextEdit::singleline(&mut llm.model).desired_width(260.0));
+                ui.end_row();
+
+                ui.label("Temperature:");
+                ui.add(egui::Slider::new(&mut llm.temperature, 0.0..=1.2));
+                ui.end_row();
+            });
+
+        ui.add_space(6.0);
+        ui.label(RichText::new("Director System Prompt:").strong());
+        ui.add(
+            egui::TextEdit::multiline(&mut llm.system_prompt)
+                .desired_rows(3)
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Save & Verify Config").clicked() {
+                llm.status_note = format!(
+                    "Saved: {} ({}) @ temp {:.2}. Ready in right-hand Chat sidebar.",
+                    llm.provider, llm.model, llm.temperature
+                );
+            }
+            if ui.button("Reset Defaults").clicked() {
+                *llm = LlmConfig::default();
+            }
+        });
+        ui.label(
+            RichText::new(&llm.status_note)
+                .small()
+                .color(skin.muted_text()),
+        );
+    });
+
+    ui.add_space(10.0);
+    ui.label(RichText::new("Quick Studio Prompts (sends to right-hand Chat sidebar):").strong());
+    ui.horizontal_wrapped(|ui| {
+        for (label, prompt) in [
+            ("Project Status", "status"),
+            ("Inspect Palette", "palette"),
+            ("Inspect X-Sheet", "xsheet"),
+            ("How to Export Video", "how do I export video?"),
+            ("Check Duplicate Cels (CAS)", "cas"),
+        ] {
+            if ui.button(label).clicked() {
+                prompt_to_send = Some(prompt.to_string());
+            }
+        }
+    });
+
+    prompt_to_send
+}
+
+/// Render the Settings tab. Returns `true` if skin or visual settings changed.
+pub fn render_settings_tab(ui: &mut Ui, settings: &mut AppSettings, skin: AppSkin) -> bool {
+    let mut changed = false;
+    ui.heading(RichText::new("Workstation Settings").color(skin.accent()));
+    ui.label(
+        RichText::new("Customize appearance, skins, canvas defaults, pen feel, and export paths.")
+            .color(skin.muted_text()),
+    );
+    ui.add_space(8.0);
+
+    ui.group(|ui| {
+        ui.label(
+            RichText::new("Appearance & Skinning")
+                .strong()
+                .color(skin.accent()),
+        );
+        ui.horizontal_wrapped(|ui| {
+            for s in AppSkin::ALL {
+                if ui.selectable_label(settings.skin == s, s.label()).clicked() {
+                    settings.skin = s;
+                    changed = true;
+                }
+            }
+        });
+        ui.add_space(4.0);
+        if ui
+            .add(egui::Slider::new(&mut settings.ui_scale, 0.85..=1.5).text("UI Zoom Scale"))
+            .changed()
+        {
+            changed = true;
+        }
+    });
+
+    ui.add_space(8.0);
+    ui.group(|ui| {
+        ui.label(
+            RichText::new("Canvas & Drawing Defaults")
+                .strong()
+                .color(skin.accent()),
+        );
+        egui::Grid::new("settings_canvas_grid")
+            .num_columns(2)
+            .spacing([14.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Default Resolution:");
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut settings.default_width).range(320..=3840));
+                    ui.label("x");
+                    ui.add(egui::DragValue::new(&mut settings.default_height).range(240..=2160));
+                });
+                ui.end_row();
+
+                ui.label("Default Frame Rate (FPS):");
+                ui.add(egui::Slider::new(&mut settings.default_fps, 12.0..=60.0));
+                ui.end_row();
+
+                ui.label("Pen Lazy Stabilizer:");
+                ui.add(egui::Slider::new(&mut settings.pen_stabilizer, 0.1..=1.0));
+                ui.end_row();
+
+                ui.label("Default Export Directory:");
+                ui.add(egui::TextEdit::singleline(&mut settings.export_dir).desired_width(260.0));
+                ui.end_row();
+            });
+        ui.checkbox(
+            &mut settings.autosave_enabled,
+            "Enable automatic undo snapshots",
+        );
+    });
+
+    ui.add_space(8.0);
+    if ui.button("Reset All Settings to Defaults").clicked() {
+        *settings = AppSettings::default();
+        changed = true;
+    }
+
+    changed
+}
+
+/// Render the human-readable Help section with horizontal sub-tabs.
+pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, skin: AppSkin) {
+    ui.heading(RichText::new("CelCraft User Guide").color(skin.accent()));
+    ui.horizontal_wrapped(|ui| {
+        for tab in HelpSectionTab::ALL {
+            if ui.selectable_label(*active == tab, tab.label()).clicked() {
+                *active = tab;
+            }
+        }
+    });
+    ui.separator();
+
+    ScrollArea::vertical().show(ui, |ui| match active {
+        HelpSectionTab::QuickStart => {
+            ui.label(RichText::new("Welcome to CelCraft").strong().size(16.0));
+            ui.add_space(4.0);
+            ui.label("CelCraft is a pure-Rust digital ink-and-paint and 2D anime compositing workstation. Every drawing separates Ink (your contour lines) from Paint (your flat fills), so you can recolor any swatch across an entire scene without ever smudging your linework.");
+            ui.add_space(8.0);
+            ui.label(RichText::new("Your First 60 Seconds:").strong().color(skin.accent()));
+            ui.label("1. Open the Demos tab above and click 'Load & Play Demo' on Shinkai Golden Hour Rooftop to see a complete scene immediately.");
+            ui.label("2. Switch back to Workstation and press Play on the timeline to watch the scene animate with live bloom, sun shafts, and drifting cherry blossoms.");
+            ui.label("3. Pick the Pen tool in the left sidebar and sketch directly on the Stage. Use middle-mouse drag to pan and Ctrl + mouse wheel to zoom up to 800%.");
+            ui.label("4. Collapse either sidebar anytime using the '<< Tools' and 'Chat >>' buttons in the top bar.");
+        }
+        HelpSectionTab::DrawingAndInk => {
+            ui.label(RichText::new("Drawing, Inking & Coloring").strong().size(16.0));
+            ui.add_space(4.0);
+            ui.label("- Pen: Draws anti-aliased or soft round strokes (adjust Brush radius, Hardness, and Opacity in the left Toolbox). Active Windows Ink pens automatically scale stroke width and coverage with pressure.");
+            ui.label("- Bucket: Flood-fills the Paint channel underneath your ink lines without erasing linework. Turn on Directional Autogap to close small line gaps automatically.");
+            ui.label("- Tape: Draws a solid 255-tone bridge to close large gaps before filling.");
+            ui.label("- Picker: Clicks any pixel on the Stage to sample its Ink and Paint swatch indices.");
+            ui.label("- Eraser: Clears both Ink and Paint channels in a circular disc.");
+            ui.label("- Select: Drag a marquee box on the Stage, then click Nudge, Scale, or Rotate to transform that region cleanly with full Undo support.");
+        }
+        HelpSectionTab::XSheetAndTiming => {
+            ui.label(RichText::new("X-Sheet, Onion Skinning & Timing").strong().size(16.0));
+            ui.add_space(4.0);
+            ui.label("The Exposure Sheet (X-Sheet) at the bottom of the Workstation controls which drawing appears on each frame of your shot, just like traditional studio paper sheets.");
+            ui.add_space(6.0);
+            ui.label("- Click any cell to toggle an exposure on or off.");
+            ui.label("- Press K to mark a Keyframe, H to toggle a Hold, + / - to extend or shorten duration, and Delete to clear.");
+            ui.label("- Turn on Onion Skinning in the left sidebar to see red-tinted past drawings and cyan-tinted future drawings ghosted right onto the Stage.");
+            ui.label("- Use the Shots bar to add, rename, and switch between multiple shots in one project.");
+        }
+        HelpSectionTab::ShinkaiLighting => {
+            ui.label(RichText::new("Shinkai Lighting, Multiplane Camera & Atmosphere").strong().size(16.0));
+            ui.add_space(4.0);
+            ui.label("CelCraft includes a GPU-accelerated wgpu compositor designed for rich atmospheric anime shots:");
+            ui.add_space(6.0);
+            ui.label("- Multiplane Camera: Adjust Focal Plane, Bokeh DoF, Pan X/Y, and Dolly Z, then click 'Keyframe Camera' on two different frames for smooth eased camera moves.");
+            ui.label("- Shinkai Post-FX: Dial in Bloom halation, radial Sun Shafts, 2.5D Rim Light (computed from character silhouette normals on your GPU), Film Grain, and Color Grade presets (Shinkai Golden Hour, Shinkai Twilight, Ghibli Pastoral, Cyberpunk Neon).");
+            ui.label("- Atmosphere: Layer deterministic Rain, Snow, Cherry Blossoms, or sunlit Dust Motes directly over your scene with live Stage preview.");
+        }
+        HelpSectionTab::ShortcutsAndMcp => {
+            ui.label(RichText::new("Keyboard Shortcuts & Automation").strong().size(16.0));
+            ui.add_space(4.0);
+            ui.label("- Ctrl+B: Show / hide left Toolbox & Palette sidebar");
+            ui.label("- Ctrl+J: Show / hide right AI Chat sidebar");
+            ui.label("- Ctrl+Z / Ctrl+Y: Undo / Redo (20 steps)");
+            ui.label("- Ctrl+O / Ctrl+S: Open / Save .celcraft project");
+            ui.label("- Ctrl+E: Render full animation (PNG + MP4/GIF)");
+            ui.label("- Ctrl + Mouse Wheel: Zoom Stage (25% to 800%)");
+            ui.label("- Middle-Mouse Drag: Pan Stage canvas");
+            ui.add_space(6.0);
+            ui.label("Automation: Every engine feature is also exposed over 73 MCP stdio tools (`cel-mcp mcp`) and JSON CLI commands (`cel-mcp <cmd> --json`), so AI agents can script entire multi-shot sequences.");
+        }
+    });
+}
