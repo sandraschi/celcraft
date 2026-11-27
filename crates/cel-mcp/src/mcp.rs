@@ -666,6 +666,104 @@ fn tools() -> &'static [Tool] {
             }),
         },
         Tool {
+            name: "cel_configure_particles",
+            description: "Configure procedural Shinkai atmospheric particles (none, rain, snow, cherry_blossoms, dust_motes).",
+            schema: || obj(json!({
+                "kind": { "type": "string", "description": "none, rain, snow, cherry_blossoms, or dust_motes" },
+                "density": { "type": "integer", "description": "Particle count 0..400 (default 90)" },
+                "wind_x": { "type": "number", "description": "Horizontal wind speed (default 0.18)" },
+                "fall_speed": { "type": "number", "description": "Vertical fall speed (default 0.55)" },
+                "size": { "type": "number", "description": "Size multiplier 0.25..4.0 (default 1.0)" },
+                "opacity": { "type": "number", "description": "Opacity 0.0..1.0 (default 0.75)" }
+            }), &["kind"]),
+            build: |a| Ok(Command::ConfigureParticles {
+                kind: req_str(a, "kind")?,
+                density: opt_u32(a, "density")?.unwrap_or(90),
+                wind_x: opt_f32(a, "wind_x")?.unwrap_or(0.18),
+                fall_speed: opt_f32(a, "fall_speed")?.unwrap_or(0.55),
+                size: opt_f32(a, "size")?.unwrap_or(1.0),
+                opacity: opt_f32(a, "opacity")?.unwrap_or(0.75),
+            }),
+        },
+        Tool {
+            name: "cel_generate_inbetweens",
+            description: "Generate intermediate inbetween cels between two keyframes by interpolating motion and scale, then expose them on the X-sheet.",
+            schema: || obj(json!({
+                "from_frame": { "type": "integer", "description": "Start keyframe number" },
+                "to_frame": { "type": "integer", "description": "End keyframe number" },
+                "steps": { "type": "integer", "description": "Number of inbetween drawings to generate (1..64)" }
+            }), &["from_frame", "to_frame"]),
+            build: |a| Ok(Command::GenerateInbetweens {
+                from_frame: req_u32(a, "from_frame")?,
+                to_frame: req_u32(a, "to_frame")?,
+                steps: opt_u32(a, "steps")?.unwrap_or(1),
+            }),
+        },
+        Tool {
+            name: "cel_refine_cutout",
+            description: "Refine the active plate's character cutout mask with positive (include) or negative (exclude) seed coordinates.",
+            schema: || obj(json!({
+                "pos_x": { "type": "integer", "description": "Optional positive seed X" },
+                "pos_y": { "type": "integer", "description": "Optional positive seed Y" },
+                "neg_x": { "type": "integer", "description": "Optional negative seed X" },
+                "neg_y": { "type": "integer", "description": "Optional negative seed Y" },
+                "tolerance": { "type": "number", "description": "RGB color distance tolerance 5..180 (default 42)" }
+            }), &[]),
+            build: |a| {
+                let positive = match (opt_u32(a, "pos_x")?, opt_u32(a, "pos_y")?) {
+                    (Some(x), Some(y)) => vec![(x, y)],
+                    _ => Vec::new(),
+                };
+                let negative = match (opt_u32(a, "neg_x")?, opt_u32(a, "neg_y")?) {
+                    (Some(x), Some(y)) => vec![(x, y)],
+                    _ => Vec::new(),
+                };
+                Ok(Command::RefineCutout {
+                    positive,
+                    negative,
+                    tolerance: opt_f32(a, "tolerance")?.unwrap_or(42.0),
+                })
+            },
+        },
+        Tool {
+            name: "cel_export_sprite_sheet",
+            description: "Export transparent character cels for a frame range into a horizontal PNG sprite sheet.",
+            schema: || obj(json!({
+                "start_frame": { "type": "integer", "description": "First frame (default 1)" },
+                "end_frame": { "type": "integer", "description": "Last frame (default 8)" },
+                "cell_w": { "type": "integer", "description": "Cell width in pixels (default 256)" },
+                "cell_h": { "type": "integer", "description": "Cell height in pixels (default 256)" },
+                "path": { "type": "string", "description": "Output PNG path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ExportSpriteSheet {
+                start_frame: opt_u32(a, "start_frame")?.unwrap_or(1),
+                end_frame: opt_u32(a, "end_frame")?.unwrap_or(8),
+                cell_w: opt_u32(a, "cell_w")?.unwrap_or(256),
+                cell_h: opt_u32(a, "cell_h")?.unwrap_or(256),
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_export_palette_gpl",
+            description: "Export the active palette to GIMP/Krita/Clip Studio .gpl text format.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Output .gpl file path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ExportPaletteGpl {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_import_palette_gpl",
+            description: "Import a GIMP/Krita .gpl palette file into the active project.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Input .gpl file path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ImportPaletteGpl {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
             name: "cel_erase_stroke",
             description: "Clear ink and paint along a disc stroke on a frame cel. Radius 0 is one pixel.",
             schema: || obj(json!({

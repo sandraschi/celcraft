@@ -2264,6 +2264,10 @@ mod tests {
     #[tokio::test]
     async fn test_dispatch_tier4_xsheet_clear_and_isolate_swatch() {
         let _guard = test_lock().lock().await;
+        let _ = dispatch(Command::DemoScene {
+            preset: "ghibli".into(),
+        })
+        .await;
         // Set cell then clear it
         let set_res = dispatch(Command::XSheetSetCell {
             column: "Col_A".into(),

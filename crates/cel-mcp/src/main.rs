@@ -460,6 +460,78 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Configure procedural Shinkai atmospheric particles (rain, snow, cherry_blossoms, dust_motes)
+    ConfigureParticles {
+        #[arg(long, default_value = "none")]
+        kind: String,
+        #[arg(long, default_value_t = 90)]
+        density: u32,
+        #[arg(long, default_value_t = 0.18)]
+        wind_x: f32,
+        #[arg(long, default_value_t = 0.55)]
+        fall_speed: f32,
+        #[arg(long, default_value_t = 1.0)]
+        size: f32,
+        #[arg(long, default_value_t = 0.75)]
+        opacity: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Generate intermediate inbetween cels between two keyframes
+    GenerateInbetweens {
+        #[arg(long)]
+        from_frame: u32,
+        #[arg(long)]
+        to_frame: u32,
+        #[arg(long, default_value_t = 1)]
+        steps: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Refine the active plate's cutout mask using a positive or negative seed click
+    RefineCutout {
+        #[arg(long)]
+        pos_x: Option<u32>,
+        #[arg(long)]
+        pos_y: Option<u32>,
+        #[arg(long)]
+        neg_x: Option<u32>,
+        #[arg(long)]
+        neg_y: Option<u32>,
+        #[arg(long, default_value_t = 42.0)]
+        tolerance: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export transparent character cels as a horizontal PNG sprite sheet
+    ExportSpriteSheet {
+        #[arg(long, default_value_t = 1)]
+        start_frame: u32,
+        #[arg(long, default_value_t = 8)]
+        end_frame: u32,
+        #[arg(long, default_value_t = 256)]
+        cell_w: u32,
+        #[arg(long, default_value_t = 256)]
+        cell_h: u32,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export the active palette to GIMP/Krita .gpl text format
+    ExportPaletteGpl {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import a GIMP/Krita .gpl palette file into the active project
+    ImportPaletteGpl {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Clear ink and paint along a disc stroke
     EraseStroke {
         #[arg(long)]
@@ -1298,6 +1370,86 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 scale,
                 angle_deg,
             }));
+            print_output(&res, json);
+        }
+        Cmd::ConfigureParticles {
+            kind,
+            density,
+            wind_x,
+            fall_speed,
+            size,
+            opacity,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ConfigureParticles {
+                kind,
+                density,
+                wind_x,
+                fall_speed,
+                size,
+                opacity,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::GenerateInbetweens {
+            from_frame,
+            to_frame,
+            steps,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::GenerateInbetweens {
+                from_frame,
+                to_frame,
+                steps,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::RefineCutout {
+            pos_x,
+            pos_y,
+            neg_x,
+            neg_y,
+            tolerance,
+            json,
+        } => {
+            let positive = match (pos_x, pos_y) {
+                (Some(x), Some(y)) => vec![(x, y)],
+                _ => Vec::new(),
+            };
+            let negative = match (neg_x, neg_y) {
+                (Some(x), Some(y)) => vec![(x, y)],
+                _ => Vec::new(),
+            };
+            let res = rt().block_on(dispatch(Command::RefineCutout {
+                positive,
+                negative,
+                tolerance,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExportSpriteSheet {
+            start_frame,
+            end_frame,
+            cell_w,
+            cell_h,
+            path,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ExportSpriteSheet {
+                start_frame,
+                end_frame,
+                cell_w,
+                cell_h,
+                path,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExportPaletteGpl { path, json } => {
+            let res = rt().block_on(dispatch(Command::ExportPaletteGpl { path }));
+            print_output(&res, json);
+        }
+        Cmd::ImportPaletteGpl { path, json } => {
+            let res = rt().block_on(dispatch(Command::ImportPaletteGpl { path }));
             print_output(&res, json);
         }
         Cmd::EraseStroke {

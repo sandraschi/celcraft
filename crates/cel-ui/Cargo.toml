@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 cel-core = { path = "../cel-core" }
+cel-render = { path = "../cel-render" }
 cel-tlv = { path = "../cel-tlv" }
 cel-ink = { path = "../cel-ink" }
 eframe = { workspace = true }

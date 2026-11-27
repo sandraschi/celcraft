@@ -96,6 +96,9 @@ pub struct CelApp {
     fx_rim_light: f32,
     fx_grain: f32,
     fx_grade: String,
+    // Tier 14: Atmospheric Particles UI controls
+    particle_kind: String,
+    particle_density: u32,
     playing: bool,
     play_accum: f32,
     texture: Option<egui::TextureHandle>,
@@ -228,6 +231,8 @@ impl Default for CelApp {
             fx_rim_light: 0.0,
             fx_grain: 0.0,
             fx_grade: "none".into(),
+            particle_kind: "none".into(),
+            particle_density: 90,
             playing: false,
             play_accum: 0.0,
             texture: None,
@@ -715,6 +720,38 @@ impl CelApp {
                     dst[2] = ((dst[2] as u32 * inv + src[2] as u32 * a) / 255) as u8;
                     dst[3] = 255;
                 }
+            }
+        }
+
+        // Tier 14: Live atmospheric particles and Shinkai Post-FX preview on the Stage.
+        let p_kind = cel_render::ParticleKind::parse_str(&self.particle_kind);
+        if p_kind != cel_render::ParticleKind::None && self.particle_density > 0 {
+            let p_cfg = cel_render::ParticleConfig {
+                kind: p_kind,
+                density: self.particle_density,
+                ..cel_render::ParticleConfig::default()
+            };
+            cel_render::render_particles_over(
+                &mut rgba,
+                w,
+                h,
+                &p_cfg,
+                self.current_frame,
+                self.fps,
+            );
+        }
+        let fx_cfg = cel_render::PostFxConfig {
+            bloom_strength: self.fx_bloom,
+            sun_shafts: self.fx_sun_shafts,
+            rim_light: self.fx_rim_light,
+            grade_preset: cel_render::GradePreset::parse_str(&self.fx_grade),
+            grain: self.fx_grain,
+            ..cel_render::PostFxConfig::default()
+        };
+        if fx_cfg.is_post_active() {
+            let fx = cel_render::apply_postfx_auto(&rgba, w, h, &fx_cfg, self.current_frame);
+            if fx.pixels.len() == rgba.len() {
+                rgba = fx.pixels;
             }
         }
 
@@ -2136,6 +2173,44 @@ impl eframe::App for CelApp {
                         }
                         ui.close();
                     }
+                    if ui.button("Export Sprite Sheet (.png)...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("PNG Image", &["png"])
+                            .set_file_name("spritesheet.png")
+                            .save_file()
+                        {
+                            let path_s = path.to_string_lossy().to_string();
+                            let _ = self.engine(Command::ExportSpriteSheet {
+                                start_frame: 1,
+                                end_frame: self.total_frames.min(24),
+                                cell_w: 256,
+                                cell_h: 256,
+                                path: path_s,
+                            });
+                        }
+                        ui.close();
+                    }
+                    if ui.button("Export Palette (.gpl)...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("GIMP/Krita Palette", &["gpl"])
+                            .set_file_name("palette.gpl")
+                            .save_file()
+                        {
+                            let path_s = path.to_string_lossy().to_string();
+                            let _ = self.engine(Command::ExportPaletteGpl { path: path_s });
+                        }
+                        ui.close();
+                    }
+                    if ui.button("Import Palette (.gpl)...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("GIMP/Krita Palette", &["gpl"])
+                            .pick_file()
+                        {
+                            let path_s = path.to_string_lossy().to_string();
+                            let _ = self.engine(Command::ImportPaletteGpl { path: path_s });
+                        }
+                        ui.close();
+                    }
                     if ui.button("Import Toonz Level (.tlv)...").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("Toonz Level", &["tlv"])
@@ -3204,6 +3279,7 @@ impl eframe::App for CelApp {
                                 }
                             });
                         if fx_changed {
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
                             let _ = self.engine(Command::ConfigurePostFx {
                                 bloom_strength: self.fx_bloom,
                                 bloom_threshold: 0.72,
@@ -3215,6 +3291,51 @@ impl eframe::App for CelApp {
                                 grade_preset: self.fx_grade.clone(),
                                 grain: self.fx_grain,
                             });
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Atmosphere:").strong().color(Color32::from_rgb(255, 185, 210)));
+                        let mut p_changed = false;
+                        egui::ComboBox::from_id_salt("particle_kind_combo")
+                            .selected_text(&self.particle_kind)
+                            .show_ui(ui, |ui| {
+                                for kind in &["none", "rain", "snow", "cherry_blossoms", "dust_motes"] {
+                                    if ui.selectable_value(&mut self.particle_kind, (*kind).into(), *kind).changed() {
+                                        p_changed = true;
+                                    }
+                                }
+                            });
+                        p_changed |= ui.add(egui::Slider::new(&mut self.particle_density, 0..=300).text("Density")).changed();
+                        if p_changed {
+                            self.paint_rev = self.paint_rev.wrapping_add(1);
+                            let _ = self.engine(Command::ConfigureParticles {
+                                kind: self.particle_kind.clone(),
+                                density: self.particle_density,
+                                wind_x: 0.18,
+                                fall_speed: 0.55,
+                                size: 1.0,
+                                opacity: 0.75,
+                            });
+                        }
+                        if ui.button("Add Plate Layer...").clicked() {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter("PNG Image", &["png"])
+                                .pick_file()
+                            {
+                                let path_s = path.to_string_lossy().to_string();
+                                let name = path
+                                    .file_stem()
+                                    .map(|s| s.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| "Layer".into());
+                                let _ = self.engine(Command::AddLayer {
+                                    name,
+                                    plate_path: Some(path_s),
+                                    column: None,
+                                    z_depth: 1200.0,
+                                    opacity: 1.0,
+                                    blend: "normal".into(),
+                                });
+                            }
                         }
                     });
                 });
