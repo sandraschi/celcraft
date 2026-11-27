@@ -86,6 +86,16 @@ pub struct CelApp {
 
     // Engine-backed stage + timeline (v1.3.0: UI is no longer a mock)
     zoom: f32,
+    stage_pan: Vec2,
+    stage_angle_deg: f32,
+    marquee_start: Option<(f32, f32)>,
+    marquee_end: Option<(f32, f32)>,
+    // Tier 13: Shinkai Post-FX UI controls
+    fx_bloom: f32,
+    fx_sun_shafts: f32,
+    fx_rim_light: f32,
+    fx_grain: f32,
+    fx_grade: String,
     playing: bool,
     play_accum: f32,
     texture: Option<egui::TextureHandle>,
@@ -209,6 +219,15 @@ impl Default for CelApp {
             camera_focal_distance: 1000.0,
             camera_aperture: 8.0,
             zoom: 1.0,
+            stage_pan: Vec2::ZERO,
+            stage_angle_deg: 0.0,
+            marquee_start: None,
+            marquee_end: None,
+            fx_bloom: 0.0,
+            fx_sun_shafts: 0.0,
+            fx_rim_light: 0.0,
+            fx_grain: 0.0,
+            fx_grade: "none".into(),
             playing: false,
             play_accum: 0.0,
             texture: None,
@@ -309,7 +328,7 @@ struct StrokeSeg {
 }
 
 impl CelApp {
-    /// Write one brush segment into the 560x315 preview and the project cel.
+    /// Write one brush segment into the native-res stage canvas and the project cel.
     fn stage_stroke(&mut self, seg: StrokeSeg) {
         let StrokeSeg {
             lx,
@@ -320,8 +339,12 @@ impl CelApp {
             erase,
             preview_r,
         } = seg;
-        if self.paint.is_none() || self.paint_frame != self.current_frame {
-            self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
+        let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
+        if self.paint.is_none()
+            || self.paint_frame != self.current_frame
+            || self.paint.as_ref().map(|p| (p.width(), p.height())) != Some((sw, sh))
+        {
+            self.paint = Some(cel_tlv::TlvCanvas::new(sw, sh));
             self.paint_frame = self.current_frame;
         }
         let soft = !erase
@@ -360,8 +383,8 @@ impl CelApp {
             }
         }
         self.paint_rev = self.paint_rev.wrapping_add(1);
-        let sx = self.project_w as f32 / 560.0;
-        let sy = self.project_h as f32 / 315.0;
+        let sx = self.project_w as f32 / sw.max(1) as f32;
+        let sy = self.project_h as f32 / sh.max(1) as f32;
         let project_r = ((preview_r as f32) * sx).round() as u32;
         let x0 = (lx as f32 * sx) as i32;
         let y0 = (ly as f32 * sy) as i32;
@@ -449,10 +472,11 @@ impl CelApp {
 
     fn load_stage_preview(&mut self) {
         let frame = self.current_frame;
+        let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
         let Some(res) = self.engine(Command::StagePreview {
             frame,
-            width: 560,
-            height: 315,
+            width: sw,
+            height: sh,
         }) else {
             return;
         };
@@ -460,16 +484,17 @@ impl CelApp {
             return;
         }
         if let Some(rle) = res.get("paint_rle").and_then(|v| v.as_str()) {
-            if let Ok(canvas) = cel_tlv::canvas_from_rle(560, 315, rle) {
+            if let Ok(canvas) = cel_tlv::canvas_from_rle(sw, sh, rle) {
                 self.paint = Some(canvas);
                 self.paint_frame = frame;
             }
         }
         self.plate_rgba = None;
         self.matte = None;
+        let expected = (sw as usize).saturating_mul(sh as usize);
         if res.get("has_plate").and_then(|v| v.as_bool()) == Some(true) {
             if let Some(rle) = res.get("plate_rle").and_then(|v| v.as_str()) {
-                if let Ok(words) = cel_tlv::rle_decode_u32(rle, 560 * 315) {
+                if let Ok(words) = cel_tlv::rle_decode_u32(rle, expected) {
                     let mut rgba = Vec::with_capacity(words.len().saturating_mul(4));
                     for word in words {
                         rgba.push((word & 0xff) as u8);
@@ -483,7 +508,7 @@ impl CelApp {
         }
         if res.get("has_matte").and_then(|v| v.as_bool()) == Some(true) {
             if let Some(rle) = res.get("matte_rle").and_then(|v| v.as_str()) {
-                if let Ok(words) = cel_tlv::rle_decode_u32(rle, 560 * 315) {
+                if let Ok(words) = cel_tlv::rle_decode_u32(rle, expected) {
                     self.matte = Some(
                         words
                             .iter()
@@ -644,7 +669,7 @@ impl CelApp {
         {
             return;
         }
-        let (w, h) = (560u32, 315u32);
+        let (w, h) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
         let palette = animation::composition_palette();
         let idx = self.current_frame.saturating_sub(1);
         let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &palette);
@@ -2668,7 +2693,7 @@ impl eframe::App for CelApp {
                     if self.show_toolbox {
                         ui.heading("Toolbox");
                         ui.horizontal_wrapped(|ui| {
-                            for tool in &["Pen", "Bucket", "Tape", "Picker", "Eraser"] {
+                            for tool in &["Pen", "Bucket", "Tape", "Picker", "Eraser", "Select"] {
                                 if ui
                                     .selectable_label(self.selected_tool == *tool, *tool)
                                     .clicked()
@@ -2771,7 +2796,72 @@ impl eframe::App for CelApp {
         // Central Area: Stage Viewport (top) and Virtualized Spreadsheet X-Sheet (bottom)
         ui.vertical(|ui| {
             if self.show_stage {
-            ui.heading("Stage Viewport (Evaluator DAG)");
+            ui.horizontal(|ui| {
+                let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
+                ui.heading(format!("Stage Viewport ({sw}x{sh})"));
+                ui.label(format!("Zoom: {:.0}%", self.zoom * 100.0));
+                ui.add(
+                    egui::Slider::new(&mut self.stage_angle_deg, -180.0..=180.0)
+                        .suffix(" deg")
+                        .text("Rotate"),
+                );
+                if ui.button("Reset View").clicked() {
+                    self.zoom = 1.0;
+                    self.stage_pan = Vec2::ZERO;
+                    self.stage_angle_deg = 0.0;
+                }
+                if self.selected_tool == "Select" {
+                    let region = match (self.marquee_start, self.marquee_end) {
+                        (Some((u0, v0)), Some((u1, v1))) => {
+                            let x0 = (u0.min(u1) * self.project_w as f32).round() as u32;
+                            let y0 = (v0.min(v1) * self.project_h as f32).round() as u32;
+                            let x1 = (u0.max(u1) * self.project_w as f32).round() as u32;
+                            let y1 = (v0.max(v1) * self.project_h as f32).round() as u32;
+                            Some([x0, y0, x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1)])
+                        }
+                        _ => None,
+                    };
+                    if ui.button("Nudge +16px").clicked() {
+                        self.push_undo_snapshot();
+                        let _ = self.engine(Command::TransformCel {
+                            frame: self.current_frame,
+                            region,
+                            dx: 16.0,
+                            dy: 0.0,
+                            scale: 1.0,
+                            angle_deg: 0.0,
+                        });
+                        self.preview_loaded_frame = 0;
+                        self.load_stage_preview();
+                    }
+                    if ui.button("Scale 1.1x").clicked() {
+                        self.push_undo_snapshot();
+                        let _ = self.engine(Command::TransformCel {
+                            frame: self.current_frame,
+                            region,
+                            dx: 0.0,
+                            dy: 0.0,
+                            scale: 1.1,
+                            angle_deg: 0.0,
+                        });
+                        self.preview_loaded_frame = 0;
+                        self.load_stage_preview();
+                    }
+                    if ui.button("Rotate +15 deg").clicked() {
+                        self.push_undo_snapshot();
+                        let _ = self.engine(Command::TransformCel {
+                            frame: self.current_frame,
+                            region,
+                            dx: 0.0,
+                            dy: 0.0,
+                            scale: 1.0,
+                            angle_deg: 15.0,
+                        });
+                        self.preview_loaded_frame = 0;
+                        self.load_stage_preview();
+                    }
+                }
+            });
 
             let viewport_height = 270.0;
             let (response, painter) = ui.allocate_painter(
@@ -2779,6 +2869,11 @@ impl eframe::App for CelApp {
                 egui::Sense::click_and_drag(),
             );
             let rect = response.rect;
+
+            // Middle-mouse drag pans the stage canvas.
+            if response.dragged_by(egui::PointerButton::Middle) {
+                self.stage_pan += response.drag_delta();
+            }
 
             // Handle Stylus Right-Click / Secondary Button for Radial HUD
             if response.secondary_clicked() {
@@ -2789,44 +2884,99 @@ impl eframe::App for CelApp {
             // Draw canvas background
             painter.rect_filled(rect, 4.0, Color32::from_rgb(32, 34, 40));
 
-            let center = rect.center();
+            let center = rect.center() + self.stage_pan;
 
             // Real engine pixels: render the current frame through cel_core::animation.
             self.refresh_stage(ui.ctx());
             let tex_id = self.texture.as_ref().map(|t| t.id());
             if let Some(tex_id) = tex_id {
-                let uv = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-                let aspect = 16.0 / 9.0;
+                let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
+                let aspect = sw as f32 / sh.max(1) as f32;
                 let mut draw_w = rect.width().min(rect.height() * aspect) * self.zoom;
                 let mut draw_h = draw_w / aspect;
                 if draw_h > rect.height() * self.zoom {
                     draw_h = rect.height() * self.zoom;
                     draw_w = draw_h * aspect;
                 }
+                let uv = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
                 let image_rect =
-                    egui::Rect::from_center_size(rect.center(), Vec2::new(draw_w, draw_h));
-                painter.image(tex_id, image_rect, uv, Color32::WHITE);
+                    egui::Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
+                let corners = [
+                    crate::viewport::uv_to_screen(0.0, 0.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                    crate::viewport::uv_to_screen(1.0, 0.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                    crate::viewport::uv_to_screen(1.0, 1.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                    crate::viewport::uv_to_screen(0.0, 1.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                ];
+                let mut mesh = egui::Mesh::with_texture(tex_id);
+                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[0].0, corners[0].1), uv: Pos2::new(0.0, 0.0), color: Color32::WHITE });
+                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[1].0, corners[1].1), uv: Pos2::new(1.0, 0.0), color: Color32::WHITE });
+                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[2].0, corners[2].1), uv: Pos2::new(1.0, 1.0), color: Color32::WHITE });
+                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[3].0, corners[3].1), uv: Pos2::new(0.0, 1.0), color: Color32::WHITE });
+                mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+                painter.add(egui::Shape::mesh(mesh));
+
+                // Marquee Select tool
+                if self.selected_tool == "Select" {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if let Some(uv_pt) = crate::viewport::screen_to_uv(
+                            pos.x,
+                            pos.y,
+                            center.x,
+                            center.y,
+                            draw_w,
+                            draw_h,
+                            self.stage_angle_deg,
+                        ) {
+                            if response.drag_started_by(egui::PointerButton::Primary) {
+                                self.marquee_start = Some(uv_pt);
+                                self.marquee_end = Some(uv_pt);
+                            } else if response.dragged_by(egui::PointerButton::Primary) {
+                                self.marquee_end = Some(uv_pt);
+                            }
+                        }
+                    }
+                    if let (Some((u0, v0)), Some((u1, v1))) = (self.marquee_start, self.marquee_end) {
+                        let pts = [
+                            crate::viewport::uv_to_screen(u0, v0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                            crate::viewport::uv_to_screen(u1, v0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                            crate::viewport::uv_to_screen(u1, v1, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                            crate::viewport::uv_to_screen(u0, v1, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
+                        ];
+                        let stroke = Stroke::new(1.5, Color32::from_rgb(0, 220, 255));
+                        for i in 0..4 {
+                            let a = pts[i];
+                            let b = pts[(i + 1) % 4];
+                            painter.line_segment([Pos2::new(a.0, a.1), Pos2::new(b.0, b.1)], stroke);
+                        }
+                    }
+                }
 
                 // Pen and Eraser follow pressure and a one-pole lazy point. Tape stays direct.
                 let drawing = matches!(self.selected_tool.as_str(), "Pen" | "Tape" | "Eraser");
                 if drawing {
                     if let Some(pos) = response.interact_pointer_pos() {
-                        if response.drag_started() && image_rect.contains(pos) {
+                        let uv_opt = crate::viewport::screen_to_uv(
+                            pos.x,
+                            pos.y,
+                            center.x,
+                            center.y,
+                            draw_w,
+                            draw_h,
+                            self.stage_angle_deg,
+                        );
+                        if response.drag_started_by(egui::PointerButton::Primary) && uv_opt.is_some() {
                             self.push_undo_snapshot();
                             self.stroke_last = None;
                             self.lazy_pos = None;
                             self.stroke_raw = None;
                         }
-                        if (response.dragged() || response.drag_started())
-                            && image_rect.contains(pos)
+                        if response.dragged_by(egui::PointerButton::Primary)
+                            || response.drag_started_by(egui::PointerButton::Primary)
                         {
-                            let u =
-                                ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
-                            let v =
-                                ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
+                            if let Some((u, v)) = uv_opt {
                             self.last_fill_uv = Some((u, v));
-                            let raw_x = u * 559.0;
-                            let raw_y = v * 314.0;
+                            let raw_x = u * (sw.saturating_sub(1)) as f32;
+                            let raw_y = v * (sh.saturating_sub(1)) as f32;
                             let tape = self.selected_tool == "Tape";
                             let followed = if tape {
                                 (raw_x, raw_y)
@@ -2862,6 +3012,7 @@ impl eframe::App for CelApp {
                             self.lazy_pos = Some(Pos2::new(followed.0, followed.1));
                             self.stroke_raw = Some(Pos2::new(raw_x, raw_y));
                             self.stroke_last = Some(Pos2::new(cx as f32, cy as f32));
+                            }
                         }
                         if response.drag_stopped() {
                             if self.selected_tool != "Tape" {
@@ -3023,6 +3174,47 @@ impl eframe::App for CelApp {
                         cam_changed |= ui.add(egui::Slider::new(&mut self.camera_dolly_z, -1000.0..=1000.0).text("Dolly Z")).changed();
                         if cam_changed {
                             self.push_camera();
+                        }
+                        if ui.button("Keyframe Camera").clicked() {
+                            let _ = self.engine(Command::SetCameraKeyframe {
+                                frame: self.current_frame,
+                                pos_x: self.camera_pan_x,
+                                pos_y: self.camera_pan_y,
+                                pos_z: self.camera_dolly_z,
+                                focal_distance: self.camera_focal_distance,
+                                aperture: self.camera_aperture,
+                                easing: "ease_in_out".into(),
+                            });
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Shinkai Post-FX:").strong().color(Color32::from_rgb(255, 200, 110)));
+                        let mut fx_changed = false;
+                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_bloom, 0.0..=1.5).text("Bloom")).changed();
+                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_sun_shafts, 0.0..=1.0).text("Sun Shafts")).changed();
+                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_rim_light, 0.0..=1.0).text("Rim Light")).changed();
+                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_grain, 0.0..=0.15).text("Grain")).changed();
+                        egui::ComboBox::from_id_salt("fx_grade_combo")
+                            .selected_text(&self.fx_grade)
+                            .show_ui(ui, |ui| {
+                                for preset in &["none", "shinkai_golden_hour", "shinkai_twilight", "ghibli_pastoral", "cyberpunk_neon"] {
+                                    if ui.selectable_value(&mut self.fx_grade, (*preset).into(), *preset).changed() {
+                                        fx_changed = true;
+                                    }
+                                }
+                            });
+                        if fx_changed {
+                            let _ = self.engine(Command::ConfigurePostFx {
+                                bloom_strength: self.fx_bloom,
+                                bloom_threshold: 0.72,
+                                bloom_radius: 8,
+                                sun_shafts: self.fx_sun_shafts,
+                                sun_x: 0.78,
+                                sun_y: 0.18,
+                                rim_light: self.fx_rim_light,
+                                grade_preset: self.fx_grade.clone(),
+                                grain: self.fx_grain,
+                            });
                         }
                     });
                 });
