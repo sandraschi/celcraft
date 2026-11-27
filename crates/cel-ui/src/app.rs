@@ -1957,6 +1957,10 @@ impl CelApp {
 impl eframe::App for CelApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         install_pen_shim(frame);
+        // Apply canonical Craft Fleet trade-dress skin & UI scale BEFORE any panels are drawn.
+        crate::skins::SkinPalette::apply_visuals(ui.ctx(), self.settings.skin);
+        ui.ctx()
+            .set_zoom_factor(self.settings.ui_scale.clamp(0.85, 1.5));
         if self.preview_loaded_frame != self.current_frame {
             self.load_stage_preview();
         }
@@ -3015,11 +3019,9 @@ impl eframe::App for CelApp {
             });
         });
 
-        // Apply active canonical trade-dress skin & UI scale every frame (high contrast dark/light).
+        // Refresh palette if changed in menu bar / top bar this frame.
         let pal = crate::skins::SkinPalette::for_skin(self.settings.skin);
         crate::skins::SkinPalette::apply_visuals(ui.ctx(), self.settings.skin);
-        ui.ctx()
-            .set_zoom_factor(self.settings.ui_scale.clamp(0.85, 1.5));
 
         // Ctrl+B toggles the horizontal workspace tab bar (canonical Craft Fleet shortcut).
         if ui
@@ -3208,26 +3210,57 @@ impl eframe::App for CelApp {
                 });
         }
 
-        // Paint canonical procedural backdrop behind the central workspace canvas.
-        let time_sec = ui.ctx().input(|i| i.time as f32);
-        crate::skins::paint_backdrop(
-            ui.painter(),
-            ui.max_rect(),
-            pal,
-            self.settings.backdrop,
-            time_sec,
-        );
-        if self.settings.backdrop.animated() {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(66));
+        // Right dock: Hidable Local-First Ctrl+J AI Chat Sidebar (MUST precede CentralPanel)
+        if self.chat_dock.open {
+            let max_w = if self.chat_dock.maximized {
+                680.0
+            } else {
+                420.0
+            };
+            let default_w = if self.chat_dock.maximized {
+                560.0
+            } else {
+                340.0
+            };
+            let chat_ctx = crate::chat_dock::ChatContext {
+                project_name: &self.project_name,
+                resolution: &self.resolution,
+                fps: self.fps,
+                current_frame: self.current_frame,
+                total_frames: self.total_frames,
+                selected_tool: &self.selected_tool,
+                swatch_count: self.swatches.len(),
+            };
+            egui::Panel::right("celcraft_chat_dock")
+                .resizable(true)
+                .default_size(default_w)
+                .size_range(260.0..=max_w)
+                .show(ui, |ui| {
+                    self.chat_dock.ui(ui, Self::engine_runtime(), &chat_ctx);
+                });
         }
 
-        // Central Area: routes by active horizontal workspace tab
+        // Central Area: routes by active horizontal workspace tab inside CentralPanel
+        // so procedural backdrop paints strictly inside the central workspace rect (never over menu/sidebars).
         let mut pending_chat_prompt: Option<String> = None;
         let mut pending_demo: Option<crate::sections::RichDemo> = None;
         let mut pending_depot_action = crate::depot::DepotAction::None;
 
-        match self.active_tab {
+        egui::CentralPanel::default().show(ui, |ui| {
+            let time_sec = ui.ctx().input(|i| i.time as f32);
+            crate::skins::paint_backdrop(
+                ui.painter(),
+                ui.max_rect(),
+                pal,
+                self.settings.backdrop,
+                time_sec,
+            );
+            if self.settings.backdrop.animated() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(66));
+            }
+
+            match self.active_tab {
             crate::sections::WorkspaceTab::Kanban => {
                 self.kanban.ui(ui, pal);
             }
@@ -3932,6 +3965,7 @@ impl eframe::App for CelApp {
         });
             }
         }
+        });
 
         if let Some(demo) = pending_demo {
             self.load_rich_demo(demo);
@@ -3963,7 +3997,7 @@ impl eframe::App for CelApp {
             }
         }
 
-        // Optional right dock: Hidable Local-First Ctrl+J AI Chat Sidebar
+        // Deliver any quick prompt dispatched from the LLM tab to the right-hand Chat Dock.
         if let Some(prompt) = pending_chat_prompt {
             let chat_ctx = crate::chat_dock::ChatContext {
                 project_name: &self.project_name,
@@ -3976,34 +4010,6 @@ impl eframe::App for CelApp {
             };
             self.chat_dock
                 .send_external_prompt(prompt, Self::engine_runtime(), &chat_ctx);
-        }
-        if self.chat_dock.open {
-            let max_w = if self.chat_dock.maximized {
-                680.0
-            } else {
-                420.0
-            };
-            let default_w = if self.chat_dock.maximized {
-                560.0
-            } else {
-                340.0
-            };
-            let chat_ctx = crate::chat_dock::ChatContext {
-                project_name: &self.project_name,
-                resolution: &self.resolution,
-                fps: self.fps,
-                current_frame: self.current_frame,
-                total_frames: self.total_frames,
-                selected_tool: &self.selected_tool,
-                swatch_count: self.swatches.len(),
-            };
-            egui::Panel::right("celcraft_chat_dock")
-                .resizable(true)
-                .default_size(default_w)
-                .size_range(260.0..=max_w)
-                .show(ui, |ui| {
-                    self.chat_dock.ui(ui, Self::engine_runtime(), &chat_ctx);
-                });
         }
 
         // Render modal/popup dialogs (Help suite & Preferences)
