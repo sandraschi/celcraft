@@ -3,7 +3,7 @@
 
 use crate::palette::Palette;
 use crate::xsheet::XSheet;
-use cel_render::{BlendMode, MultiplaneCamera, PostFxConfig};
+use cel_render::{BlendMode, MultiplaneCamera, ParticleConfig, PostFxConfig};
 use cel_tlv::{ColorRgba, TlvCanvas};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -175,6 +175,9 @@ pub struct Project {
     /// Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain).
     #[serde(default)]
     pub post_fx: PostFxConfig,
+    /// Procedural atmospheric particles (rain, snow, cherry blossoms, sunlit dust motes).
+    #[serde(default)]
+    pub particles: ParticleConfig,
 }
 
 fn sharp_camera() -> MultiplaneCamera {
@@ -214,6 +217,7 @@ impl Project {
             layers: Vec::new(),
             camera_keyframes: Vec::new(),
             post_fx: PostFxConfig::default(),
+            particles: ParticleConfig::default(),
         }
     }
 

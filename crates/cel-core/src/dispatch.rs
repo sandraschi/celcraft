@@ -246,6 +246,39 @@ pub enum Command {
         scale: f32,
         angle_deg: f32,
     },
+    /// Configure procedural Shinkai atmospheric particles (rain, snow, cherry_blossoms, dust_motes) (Tier 14).
+    ConfigureParticles {
+        kind: String,
+        density: u32,
+        wind_x: f32,
+        fall_speed: f32,
+        size: f32,
+        opacity: f32,
+    },
+    /// Generate intermediate inbetween cels between `from_frame` and `to_frame` and expose on X-sheet (Tier 15).
+    GenerateInbetweens {
+        from_frame: u32,
+        to_frame: u32,
+        steps: u32,
+    },
+    /// Refine the project's character cutout mask using positive (include) and negative (exclude) click points (Tier 15).
+    RefineCutout {
+        positive: Vec<(u32, u32)>,
+        negative: Vec<(u32, u32)>,
+        tolerance: f32,
+    },
+    /// Export transparent character cels for `start_frame..=end_frame` as a horizontal PNG sprite sheet (Tier 15).
+    ExportSpriteSheet {
+        start_frame: u32,
+        end_frame: u32,
+        cell_w: u32,
+        cell_h: u32,
+        path: String,
+    },
+    /// Export the active palette to GIMP/Krita/Clip Studio `.gpl` text format (Tier 15).
+    ExportPaletteGpl { path: String },
+    /// Import a GIMP/Krita `.gpl` palette file into the active project (Tier 15).
+    ImportPaletteGpl { path: String },
     /// Clear ink and paint along a disc stroke. `radius` 0 is one pixel.
     EraseStroke {
         frame: u32,
@@ -1485,6 +1518,141 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "pixels_written": written
             })
         }),
+        Command::ConfigureParticles {
+            kind,
+            density,
+            wind_x,
+            fall_speed,
+            size,
+            opacity,
+        } => with_project(|p| {
+            p.particles.kind = cel_render::ParticleKind::parse_str(&kind);
+            p.particles.density = density.min(400);
+            p.particles.wind_x = wind_x;
+            p.particles.fall_speed = fall_speed;
+            p.particles.size = size.clamp(0.25, 4.0);
+            p.particles.opacity = opacity.clamp(0.0, 1.0);
+            json!({
+                "status": "ok",
+                "particles": p.particles,
+                "active": p.particles.is_active()
+            })
+        }),
+        Command::GenerateInbetweens {
+            from_frame,
+            to_frame,
+            steps,
+        } => with_project(|p| {
+            match crate::tween::generate_inbetweens(p, from_frame, to_frame, steps) {
+                Ok(frames) => json!({
+                    "status": "ok",
+                    "from_frame": from_frame,
+                    "to_frame": to_frame,
+                    "created_frames": frames
+                }),
+                Err(e) => json!({ "status": "error", "error": e }),
+            }
+        }),
+        Command::RefineCutout {
+            positive,
+            negative,
+            tolerance,
+        } => with_project(|p| {
+            let Some(plate) = &p.plate else {
+                return json!({
+                    "status": "error",
+                    "error": "no background plate loaded; run import-plate or cutout-character first"
+                });
+            };
+            let (w, h) = (plate.width, plate.height);
+            let expected = (w as usize).saturating_mul(h as usize);
+            let Ok(words) = cel_tlv::rle_decode_u32(&plate.rle, expected) else {
+                return json!({ "status": "error", "error": "failed to decode plate RLE" });
+            };
+            let mut rgba = Vec::with_capacity(words.len().saturating_mul(4));
+            for word in words {
+                rgba.push((word & 0xff) as u8);
+                rgba.push(((word >> 8) & 0xff) as u8);
+                rgba.push(((word >> 16) & 0xff) as u8);
+                rgba.push(((word >> 24) & 0xff) as u8);
+            }
+            let init_mask = if let Some(matte) = &p.matte {
+                if matte.width == w && matte.height == h {
+                    cel_tlv::rle_decode_u32(&matte.rle, expected)
+                        .map(|m| {
+                            m.into_iter()
+                                .map(|v| if v >= 128 { 255u8 } else { 0u8 })
+                                .collect()
+                        })
+                        .unwrap_or_else(|_| vec![0u8; expected])
+                } else {
+                    vec![0u8; expected]
+                }
+            } else {
+                vec![0u8; expected]
+            };
+            let refined = cel_cutout::refine_mask_with_clicks(
+                &rgba, w, h, &init_mask, &positive, &negative, tolerance,
+            );
+            let figure_pixels = refined.iter().filter(|&&v| v >= 128).count();
+            let mask_words: Vec<u32> = refined.iter().map(|&v| v as u32).collect();
+            p.matte = Some(crate::project::CharacterMatte {
+                width: w,
+                height: h,
+                rle: cel_tlv::rle_encode_u32(&mask_words),
+                runner: "click-refine-v1".into(),
+            });
+            json!({
+                "status": "ok",
+                "width": w,
+                "height": h,
+                "figure_pixels": figure_pixels,
+                "runner": "click-refine-v1"
+            })
+        }),
+        Command::ExportSpriteSheet {
+            start_frame,
+            end_frame,
+            cell_w,
+            cell_h,
+            path,
+        } => with_project(|p| {
+            match crate::tween::export_sprite_sheet(
+                p,
+                start_frame,
+                end_frame,
+                cell_w,
+                cell_h,
+                &path,
+            ) {
+                Ok((frames, width, height)) => json!({
+                    "status": "ok",
+                    "path": path,
+                    "frames": frames,
+                    "sheet_width": width,
+                    "sheet_height": height
+                }),
+                Err(e) => json!({ "status": "error", "error": e }),
+            }
+        }),
+        Command::ExportPaletteGpl { path } => {
+            with_project(
+                |p| match crate::tween::export_palette_gpl(&p.palette, &path) {
+                    Ok(swatches) => json!({ "status": "ok", "path": path, "swatches": swatches }),
+                    Err(e) => json!({ "status": "error", "error": e }),
+                },
+            )
+        }
+        Command::ImportPaletteGpl { path } => {
+            with_project(
+                |p| match crate::tween::import_palette_gpl(&mut p.palette, &path) {
+                    Ok(swatches) => {
+                        json!({ "status": "ok", "path": path, "swatches_imported": swatches })
+                    }
+                    Err(e) => json!({ "status": "error", "error": e }),
+                },
+            )
+        }
         Command::EraseStroke {
             frame,
             x0,
@@ -2922,6 +3090,113 @@ mod tests {
         assert_eq!(scan["canvas_key"], "paint_2");
         assert!(scan["ink_pixels"].as_u64().unwrap_or(0) > 0, "{scan}");
         let _ = std::fs::remove_file(png);
+    }
+
+    #[tokio::test]
+    async fn test_tier14_15_particles_tween_refine_sprite_and_gpl() {
+        let _guard = test_lock().lock().await;
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let sprite_png = dir.join(format!("celcraft-t15-sprite-{pid}.png"));
+        let gpl_file = dir.join(format!("celcraft-t15-{pid}.gpl"));
+        let plate_png = dir.join(format!("celcraft-t15-plate-{pid}.png"));
+
+        let mut img = image::RgbaImage::new(24, 24);
+        for (x, _y, px) in img.enumerate_pixels_mut() {
+            *px = if x < 12 {
+                image::Rgba([20, 40, 200, 255])
+            } else {
+                image::Rgba([220, 40, 40, 255])
+            };
+        }
+        img.save(&plate_png).unwrap();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Tier14_15".into(),
+            width: 32,
+            height: 32,
+            fps: 24.0,
+        })
+        .await;
+        let parts = dispatch(Command::ConfigureParticles {
+            kind: "cherry_blossoms".into(),
+            density: 40,
+            wind_x: 0.2,
+            fall_speed: 0.4,
+            size: 1.0,
+            opacity: 0.8,
+        })
+        .await;
+        assert_eq!(parts["active"], true);
+
+        let _ = dispatch(Command::ImportPlate {
+            path: plate_png.to_string_lossy().to_string(),
+        })
+        .await;
+        let refined = dispatch(Command::RefineCutout {
+            positive: vec![(18, 12)],
+            negative: vec![(4, 12)],
+            tolerance: 40.0,
+        })
+        .await;
+        assert_eq!(refined["status"], "ok", "{refined}");
+        assert!(refined["figure_pixels"].as_u64().unwrap_or(0) > 50);
+
+        let _ = dispatch(Command::DrawStroke {
+            frame: 1,
+            x0: 4,
+            y0: 16,
+            x1: 6,
+            y1: 16,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 1,
+        })
+        .await;
+        let _ = dispatch(Command::DrawStroke {
+            frame: 5,
+            x0: 20,
+            y0: 16,
+            x1: 22,
+            y1: 16,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 1,
+        })
+        .await;
+        let tween = dispatch(Command::GenerateInbetweens {
+            from_frame: 1,
+            to_frame: 5,
+            steps: 1,
+        })
+        .await;
+        assert_eq!(tween["status"], "ok", "{tween}");
+
+        let sheet = dispatch(Command::ExportSpriteSheet {
+            start_frame: 1,
+            end_frame: 3,
+            cell_w: 16,
+            cell_h: 16,
+            path: sprite_png.to_string_lossy().to_string(),
+        })
+        .await;
+        assert_eq!(sheet["status"], "ok", "{sheet}");
+        assert_eq!(sheet["sheet_width"], 48);
+
+        let gpl_out = dispatch(Command::ExportPaletteGpl {
+            path: gpl_file.to_string_lossy().to_string(),
+        })
+        .await;
+        assert_eq!(gpl_out["status"], "ok");
+        let gpl_in = dispatch(Command::ImportPaletteGpl {
+            path: gpl_file.to_string_lossy().to_string(),
+        })
+        .await;
+        assert_eq!(gpl_in["status"], "ok");
+
+        let _ = std::fs::remove_file(sprite_png);
+        let _ = std::fs::remove_file(gpl_file);
+        let _ = std::fs::remove_file(plate_png);
     }
 
     #[tokio::test]

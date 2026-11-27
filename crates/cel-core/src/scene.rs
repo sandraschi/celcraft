@@ -525,6 +525,17 @@ pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: 
         }
     }
 
+    if project.particles.is_active() {
+        cel_render::render_particles_over(
+            &mut rgba,
+            width,
+            height,
+            &project.particles,
+            frame,
+            project.fps,
+        );
+    }
+
     if project.post_fx.is_post_active() {
         let fx = cel_render::apply_postfx_auto(&rgba, width, height, &project.post_fx, frame);
         if fx.pixels.len() == rgba.len() {

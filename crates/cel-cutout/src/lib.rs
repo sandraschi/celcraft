@@ -12,9 +12,11 @@
 #![forbid(unsafe_code)]
 
 mod isnet;
+pub mod refine;
 mod toonout;
 
 pub use isnet::{isnet_mask, isnet_weights_path, ISNET_RUNNER};
+pub use refine::refine_mask_with_clicks;
 pub use toonout::{
     clear_toonout_device, last_toonout_device, toonout_mask, toonout_weights_path, TOONOUT_RUNNER,
 };
