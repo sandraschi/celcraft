@@ -1,7 +1,7 @@
 //! Horizontal-tabbed workspace sections: Demos gallery, LLM configuration, Settings, and Human-Readable Help.
 #![forbid(unsafe_code)]
 
-use crate::skins::AppSkin;
+use crate::skins::{decorated_card, BackdropStyle, SkinId, SkinPalette};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 use serde::{Deserialize, Serialize};
 
@@ -79,7 +79,9 @@ impl Default for LlmConfig {
 /// User-facing workstation settings shown in the Settings tab.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppSettings {
-    pub skin: AppSkin,
+    pub skin: SkinId,
+    pub last_dark_skin: SkinId,
+    pub backdrop: BackdropStyle,
     pub ui_scale: f32,
     pub default_width: u32,
     pub default_height: u32,
@@ -92,7 +94,9 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            skin: AppSkin::DarkStudio,
+            skin: SkinId::BattleConsole,
+            last_dark_skin: SkinId::BattleConsole,
+            backdrop: BackdropStyle::RobotCircuit,
             ui_scale: 1.0,
             default_width: 1920,
             default_height: 1080,
@@ -136,14 +140,14 @@ impl HelpSectionTab {
 }
 
 /// Render the Demos gallery tab. Returns `Some(RichDemo)` when the user clicks Load.
-pub fn render_demos_tab(ui: &mut Ui, skin: AppSkin) -> Option<RichDemo> {
+pub fn render_demos_tab(ui: &mut Ui, pal: SkinPalette) -> Option<RichDemo> {
     let mut chosen = None;
-    ui.heading(RichText::new("Playable Studio Demos").color(skin.accent()));
+    ui.heading(RichText::new("Playable Studio Demos").color(pal.accent));
     ui.label(
         RichText::new(
             "One-click studio scenes that configure palette, drawn cel artwork, Shinkai Post-FX, atmospheric particles, and camera keyframes, then switch straight to the Workstation.",
         )
-        .color(skin.muted_text()),
+        .color(pal.text_muted),
     );
     ui.add_space(8.0);
 
@@ -182,16 +186,11 @@ pub fn render_demos_tab(ui: &mut Ui, skin: AppSkin) -> Option<RichDemo> {
 
     ScrollArea::vertical().show(ui, |ui| {
         for (demo, title, desc, meta) in cards {
-            ui.group(|ui| {
+            decorated_card(ui, pal, false, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(title)
-                                .strong()
-                                .size(16.0)
-                                .color(skin.accent()),
-                        );
-                        ui.label(RichText::new(meta).small().color(skin.muted_text()));
+                        ui.label(RichText::new(title).strong().size(16.0).color(pal.accent));
+                        ui.label(RichText::new(meta).small().color(pal.text_muted));
                         ui.add_space(4.0);
                         ui.label(desc);
                     });
@@ -210,18 +209,18 @@ pub fn render_demos_tab(ui: &mut Ui, skin: AppSkin) -> Option<RichDemo> {
 }
 
 /// Render the LLM configuration tab. Returns an optional quick prompt to send to the Chat Dock.
-pub fn render_llm_tab(ui: &mut Ui, llm: &mut LlmConfig, skin: AppSkin) -> Option<String> {
+pub fn render_llm_tab(ui: &mut Ui, llm: &mut LlmConfig, pal: SkinPalette) -> Option<String> {
     let mut prompt_to_send = None;
-    ui.heading(RichText::new("LLM & Studio Assistant Configuration").color(skin.accent()));
+    ui.heading(RichText::new("LLM & Studio Assistant Configuration").color(pal.accent));
     ui.label(
         RichText::new(
             "Configure your local or remote AI assistant and send animation prompts directly to the right-hand Chat sidebar.",
         )
-        .color(skin.muted_text()),
+        .color(pal.text_muted),
     );
     ui.add_space(8.0);
 
-    ui.group(|ui| {
+    decorated_card(ui, pal, false, |ui| {
         egui::Grid::new("llm_cfg_grid")
             .num_columns(2)
             .spacing([14.0, 8.0])
@@ -277,7 +276,7 @@ pub fn render_llm_tab(ui: &mut Ui, llm: &mut LlmConfig, skin: AppSkin) -> Option
         ui.label(
             RichText::new(&llm.status_note)
                 .small()
-                .color(skin.muted_text()),
+                .color(pal.text_muted),
         );
     });
 
@@ -301,30 +300,53 @@ pub fn render_llm_tab(ui: &mut Ui, llm: &mut LlmConfig, skin: AppSkin) -> Option
 }
 
 /// Render the Settings tab. Returns `true` if skin or visual settings changed.
-pub fn render_settings_tab(ui: &mut Ui, settings: &mut AppSettings, skin: AppSkin) -> bool {
+pub fn render_settings_tab(ui: &mut Ui, settings: &mut AppSettings, pal: SkinPalette) -> bool {
     let mut changed = false;
-    ui.heading(RichText::new("Workstation Settings").color(skin.accent()));
+    ui.heading(RichText::new("Workstation Settings").color(pal.accent));
     ui.label(
-        RichText::new("Customize appearance, skins, canvas defaults, pen feel, and export paths.")
-            .color(skin.muted_text()),
+        RichText::new(
+            "Customize Craft Fleet trade-dress skins, procedural backdrops, canvas defaults, pen feel, and export paths.",
+        )
+        .color(pal.text_muted),
     );
     ui.add_space(8.0);
 
-    ui.group(|ui| {
+    decorated_card(ui, pal, false, |ui| {
         ui.label(
-            RichText::new("Appearance & Skinning")
+            RichText::new("Trade-Dress Skin (9 Canonical Craft Fleet Skins)")
                 .strong()
-                .color(skin.accent()),
+                .color(pal.accent),
         );
         ui.horizontal_wrapped(|ui| {
-            for s in AppSkin::ALL {
+            for s in SkinId::ALL {
                 if ui.selectable_label(settings.skin == s, s.label()).clicked() {
                     settings.skin = s;
+                    if s != SkinId::DaylightStudio {
+                        settings.last_dark_skin = s;
+                    }
+                    settings.backdrop = s.recommended_backdrop();
                     changed = true;
                 }
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new("Procedural Backdrop Style (7 Canonical Backdrops)")
+                .strong()
+                .color(pal.accent),
+        );
+        ui.horizontal_wrapped(|ui| {
+            for b in BackdropStyle::ALL {
+                if ui
+                    .selectable_label(settings.backdrop == b, b.label())
+                    .clicked()
+                {
+                    settings.backdrop = b;
+                    changed = true;
+                }
+            }
+        });
+        ui.add_space(6.0);
         if ui
             .add(egui::Slider::new(&mut settings.ui_scale, 0.85..=1.5).text("UI Zoom Scale"))
             .changed()
@@ -334,11 +356,11 @@ pub fn render_settings_tab(ui: &mut Ui, settings: &mut AppSettings, skin: AppSki
     });
 
     ui.add_space(8.0);
-    ui.group(|ui| {
+    decorated_card(ui, pal, false, |ui| {
         ui.label(
             RichText::new("Canvas & Drawing Defaults")
                 .strong()
-                .color(skin.accent()),
+                .color(pal.accent),
         );
         egui::Grid::new("settings_canvas_grid")
             .num_columns(2)
@@ -380,8 +402,8 @@ pub fn render_settings_tab(ui: &mut Ui, settings: &mut AppSettings, skin: AppSki
 }
 
 /// Render the human-readable Help section with horizontal sub-tabs.
-pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, skin: AppSkin) {
-    ui.heading(RichText::new("CelCraft User Guide").color(skin.accent()));
+pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalette) {
+    ui.heading(RichText::new("CelCraft User Guide").color(pal.accent));
     ui.horizontal_wrapped(|ui| {
         for tab in HelpSectionTab::ALL {
             if ui.selectable_label(*active == tab, tab.label()).clicked() {
@@ -397,11 +419,11 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, skin: AppSkin) 
             ui.add_space(4.0);
             ui.label("CelCraft is a pure-Rust digital ink-and-paint and 2D anime compositing workstation. Every drawing separates Ink (your contour lines) from Paint (your flat fills), so you can recolor any swatch across an entire scene without ever smudging your linework.");
             ui.add_space(8.0);
-            ui.label(RichText::new("Your First 60 Seconds:").strong().color(skin.accent()));
+            ui.label(RichText::new("Your First 60 Seconds:").strong().color(pal.accent));
             ui.label("1. Open the Demos tab above and click 'Load & Play Demo' on Shinkai Golden Hour Rooftop to see a complete scene immediately.");
             ui.label("2. Switch back to Workstation and press Play on the timeline to watch the scene animate with live bloom, sun shafts, and drifting cherry blossoms.");
             ui.label("3. Pick the Pen tool in the left sidebar and sketch directly on the Stage. Use middle-mouse drag to pan and Ctrl + mouse wheel to zoom up to 800%.");
-            ui.label("4. Collapse either sidebar anytime using the '<< Tools' and 'Chat >>' buttons in the top bar.");
+            ui.label("4. Toggle either sidebar, the Tab Bar, all 9 Trade-Dress Skins (including Baroque Velvet & Gold), or all 7 Procedural Backdrops from the View menu or top bar.");
         }
         HelpSectionTab::DrawingAndInk => {
             ui.label(RichText::new("Drawing, Inking & Coloring").strong().size(16.0));
@@ -435,7 +457,7 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, skin: AppSkin) 
         HelpSectionTab::ShortcutsAndMcp => {
             ui.label(RichText::new("Keyboard Shortcuts & Automation").strong().size(16.0));
             ui.add_space(4.0);
-            ui.label("- Ctrl+B: Show / hide left Toolbox & Palette sidebar");
+            ui.label("- View -> Show Left Sidebar / Show Right Sidebar (Chat/Meta) / Show Tab Bar (Ctrl+B)");
             ui.label("- Ctrl+J: Show / hide right AI Chat sidebar");
             ui.label("- Ctrl+Z / Ctrl+Y: Undo / Redo (20 steps)");
             ui.label("- Ctrl+O / Ctrl+S: Open / Save .celcraft project");

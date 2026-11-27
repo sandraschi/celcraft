@@ -1,7 +1,7 @@
 //! Studio Asset Depot with full Create / Read / Update / Delete (CRUD) persisted to `demo-output/depot.json`.
 #![forbid(unsafe_code)]
 
-use crate::skins::AppSkin;
+use crate::skins::{decorated_card, SkinPalette};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 use serde::{Deserialize, Serialize};
 
@@ -173,11 +173,11 @@ impl DepotState {
         self.save();
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, skin: AppSkin) -> DepotAction {
+    pub fn ui(&mut self, ui: &mut Ui, pal: SkinPalette) -> DepotAction {
         let mut action = DepotAction::None;
 
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("Studio Asset Depot (CRUD)").color(skin.accent()));
+            ui.heading(RichText::new("Studio Asset Depot (CRUD)").color(pal.accent));
             ui.separator();
             ui.label("Search:");
             ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(180.0));
@@ -188,20 +188,18 @@ impl DepotState {
                         ui.selectable_value(&mut self.category_filter, cat.into(), cat);
                     }
                 });
-            ui.label(
-                RichText::new(format!("{} assets", self.assets.len())).color(skin.muted_text()),
-            );
+            ui.label(RichText::new(format!("{} assets", self.assets.len())).color(pal.text_muted));
         });
         ui.add_space(6.0);
 
         // Create / Edit form
-        ui.group(|ui| {
+        decorated_card(ui, pal, false, |ui| {
             let mode_title = if self.editing_id.is_some() {
                 "Edit Asset"
             } else {
                 "Add New Asset to Depot"
             };
-            ui.label(RichText::new(mode_title).strong().color(skin.accent()));
+            ui.label(RichText::new(mode_title).strong().color(pal.accent));
             ui.horizontal_wrapped(|ui| {
                 ui.label("Name:");
                 ui.add(egui::TextEdit::singleline(&mut self.form_name).desired_width(160.0));
@@ -273,21 +271,21 @@ impl DepotState {
                     {
                         continue;
                     }
-                    ui.group(|ui| {
+                    decorated_card(ui, pal, false, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&asset.name).strong());
                             ui.label(
-                                RichText::new(format!("[{}]", asset.category)).color(skin.accent()),
+                                RichText::new(format!("[{}]", asset.category)).color(pal.accent),
                             );
                             if !asset.tags.is_empty() {
                                 ui.label(
                                     RichText::new(format!("Tags: {}", asset.tags))
                                         .small()
-                                        .color(skin.muted_text()),
+                                        .color(pal.text_muted),
                                 );
                             }
                         });
-                        ui.label(RichText::new(&asset.path).small().color(skin.muted_text()));
+                        ui.label(RichText::new(&asset.path).small().color(pal.text_muted));
                         if !asset.notes.is_empty() {
                             ui.label(&asset.notes);
                         }

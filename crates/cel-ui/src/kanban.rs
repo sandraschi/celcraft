@@ -1,8 +1,8 @@
 //! Production Shot Kanban board for CelCraft (persisted to `demo-output/kanban.json`).
 #![forbid(unsafe_code)]
 
-use crate::skins::AppSkin;
-use eframe::egui::{self, Color32, RichText, ScrollArea, Ui};
+use crate::skins::{decorated_card, SkinPalette};
+use eframe::egui::{self, RichText, ScrollArea, Ui};
 use serde::{Deserialize, Serialize};
 
 const KANBAN_PATH: &str = "demo-output/kanban.json";
@@ -183,18 +183,18 @@ impl KanbanState {
         self.save();
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, skin: AppSkin) {
+    pub fn ui(&mut self, ui: &mut Ui, pal: SkinPalette) {
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("Production Shot Kanban").color(skin.accent()));
+            ui.heading(RichText::new("Production Shot Kanban").color(pal.accent));
             ui.separator();
             ui.label("Filter:");
             ui.add(egui::TextEdit::singleline(&mut self.filter).desired_width(160.0));
-            ui.label(RichText::new(format!("{} cards", self.cards.len())).color(skin.muted_text()));
+            ui.label(RichText::new(format!("{} cards", self.cards.len())).color(pal.text_muted));
         });
         ui.add_space(6.0);
 
         // Quick-add bar
-        ui.group(|ui| {
+        decorated_card(ui, pal, false, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label("New Task:");
                 ui.add(
@@ -235,14 +235,10 @@ impl KanbanState {
             for (i, col_kind) in KanbanCol::ALL.iter().enumerate() {
                 let col_ui = &mut cols[i];
                 let count = self.cards.iter().filter(|c| c.column == *col_kind).count();
-                col_ui.group(|ui| {
+                decorated_card(col_ui, pal, false, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(col_kind.title())
-                                .strong()
-                                .color(skin.accent()),
-                        );
-                        ui.label(RichText::new(format!("({count})")).color(skin.muted_text()));
+                        ui.label(RichText::new(col_kind.title()).strong().color(pal.accent));
+                        ui.label(RichText::new(format!("({count})")).color(pal.text_muted));
                     });
                     ui.separator();
                     ScrollArea::vertical()
@@ -259,15 +255,15 @@ impl KanbanState {
                                 ui.group(|ui| {
                                     ui.label(RichText::new(&card.title).strong());
                                     let pri_color = match card.priority.as_str() {
-                                        "High" => Color32::from_rgb(215, 70, 70),
-                                        "Medium" => Color32::from_rgb(210, 145, 35),
-                                        _ => Color32::from_rgb(65, 155, 95),
+                                        "High" => pal.danger,
+                                        "Medium" => pal.warn,
+                                        _ => pal.ok,
                                     };
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             RichText::new(format!("[{}]", card.shot))
                                                 .small()
-                                                .color(skin.muted_text()),
+                                                .color(pal.text_muted),
                                         );
                                         ui.label(
                                             RichText::new(&card.priority).small().color(pri_color),
@@ -277,7 +273,7 @@ impl KanbanState {
                                         ui.label(
                                             RichText::new(&card.notes)
                                                 .small()
-                                                .color(skin.muted_text()),
+                                                .color(pal.text_muted),
                                         );
                                     }
                                     ui.horizontal(|ui| {

@@ -120,8 +120,9 @@ pub struct CelApp {
     brush_opacity: f32,
     ink_style: u16,
     paint_style: u16,
-    // Tier 12.2: Window menu panel visibility
+    // Tier 12.2: View/Window panel visibility
     left_sidebar_open: bool,
+    show_tab_bar: bool,
     show_toolbox: bool,
     show_palette: bool,
     show_stage: bool,
@@ -261,6 +262,7 @@ impl Default for CelApp {
             ink_style: 1,
             paint_style: 2,
             left_sidebar_open: true,
+            show_tab_bar: true,
             show_toolbox: true,
             show_palette: true,
             show_stage: true,
@@ -2476,18 +2478,66 @@ impl eframe::App for CelApp {
 
                 // 3. View Menu
                 ui.menu_button("View", |ui| {
+                    if ui
+                        .checkbox(&mut self.left_sidebar_open, "Show Left Sidebar")
+                        .clicked()
+                    {
+                        ui.close();
+                    }
+                    if ui
+                        .checkbox(&mut self.chat_dock.open, "Show Right Sidebar (Chat/Meta)")
+                        .clicked()
+                    {
+                        ui.close();
+                    }
+                    if ui
+                        .checkbox(&mut self.show_tab_bar, "Show Tab Bar (Ctrl+B)")
+                        .clicked()
+                    {
+                        ui.close();
+                    }
+                    ui.separator();
+                    ui.menu_button("Trade-Dress Skin", |ui| {
+                        for skin in crate::skins::SkinId::ALL {
+                            if ui
+                                .selectable_label(self.settings.skin == skin, skin.label())
+                                .clicked()
+                            {
+                                self.settings.skin = skin;
+                                self.settings.backdrop = skin.recommended_backdrop();
+                                if !skin.is_light() {
+                                    self.settings.last_dark_skin = skin;
+                                }
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.menu_button("Backdrop Style", |ui| {
+                        for b in crate::skins::BackdropStyle::ALL {
+                            if ui
+                                .selectable_label(self.settings.backdrop == b, b.label())
+                                .clicked()
+                            {
+                                self.settings.backdrop = b;
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.separator();
                     if ui.button("Zoom In (Ctrl+=)").clicked() {
-                        self.zoom = (self.zoom * 1.25).clamp(0.25, 4.0);
+                        self.zoom = (self.zoom * 1.25).clamp(0.25, 8.0);
                         self.status_text = format!("Zoom {:.0}%", self.zoom * 100.0);
                         ui.close();
                     }
                     if ui.button("Zoom Out (Ctrl+-)").clicked() {
-                        self.zoom = (self.zoom / 1.25).clamp(0.25, 4.0);
+                        self.zoom = (self.zoom / 1.25).clamp(0.25, 8.0);
                         self.status_text = format!("Zoom {:.0}%", self.zoom * 100.0);
                         ui.close();
                     }
                     if ui.button("Fit to Window (Ctrl+0)").clicked() {
                         self.zoom = 1.0;
+                        self.stage_pan = Vec2::ZERO;
+                        self.stage_angle_deg = 0.0;
                         self.status_text = "Zoom fit".into();
                         ui.close();
                     }
@@ -2905,7 +2955,7 @@ impl eframe::App for CelApp {
                     }
                 });
 
-                // Right-aligned status indicators + Local AI Chat Dock toggle
+                // Right-aligned status indicators + Trade-Dress Skin, Backdrop & Local AI Chat Dock toggle
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let chat_lbl = if self.chat_dock.open {
                         "Chat >>"
@@ -2920,12 +2970,43 @@ impl eframe::App for CelApp {
                         self.chat_dock.open = !self.chat_dock.open;
                     }
                     ui.separator();
+                    let is_light = self.settings.skin == crate::skins::SkinId::DaylightStudio;
+                    let theme_btn = if is_light { "Dark" } else { "Light" };
+                    if ui
+                        .button(theme_btn)
+                        .on_hover_text("Toggle Daylight Studio / Dark skin")
+                        .clicked()
+                    {
+                        if is_light {
+                            self.settings.skin = self.settings.last_dark_skin;
+                        } else {
+                            self.settings.last_dark_skin = self.settings.skin;
+                            self.settings.skin = crate::skins::SkinId::DaylightStudio;
+                        }
+                    }
+                    ui.separator();
+                    egui::ComboBox::from_id_salt("topbar_backdrop_combo")
+                        .selected_text(self.settings.backdrop.label())
+                        .width(135.0)
+                        .show_ui(ui, |ui| {
+                            for b in crate::skins::BackdropStyle::ALL {
+                                ui.selectable_value(&mut self.settings.backdrop, b, b.label());
+                            }
+                        });
                     egui::ComboBox::from_id_salt("topbar_skin_combo")
                         .selected_text(self.settings.skin.label())
-                        .width(120.0)
+                        .width(145.0)
                         .show_ui(ui, |ui| {
-                            for s in crate::skins::AppSkin::ALL {
-                                ui.selectable_value(&mut self.settings.skin, s, s.label());
+                            for s in crate::skins::SkinId::ALL {
+                                if ui
+                                    .selectable_value(&mut self.settings.skin, s, s.label())
+                                    .clicked()
+                                {
+                                    if s != crate::skins::SkinId::DaylightStudio {
+                                        self.settings.last_dark_skin = s;
+                                    }
+                                    self.settings.backdrop = s.recommended_backdrop();
+                                }
                             }
                         });
                     ui.separator();
@@ -2934,53 +3015,60 @@ impl eframe::App for CelApp {
             });
         });
 
-        // Apply active skin & UI scale every frame (high contrast in both dark and light modes).
-        crate::skins::apply_skin(ui.ctx(), self.settings.skin);
+        // Apply active canonical trade-dress skin & UI scale every frame (high contrast dark/light).
+        let pal = crate::skins::SkinPalette::for_skin(self.settings.skin);
+        crate::skins::SkinPalette::apply_visuals(ui.ctx(), self.settings.skin);
         ui.ctx()
             .set_zoom_factor(self.settings.ui_scale.clamp(0.85, 1.5));
 
-        // Ctrl+B toggles left sidebar
+        // Ctrl+B toggles the horizontal workspace tab bar (canonical Craft Fleet shortcut).
         if ui
             .ctx()
             .input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::B))
         {
-            self.left_sidebar_open = !self.left_sidebar_open;
+            self.show_tab_bar = !self.show_tab_bar;
         }
 
         // Horizontal Workspace Tab Bar with hidable Left/Right sidebar toggles
-        egui::Panel::top("workspace_tabs").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let left_lbl = if self.left_sidebar_open {
-                    "<< Tools"
-                } else {
-                    "Tools >>"
-                };
-                if ui
-                    .selectable_label(self.left_sidebar_open, left_lbl)
-                    .on_hover_text("Toggle left Toolbox & Palette sidebar (Ctrl+B)")
-                    .clicked()
-                {
-                    self.left_sidebar_open = !self.left_sidebar_open;
-                }
-                ui.separator();
-                for tab in crate::sections::WorkspaceTab::ALL {
+        if self.show_tab_bar {
+            egui::Panel::top("workspace_tabs").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let left_lbl = if self.left_sidebar_open {
+                        "<< Tools"
+                    } else {
+                        "Tools >>"
+                    };
                     if ui
-                        .selectable_label(self.active_tab == tab, tab.label())
+                        .selectable_label(self.left_sidebar_open, left_lbl)
+                        .on_hover_text(
+                            "Toggle left Toolbox & Palette sidebar (View -> Show Left Sidebar)",
+                        )
                         .clicked()
                     {
-                        self.active_tab = tab;
+                        self.left_sidebar_open = !self.left_sidebar_open;
                     }
-                }
+                    ui.separator();
+                    for tab in crate::sections::WorkspaceTab::ALL {
+                        if ui
+                            .selectable_label(self.active_tab == tab, tab.label())
+                            .clicked()
+                        {
+                            self.active_tab = tab;
+                        }
+                    }
+                });
             });
-        });
+        }
 
         // Bottom status footer
         egui::Panel::bottom("bottom_panel").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Status:");
-                ui.label(RichText::new(&self.status_text).color(self.settings.skin.body_text()));
+                ui.label(RichText::new(&self.status_text).color(pal.text_primary));
                 ui.separator();
                 ui.label(format!("Tab: {}", self.active_tab.label()));
+                ui.separator();
+                ui.label(format!("Skin: {}", self.settings.skin.label()));
                 ui.separator();
                 ui.label(format!("Tool: {}", self.selected_tool));
                 ui.separator();
@@ -2989,7 +3077,7 @@ impl eframe::App for CelApp {
                     ui.separator();
                     ui.label(
                         RichText::new(format!("ISOLATE AUDIT: Swatch #{iso}"))
-                            .color(Color32::from_rgb(220, 75, 45))
+                            .color(pal.danger)
                             .strong(),
                     );
                 }
@@ -3120,6 +3208,20 @@ impl eframe::App for CelApp {
                 });
         }
 
+        // Paint canonical procedural backdrop behind the central workspace canvas.
+        let time_sec = ui.ctx().input(|i| i.time as f32);
+        crate::skins::paint_backdrop(
+            ui.painter(),
+            ui.max_rect(),
+            pal,
+            self.settings.backdrop,
+            time_sec,
+        );
+        if self.settings.backdrop.animated() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(66));
+        }
+
         // Central Area: routes by active horizontal workspace tab
         let mut pending_chat_prompt: Option<String> = None;
         let mut pending_demo: Option<crate::sections::RichDemo> = None;
@@ -3127,28 +3229,22 @@ impl eframe::App for CelApp {
 
         match self.active_tab {
             crate::sections::WorkspaceTab::Kanban => {
-                self.kanban.ui(ui, self.settings.skin);
+                self.kanban.ui(ui, pal);
             }
             crate::sections::WorkspaceTab::Depot => {
-                pending_depot_action = self.depot.ui(ui, self.settings.skin);
+                pending_depot_action = self.depot.ui(ui, pal);
             }
             crate::sections::WorkspaceTab::Demos => {
-                pending_demo = crate::sections::render_demos_tab(ui, self.settings.skin);
+                pending_demo = crate::sections::render_demos_tab(ui, pal);
             }
             crate::sections::WorkspaceTab::Llm => {
-                pending_chat_prompt =
-                    crate::sections::render_llm_tab(ui, &mut self.llm, self.settings.skin);
+                pending_chat_prompt = crate::sections::render_llm_tab(ui, &mut self.llm, pal);
             }
             crate::sections::WorkspaceTab::Settings => {
-                let cur_skin = self.settings.skin;
-                let _ = crate::sections::render_settings_tab(ui, &mut self.settings, cur_skin);
+                let _ = crate::sections::render_settings_tab(ui, &mut self.settings, pal);
             }
             crate::sections::WorkspaceTab::Help => {
-                crate::sections::render_help_tab(
-                    ui,
-                    &mut self.help_section_tab,
-                    self.settings.skin,
-                );
+                crate::sections::render_help_tab(ui, &mut self.help_section_tab, pal);
             }
             crate::sections::WorkspaceTab::Workstation => {
                 ui.vertical(|ui| {
