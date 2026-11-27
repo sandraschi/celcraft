@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-27
-**Version:** 1.9.0 (Tiers 1-11 + Tier 12.2/12.4 shipped)
-**Status:** Released v1.8.0 (Tiers 8-10) and v1.9.0 (Tier 11.1 soft round brush, Tier 11.3 `.tlv` file round-trip, Tier 12.2 Window panel show/hide + Ctrl+wheel zoom, Tier 12.4 GPU normal-map compute shader, headless UI layout test). Parallel `cargo test --workspace` passes (64 passed, 0 failed, 2 ignored; 66 total). MCP surface is 55 tools. Remaining planned items: optional `libmypaint` C binding (11.2), `egui_kittest` golden PNG snapshots (12.1), and click-prompted SAM cutout (12.3).
+**Version:** 2.0.0 (Tier 13 Shinkai Compositor, wgpu Post-FX, and Native-Res Stage shipped)
+**Status:** Shipped v1.8.0, v1.9.0, and v2.0.0. Tier 13 adds multi-layer Z-stack with blend modes (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`), keyframed multiplane camera splines (`Linear`/`EaseInOut`/`Cubic`), wgpu Shinkai post-FX (bloom, radial sun shafts, color-grade presets, film grain, live GPU 2.5D normal-map rim lighting), `TransformCel` region move/scale/rotate, and a native-res pan/zoom/rotate stage (1:1 up to 1920x1080) with `Select` marquee and live Post-FX controls. Parallel `cargo test --workspace` passes (71 passed, 0 failed, 2 ignored; 73 total). MCP surface is 62 tools. Remaining planned items: optional `libmypaint` C binding (11.2), `egui_kittest` golden PNG snapshots (12.1), and click-prompted SAM cutout (12.3).
 
 ---
 

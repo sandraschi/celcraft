@@ -15,28 +15,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
 
 Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH). `-RegisterClients` also registers the MCP exe with the IDEs that are installed. `-Clients cursor,claude-desktop` limits that list. `-Mcpb` installs the Claude Desktop extension bundle.
 
-**Version 1.9.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 2.0.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
 
 ---
 
-## Status: what is real, what is a shell (v1.9.0)
+## Status: what is real, what is a shell (v2.0.0)
 
 This repo is explicit about the gap between the engine and the desktop UI (`Implemented`, `Partial`, `Planned`).
 
 | Area | State |
 | :--- | :--- |
-| Rust engine (ink/paint raster, hard + soft round brush, eraser/picker, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, optical flow, LPC lip-sync, `.tlv`/`.tnz` round-trip, multiplane math) | **Implemented**, unit-tested (66 workspace tests), zero unsafe |
-| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (55 tools) | **Implemented**; commands run engine code and return JSON |
+| Rust engine (ink/paint raster, hard + soft round brush, eraser/picker, region transform, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu Shinkai post-FX, optical flow, LPC lip-sync, `.tlv`/`.tnz` round-trip, multi-layer Z-stack & keyframed camera) | **Implemented**, unit-tested (73 workspace tests), zero unsafe |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (62 tools) | **Implemented**; commands run engine code and return JSON |
 | `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
 | Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
 | `render-frame` | **Partial (metadata only).** Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
 | Project files & drawing room | **Implemented (Tier 8 + Tier 9).** `.celcraft` save/open with base64 RLE canvases (legacy `pixels` arrays still open). `draw-stroke` (with brush radius), `erase-stroke`, `sample-cel`, `paint-fill`, `new-drawing`, and `import-scan` (Sauvola). |
 | Background plate, character cel & multi-shot | **Implemented (Tier 8.5 + Tier 10.5).** PNG import (`import-plate`) stores a plate at 640px long edge. X-sheet hold on the active shot's character column (`Col_A` default) selects the level frame. Shots can be added, renamed, and selected (`Shot 01` default). |
 | Character cutout | **Partial.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses corner color; `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`); `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`, DirectML first). `trace-contour` writes 1-pixel ink. Click-prompted SAM is **Planned** (Tier 12). |
-| Desktop UI (`cel-ui`) | **Implemented (wired workstation).** File Open / Save As / Open Recent, `.tlv` Export/Import dialogs, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, hardness, opacity, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer), Picker, Bucket, `Ctrl + mouse wheel` zoom, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, multi-shot controls, and real `Window` menu panel show/hide + Reset Layout. `egui_kittest` golden PNG snapshots and click-prompted SAM are **Planned**. |
-| Delivery | **Implemented (Tier 8.6 + Tier 10).** PNG, EXR, and ProRes composite plate and cel over meadow at project resolution, applying Dx12/CPU multiplane parallax when camera moves and CPU bokeh when aperture > 0.5 (capped at 4 px). `render-animation` reports `composite_device`. |
+| Desktop UI (`cel-ui`) | **Implemented (wired workstation).** Native-res stage (1:1 up to 1920x1080) with middle-mouse pan, `Ctrl + wheel` zoom (0.25x..8.0x), canvas rotation, `Select` marquee transform (`TransformCel`), live Shinkai Post-FX & Camera Keyframe controls, File Open / Save As / Open Recent, `.tlv` Export/Import dialogs, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, hardness, opacity, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer), Picker, Bucket, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, multi-shot controls, and real `Window` menu panel show/hide + Reset Layout. `egui_kittest` golden PNG snapshots and click-prompted SAM are **Planned**. |
+| Delivery | **Implemented (Tier 8.6 + Tier 10 + Tier 13).** PNG, EXR, and ProRes composite either the depth-sorted multi-layer Z-stack (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`) or legacy plate+cel over meadow at project resolution, with keyframed camera parallax + bokeh, live GPU 2.5D normal-map character rim lighting, and wgpu Shinkai post-FX (bloom, sun shafts, color-grade presets, film grain). |
 
 ### See a real animation now
 
@@ -107,7 +107,7 @@ crates/
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
 |-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (55 tools)
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (62 tools)
 |-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/

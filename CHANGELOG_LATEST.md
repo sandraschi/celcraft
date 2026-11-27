@@ -1,8 +1,8 @@
-# CelCraft v1.9.0 (2026-11-27)
+# CelCraft v2.0.0 (2026-11-27)
 
-## Highlights (Tier 11 and Tier 12)
-- **Soft round brush (Tier 11.1):** Pure-Rust radial falloff (`hardness`), `opacity`, and stamp `spacing` in `cel-tlv`, wired through `DrawSoftStroke` / `draw-soft-stroke` / `cel_draw_soft_stroke` and Toolbox sliders in `cel-ui`.
-- **OpenToonz `.tlv` round-trip (Tier 11.3):** File-based `ExportTlv` and `ImportTlvFile` commands, CLI subcommands, MCP tools (`cel_export_tlv`, `cel_import_tlv_file`), and native `rfd` File menu dialogs. MCP surface is now 55 tools.
-- **Window panel show/hide & Ctrl+wheel zoom (Tier 12.2):** Real `Window` menu visibility checkboxes (`Toolbox`, `Palette Studio`, `Stage Viewport`, `Spreadsheet X-Sheet`, `AI Chat Dock`) with `Reset Panel Layout`, plus `Ctrl + mouse wheel` stage zoom.
-- **GPU normal-map synthesis (Tier 12.4):** WGSL 3x3 Sobel compute shader on the Dx12/CPU split matching CPU normals within `1e-4`.
-- **Verification:** 64 passed / 0 failed / 2 ignored (66 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cel-ui --smoke` green.
+## Highlights (Tier 13 - Shinkai Compositor, Post-FX, and Native Stage)
+- **Multi-layer Z-stack & keyframed camera:** Depth-sorted `SceneLayer` compositing (`Plate` and `CelColumn` layers with `z_depth`, `opacity`, and `Normal`/`Multiply`/`Screen`/`Add`/`Overlay` blend modes) plus keyframed multiplane camera splines (`Linear`, `EaseInOut`, `Cubic`) evaluated per frame in delivery.
+- **wgpu Shinkai post-FX & live 2.5D rim lighting:** Separable bloom/halation, radial sun shafts, color-grade presets (`shinkai_golden_hour`, `shinkai_twilight`, `ghibli_pastoral`, `cyberpunk_neon`), film grain (`POSTFX_SHADER` on Dx12/CPU matching within 1/255), and live GPU 2.5D normal-map rim light wired into delivery character cels.
+- **Native-res pan/zoom/rotate stage & Select/Transform:** Interactive stage now runs 1:1 native up to 1920x1080 (no more 560x315 proxy), with rotated GPU mesh rendering, middle-mouse pan, `Ctrl + wheel` zoom (`0.25x..8.0x`), `Select` marquee + `TransformCel` (move/scale/rotate), and live Post-FX / Camera Keyframe controls.
+- **MCP surface:** 62 stdio JSON-RPC (`2026-07-28`) tools.
+- **Verification:** 71 passed / 0 failed / 2 ignored (73 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cel-ui --smoke` green.

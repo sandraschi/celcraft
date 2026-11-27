@@ -3,7 +3,7 @@
   "name": "celcraft",
   "display_name": "CelCraft",
   "version": "__VERSION__",
-  "description": "CelCraft MCP server (55 tools).",
+  "description": "CelCraft MCP server (62 tools).",
   "author": {
     "name": "Sandra Schipal",
     "url": "https://github.com/sandraschi"

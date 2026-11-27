@@ -5,6 +5,12 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-11-27
+### Added
+- **Tier 13 Pillar 1 (Multi-layer Z-stack & keyframed camera):** Added `SceneLayer` (`Plate` or `CelColumn` with `z_depth`, `opacity`, and `Normal`/`Multiply`/`Screen`/`Add`/`Overlay` blend modes) and `CameraKeyframe` (`Linear`/`EaseInOut`/`Cubic` interpolation via `Project::camera_at(frame)`). Added `AddLayer`, `ListLayers`, `RemoveLayer`, `SetCameraKeyframe`, `ListCameraKeyframes` commands, CLI subcommands, and MCP tools.
+- **Tier 13 Pillar 2 (wgpu Shinkai post-FX & live 2.5D rim lighting):** Added `cel-render::postfx` with separable bloom/halation, radial sun shafts, color-grade presets (`shinkai_golden_hour`, `shinkai_twilight`, `ghibli_pastoral`, `cyberpunk_neon`), deterministic film grain (`POSTFX_SHADER` on Dx12/CPU matching within 1/255), and live 2.5D normal-map rim lighting on character cels in `compose_delivery_rgba`. Added `ConfigurePostFx` / `configure-post-fx` / `cel_configure_post_fx`.
+- **Tier 13 Pillar 3 (Native-res pan/zoom/rotate stage & Select/Transform):** Upgraded `cel-ui` stage from the fixed 560x315 proxy to native project resolution up to 1920x1080 (`viewport::stage_dimensions`), with rotated GPU mesh rendering, middle-mouse pan, `Ctrl + wheel` zoom (0.25x..8.0x), canvas rotation slider, `Reset View`, `Select` marquee tool + `TransformCel` (`transform-cel` / `cel_transform_cel`), and live Shinkai Post-FX & Camera Keyframe controls. MCP surface is now 62 tools.
+
 ## [1.9.0] - 2026-11-27
 ### Added
 - **Tier 11.1 (Soft round brush):** Pure-Rust `SoftBrush` and `TlvCanvas::draw_soft_brush_line` with radial smoothstep falloff (`hardness`), `opacity`, and stamp `spacing`. Wired into `Command::DrawSoftStroke`, CLI `draw-soft-stroke`, MCP `cel_draw_soft_stroke`, and Toolbox Hardness/Opacity sliders in `cel-ui`.
