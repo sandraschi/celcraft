@@ -71,6 +71,40 @@ impl ChatDockState {
                 if ui.small_button("Clear").clicked() {
                     self.messages.truncate(1);
                 }
+                if ui.small_button("Copy MD").clicked() {
+                    let mut md = format!(
+                        "# CelCraft Studio Chat Transcript\n\n- **Project:** {}\n\n---\n\n",
+                        ctx_info.project_name
+                    );
+                    for m in &self.messages {
+                        md.push_str(&format!("### {}\n\n{}\n\n", m.role, m.content));
+                    }
+                    ui.ctx().copy_text(md);
+                }
+                if ui.small_button("Export .md").clicked() {
+                    let mut md = format!(
+                        "# CelCraft Studio Chat Transcript\n\n- **Project:** {}\n\n---\n\n",
+                        ctx_info.project_name
+                    );
+                    for m in &self.messages {
+                        md.push_str(&format!("### {}\n\n{}\n\n", m.role, m.content));
+                    }
+                    let dir = std::env::var("LOCALAPPDATA")
+                        .map(|d| std::path::PathBuf::from(d).join("CelCraft").join("chats"))
+                        .unwrap_or_else(|_| std::path::PathBuf::from("chats"));
+                    let ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    let path = dir.join(format!("chat_{ts}.md"));
+                    if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&path, md).is_ok() {
+                        self.messages.push(ChatMessage {
+                            role: "assistant",
+                            content: format!("Exported chat transcript to {}", path.display()),
+                            snippet: None,
+                        });
+                    }
+                }
             });
         });
 
