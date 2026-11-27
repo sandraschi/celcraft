@@ -5,6 +5,14 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-11-27
+### Added
+- **Studio Skinning (`cel-ui::skins`):** 5 selectable high-contrast skins (`Dark Studio`, `Light Paper`, `Shinkai Twilight`, `Ghibli Cream`, `Cyberpunk Slate`) with top-bar quick switcher and high-contrast light-mode text.
+- **Horizontal Workspace Tabs & Hidable Left/Right Sidebars (`cel-ui`):** Added top-level horizontal tab bar (`Workstation`, `Kanban`, `Asset Depot`, `Demos`, `LLM`, `Settings`, `Help`), prominent `<< Tools` / `Tools >>` (`Ctrl+B`) left sidebar toggle, and `Chat >>` / `<< Chat` (`Ctrl+J`) right AI Chat sidebar (open by default).
+- **Production Shot Kanban (`cel-ui::kanban`):** 5-column Kanban board (`Backlog`, `Layout / Rough`, `Ink & Paint`, `Compositing / FX`, `Done`) with Add, Move, Filter, Delete, priority badges, and JSON persistence (`demo-output/kanban.json`).
+- **Asset Depot with Full CRUD (`cel-ui::depot`):** Create, Read/Search/Filter, inline Update, Delete, and one-click `Load into Stage` for plates, `.tlv` levels, and `.gpl` palettes (`demo-output/depot.json`).
+- **Playable Demos, LLM, Settings & Human-Readable Help (`cel-ui::sections`):** 5 one-click playable studio demos (Shinkai Golden Hour Rooftop, Rainy Tokyo Train Crossing, Ghibli Pastoral Meadow, Neo-Tokyo Rainy Alley, 1980s OVA Mecha Launch), LLM provider/model/prompt config with quick-send to Chat, Settings tab (skin, UI scale, canvas defaults, stabilizer), and plain-English multi-tab Help guide.
+
 ## [2.2.0] - 2026-11-27
 ### Added
 - **Tier 16 (Tapered Bezier vector ink & automatic cel-shadow):**

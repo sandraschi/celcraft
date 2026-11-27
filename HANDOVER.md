@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-27
-**Version:** 2.2.0 (Tiers 16 & 17 shipped: tapered Bezier ink, auto cel-shadow, storyboard sheets, real cel onion skinning, batch multi-shot render)
-**Status:** Shipped v1.8.0 through v2.2.0. Tier 16 adds tapered cubic Bezier vector ink (`DrawBezierInk`) and automatic anime cel-shading shadow bands (`AutoCelShadow`). Tier 17 adds storyboard contact-sheet export (`ExportStoryboard` + File menu dialog), real red/cyan character-cel onion skinning (`OnionSkinPreview` wired into `cel-ui`), and batch multi-shot rendering (`RenderAllShots`). Parallel `cargo test --workspace` passes (81 passed, 0 failed, 2 ignored; 83 total). MCP surface is 73 tools. Remaining planned items: optional `libmypaint` C binding (11.2), `egui_kittest` golden PNG snapshots (12.1), and ONNX SAM weights (12.3).
+**Version:** 2.3.0 (Studio UI Overhaul: 5 skins, horizontal workspace tabs, hidable left/right sidebars, Kanban, Asset Depot CRUD, 5 playable Demos, LLM, Settings, human-readable Help)
+**Status:** Shipped v1.8.0 through v2.3.0. `cel-ui` now features 5 high-contrast skins, top horizontal workspace tabs (`Workstation`, `Kanban`, `Asset Depot`, `Demos`, `LLM`, `Settings`, `Help`), hidable left Tools (`Ctrl+B`) and right AI Chat (`Ctrl+J`) sidebars, persisted Kanban & Asset Depot CRUD, 5 one-click playable Shinkai/Ghibli/Cyberpunk/OVA demos, and a tabbed plain-English User Guide. Parallel `cargo test --workspace` passes (84 passed, 0 failed, 2 ignored; 86 total). MCP surface is 73 tools.
 
 ---
 

@@ -1,9 +1,9 @@
-# CelCraft v2.2.0 (2026-11-27)
+# CelCraft v2.3.0 (2026-11-27)
 
-## Highlights (Tier 16 and Tier 17)
-- **Tapered cubic Bezier vector ink (Tier 16):** `DrawBezierInk` (`draw-bezier-ink` / `cel_draw_bezier_ink`) draws smooth tapered anime hair and contour curves directly into `TlvCanvas`.
-- **Automatic anime cel-shadow (Tier 16):** `AutoCelShadow` (`auto-cel-shadow` / `cel_auto_cel_shadow`) generates cel-shading shadow bands inside painted regions along a 2D light offset while preserving ink contours.
-- **Real character-cel onion skinning (Tier 17):** `OnionSkinPreview` (`cel_onion_skin_preview`) wired into `cel-ui` for red-tinted past and cyan-tinted future ghosting of actual drawn cels.
-- **Storyboard contact sheets & batch shot render (Tier 17):** `ExportStoryboard` (`cel_export_storyboard` + File menu dialog) exports multi-panel director contact sheets, and `RenderAllShots` (`cel_render_all_shots`) batch-renders all project shots into per-shot folders.
-- **MCP surface:** 73 stdio JSON-RPC (`2026-07-28`) tools.
-- **Verification:** 81 passed / 0 failed / 2 ignored (83 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, app/CLI/MCP smoke green.
+## Highlights (Studio UI Overhaul)
+- **5 High-Contrast Skins:** `Dark Studio`, `Light Paper`, `Shinkai Twilight`, `Ghibli Cream`, and `Cyberpunk Slate` with top-bar quick switcher and high-contrast light-mode typography.
+- **Horizontal Workspace Tabs & Hidable Sidebars:** Top horizontal tab bar (`Workstation`, `Kanban`, `Asset Depot`, `Demos`, `LLM`, `Settings`, `Help`), hidable left Toolbox/Palette sidebar (`<< Tools` / `Ctrl+B`), and hidable right AI Chat sidebar (`Chat >>` / `Ctrl+J`, open by default).
+- **Production Shot Kanban:** 5-column shot tracker with Add/Move/Filter/Delete and JSON persistence.
+- **Asset Depot (Full CRUD):** Create, Search/Filter, Edit, Delete, and one-click `Load into Stage` for plates, `.tlv`, and `.gpl` assets.
+- **5 Playable Demos + LLM + Settings + Human-Readable Help:** One-click Shinkai/Ghibli/Cyberpunk/OVA demos that load Post-FX, particles, Bezier cel art, and camera keyframes; dedicated LLM & Settings tabs; plain-English tabbed User Guide.
+- **Verification:** 84 passed / 0 failed / 2 ignored (86 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, app/CLI/MCP smoke green.
