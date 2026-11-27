@@ -1,8 +1,10 @@
-# CelCraft v2.0.0 (2026-11-27)
+# CelCraft v2.1.0 (2026-11-27)
 
-## Highlights (Tier 13 - Shinkai Compositor, Post-FX, and Native Stage)
-- **Multi-layer Z-stack & keyframed camera:** Depth-sorted `SceneLayer` compositing (`Plate` and `CelColumn` layers with `z_depth`, `opacity`, and `Normal`/`Multiply`/`Screen`/`Add`/`Overlay` blend modes) plus keyframed multiplane camera splines (`Linear`, `EaseInOut`, `Cubic`) evaluated per frame in delivery.
-- **wgpu Shinkai post-FX & live 2.5D rim lighting:** Separable bloom/halation, radial sun shafts, color-grade presets (`shinkai_golden_hour`, `shinkai_twilight`, `ghibli_pastoral`, `cyberpunk_neon`), film grain (`POSTFX_SHADER` on Dx12/CPU matching within 1/255), and live GPU 2.5D normal-map rim light wired into delivery character cels.
-- **Native-res pan/zoom/rotate stage & Select/Transform:** Interactive stage now runs 1:1 native up to 1920x1080 (no more 560x315 proxy), with rotated GPU mesh rendering, middle-mouse pan, `Ctrl + wheel` zoom (`0.25x..8.0x`), `Select` marquee + `TransformCel` (move/scale/rotate), and live Post-FX / Camera Keyframe controls.
-- **MCP surface:** 62 stdio JSON-RPC (`2026-07-28`) tools.
-- **Verification:** 71 passed / 0 failed / 2 ignored (73 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, `cel-ui --smoke` green.
+## Highlights (Tier 14 and Tier 15)
+- **Procedural Shinkai atmospheric particles (Tier 14):** Frame-coherent `Rain`, `Snow`, `CherryBlossoms`, and `DustMotes` (`ConfigureParticles` / `cel_configure_particles`), rendered live on the Stage Viewport and in delivery.
+- **Live Stage Post-FX & Layer controls (Tier 14):** Tweaking Bloom, Sun Shafts, Grade Preset, Grain, or Atmosphere updates the interactive Stage Viewport immediately; added `Add Plate Layer...` dialog.
+- **Keyframe inbetweening (Tier 15):** `GenerateInbetweens` (`cel_generate_inbetweens`) interpolates motion/scale between keyframes and exposes intermediate drawings on the X-sheet.
+- **Click-prompted cutout refinement (Tier 15):** Pure-Rust, zero-weights `RefineCutout` (`cel_refine_cutout`) adds or carves regions from any cutout mask using positive/negative seed clicks.
+- **Studio interop (Tier 15):** Horizontal transparent PNG sprite-sheet export (`ExportSpriteSheet` / `cel_export_sprite_sheet`) and GIMP/Krita/Clip Studio `.gpl` palette export/import (`ExportPaletteGpl` / `ImportPaletteGpl`), plus File menu dialogs.
+- **MCP surface:** 68 stdio JSON-RPC (`2026-07-28`) tools.
+- **Verification:** 77 passed / 0 failed / 2 ignored (79 total) on parallel `cargo test --workspace`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` clean, app/CLI/MCP smoke green.

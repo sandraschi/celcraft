@@ -5,6 +5,18 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-11-27
+### Added
+- **Tier 14 (Atmospheric particles & live Stage Post-FX preview):** Added `cel-render::particles` (`Rain`, `Snow`, `CherryBlossoms`, `DustMotes`) with deterministic frame-coherent motion, wired into `compose_delivery_rgba` and `ConfigureParticles` / `configure-particles` / `cel_configure_particles`. Wired live Post-FX and atmospheric particles directly into `cel-ui`'s Stage Viewport refresh plus `Atmosphere` and `Add Plate Layer...` controls.
+- **Tier 15 (Inbetweening, click-prompted cutout, sprite sheet, `.gpl` palette interop):**
+  - `cel-core::tween::generate_inbetweens` (`GenerateInbetweens` / `generate-inbetweens` / `cel_generate_inbetweens`) interpolates centroid translation & scale between keyframes and exposes intermediate cels on the X-sheet.
+  - `cel-cutout::refine_mask_with_clicks` (`RefineCutout` / `refine-cutout` / `cel_refine_cutout`) refines any plate cutout mask using positive/negative seed clicks with zero external weights.
+  - `ExportSpriteSheet` (`export-sprite-sheet` / `cel_export_sprite_sheet`) exports transparent character cels as a horizontal PNG sprite sheet.
+  - `ExportPaletteGpl` / `ImportPaletteGpl` (`export-palette-gpl` / `import-palette-gpl` / `cel_export_palette_gpl` / `cel_import_palette_gpl`) add GIMP/Krita/Clip Studio `.gpl` palette interop plus native `rfd` File menu dialogs. MCP surface is now 68 tools.
+
+### Fixed
+- Made `test_dispatch_tier4_xsheet_clear_and_isolate_swatch` seed a fresh scene before running so parallel test execution order never causes flakiness.
+
 ## [2.0.0] - 2026-11-27
 ### Added
 - **Tier 13 Pillar 1 (Multi-layer Z-stack & keyframed camera):** Added `SceneLayer` (`Plate` or `CelColumn` with `z_depth`, `opacity`, and `Normal`/`Multiply`/`Screen`/`Add`/`Overlay` blend modes) and `CameraKeyframe` (`Linear`/`EaseInOut`/`Cubic` interpolation via `Project::camera_at(frame)`). Added `AddLayer`, `ListLayers`, `RemoveLayer`, `SetCameraKeyframe`, `ListCameraKeyframes` commands, CLI subcommands, and MCP tools.
