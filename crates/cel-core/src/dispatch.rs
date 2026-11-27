@@ -200,6 +200,52 @@ pub enum Command {
         level_name: Option<String>,
         import_palette: bool,
     },
+    /// Add or replace a depth-sorted compositing layer (PNG plate or X-sheet cel column) (Tier 13).
+    AddLayer {
+        name: String,
+        plate_path: Option<String>,
+        column: Option<String>,
+        z_depth: f32,
+        opacity: f32,
+        blend: String,
+    },
+    /// List all compositing layers in the active project sorted back-to-front (Tier 13).
+    ListLayers,
+    /// Remove a compositing layer by name (Tier 13).
+    RemoveLayer { name: String },
+    /// Insert or update a keyframed multiplane camera pose at `frame` (Tier 13).
+    SetCameraKeyframe {
+        frame: u32,
+        pos_x: f32,
+        pos_y: f32,
+        pos_z: f32,
+        focal_distance: f32,
+        aperture: f32,
+        easing: String,
+    },
+    /// List all camera keyframes in the active project (Tier 13).
+    ListCameraKeyframes,
+    /// Configure Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, film grain) (Tier 13).
+    ConfigurePostFx {
+        bloom_strength: f32,
+        bloom_threshold: f32,
+        bloom_radius: u32,
+        sun_shafts: f32,
+        sun_x: f32,
+        sun_y: f32,
+        rim_light: f32,
+        grade_preset: String,
+        grain: f32,
+    },
+    /// Translate, scale, and rotate a frame cel or rectangular selection `[x, y, w, h]` (Tier 13).
+    TransformCel {
+        frame: u32,
+        region: Option<[u32; 4]>,
+        dx: f32,
+        dy: f32,
+        scale: f32,
+        angle_deg: f32,
+    },
     /// Clear ink and paint along a disc stroke. `radius` 0 is one pixel.
     EraseStroke {
         frame: u32,
@@ -1280,6 +1326,165 @@ pub async fn dispatch(cmd: Command) -> Value {
             },
             Err(e) => json!({ "status": "error", "error": e.to_string() }),
         },
+        Command::AddLayer {
+            name,
+            plate_path,
+            column,
+            z_depth,
+            opacity,
+            blend,
+        } => {
+            let source = if let Some(path) = plate_path {
+                match scene::import_plate_file(&path) {
+                    Ok(plate) => crate::project::LayerSource::Plate(plate),
+                    Err(e) => return json!({ "status": "error", "error": e }),
+                }
+            } else {
+                let col = column.unwrap_or_else(|| "Col_A".to_string());
+                crate::project::LayerSource::CelColumn { column: col }
+            };
+            let blend_mode = cel_render::BlendMode::parse_str(&blend);
+            with_project(|p| {
+                p.layers.retain(|l| l.name != name);
+                p.layers.push(crate::project::SceneLayer {
+                    name: name.clone(),
+                    z_depth: z_depth.max(10.0),
+                    opacity: opacity.clamp(0.0, 1.0),
+                    blend: blend_mode,
+                    visible: true,
+                    source,
+                });
+                json!({
+                    "status": "ok",
+                    "name": name,
+                    "z_depth": z_depth.max(10.0),
+                    "opacity": opacity.clamp(0.0, 1.0),
+                    "blend": blend_mode,
+                    "layer_count": p.layers.len()
+                })
+            })
+        }
+        Command::ListLayers => with_project(|p| {
+            let mut ordered = p.layers.clone();
+            ordered.sort_by(|a, b| {
+                b.z_depth
+                    .partial_cmp(&a.z_depth)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let items: Vec<Value> = ordered
+                .iter()
+                .map(|l| {
+                    json!({
+                        "name": l.name,
+                        "z_depth": l.z_depth,
+                        "opacity": l.opacity,
+                        "blend": l.blend,
+                        "visible": l.visible,
+                        "kind": match &l.source {
+                            crate::project::LayerSource::Plate(_) => "plate",
+                            crate::project::LayerSource::CelColumn { .. } => "cel_column",
+                        }
+                    })
+                })
+                .collect();
+            json!({ "status": "ok", "count": items.len(), "layers": items })
+        }),
+        Command::RemoveLayer { name } => with_project(|p| {
+            let before = p.layers.len();
+            p.layers.retain(|l| l.name != name);
+            json!({
+                "status": "ok",
+                "removed": p.layers.len() < before,
+                "layer_count": p.layers.len()
+            })
+        }),
+        Command::SetCameraKeyframe {
+            frame,
+            pos_x,
+            pos_y,
+            pos_z,
+            focal_distance,
+            aperture,
+            easing,
+        } => with_project(|p| {
+            let ease = crate::project::CameraEasing::parse_str(&easing);
+            p.camera_keyframes.retain(|k| k.frame != frame);
+            p.camera_keyframes.push(crate::project::CameraKeyframe {
+                frame,
+                pos_x,
+                pos_y,
+                pos_z,
+                focal_distance: focal_distance.max(10.0),
+                aperture: aperture.max(0.0),
+                easing: ease,
+            });
+            p.camera_keyframes.sort_by_key(|k| k.frame);
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "easing": ease,
+                "keyframe_count": p.camera_keyframes.len()
+            })
+        }),
+        Command::ListCameraKeyframes => with_project(|p| {
+            json!({
+                "status": "ok",
+                "count": p.camera_keyframes.len(),
+                "keyframes": p.camera_keyframes
+            })
+        }),
+        Command::ConfigurePostFx {
+            bloom_strength,
+            bloom_threshold,
+            bloom_radius,
+            sun_shafts,
+            sun_x,
+            sun_y,
+            rim_light,
+            grade_preset,
+            grain,
+        } => with_project(|p| {
+            let preset = cel_render::GradePreset::parse_str(&grade_preset);
+            p.post_fx.bloom_strength = bloom_strength.clamp(0.0, 2.0);
+            p.post_fx.bloom_threshold = bloom_threshold.clamp(0.0, 0.99);
+            p.post_fx.bloom_radius = bloom_radius.clamp(1, 24);
+            p.post_fx.sun_shafts = sun_shafts.clamp(0.0, 1.0);
+            p.post_fx.sun_x = sun_x.clamp(0.0, 1.0);
+            p.post_fx.sun_y = sun_y.clamp(0.0, 1.0);
+            p.post_fx.rim_light = rim_light.clamp(0.0, 1.0);
+            p.post_fx.grade_preset = preset;
+            p.post_fx.grain = grain.clamp(0.0, 0.25);
+            json!({
+                "status": "ok",
+                "post_fx": p.post_fx,
+                "active": p.post_fx.is_post_active()
+            })
+        }),
+        Command::TransformCel {
+            frame,
+            region,
+            dx,
+            dy,
+            scale,
+            angle_deg,
+        } => with_project(|p| {
+            let key = scene::cel_key(p, frame);
+            let Some(canvas) = p.canvases.get_mut(&key) else {
+                return json!({
+                    "status": "ok",
+                    "frame": frame,
+                    "canvas_key": key,
+                    "pixels_written": 0
+                });
+            };
+            let written = canvas.transform_region(region, dx, dy, scale, angle_deg);
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": key,
+                "pixels_written": written
+            })
+        }),
         Command::EraseStroke {
             frame,
             x0,
@@ -2717,6 +2922,128 @@ mod tests {
         assert_eq!(scan["canvas_key"], "paint_2");
         assert!(scan["ink_pixels"].as_u64().unwrap_or(0) > 0, "{scan}");
         let _ = std::fs::remove_file(png);
+    }
+
+    #[tokio::test]
+    async fn test_tier13_shinkai_layers_camera_postfx_and_transform() {
+        let _guard = test_lock().lock().await;
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let sky_png = dir.join(format!("celcraft-t13-sky-{pid}.png"));
+        let sky_s = sky_png.to_string_lossy().to_string();
+        let mut img = image::RgbaImage::new(32, 24);
+        for px in img.pixels_mut() {
+            *px = image::Rgba([40, 80, 180, 255]);
+        }
+        img.save(&sky_png).unwrap();
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "ShinkaiTest".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+        let _ = dispatch(Command::DrawStroke {
+            frame: 1,
+            x0: 8,
+            y0: 8,
+            x1: 8,
+            y1: 8,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 1,
+        })
+        .await;
+        let xform = dispatch(Command::TransformCel {
+            frame: 1,
+            region: Some([6, 6, 5, 5]),
+            dx: 6.0,
+            dy: 2.0,
+            scale: 1.0,
+            angle_deg: 0.0,
+        })
+        .await;
+        assert_eq!(xform["status"], "ok");
+        assert!(xform["pixels_written"].as_u64().unwrap_or(0) >= 1);
+        let moved = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 14,
+            y: 10,
+        })
+        .await;
+        assert_eq!(moved["ink_style"], 1);
+
+        let l1 = dispatch(Command::AddLayer {
+            name: "Sky".into(),
+            plate_path: Some(sky_s),
+            column: None,
+            z_depth: 2000.0,
+            opacity: 1.0,
+            blend: "normal".into(),
+        })
+        .await;
+        assert_eq!(l1["status"], "ok");
+        let l2 = dispatch(Command::AddLayer {
+            name: "Hero".into(),
+            plate_path: None,
+            column: Some("Col_A".into()),
+            z_depth: 500.0,
+            opacity: 1.0,
+            blend: "normal".into(),
+        })
+        .await;
+        assert_eq!(l2["layer_count"], 2);
+
+        let k1 = dispatch(Command::SetCameraKeyframe {
+            frame: 1,
+            pos_x: 0.0,
+            pos_y: 0.0,
+            pos_z: 0.0,
+            focal_distance: 1000.0,
+            aperture: 0.0,
+            easing: "ease_in_out".into(),
+        })
+        .await;
+        assert_eq!(k1["status"], "ok");
+        let k2 = dispatch(Command::SetCameraKeyframe {
+            frame: 10,
+            pos_x: 40.0,
+            pos_y: 0.0,
+            pos_z: 100.0,
+            focal_distance: 1000.0,
+            aperture: 2.0,
+            easing: "linear".into(),
+        })
+        .await;
+        assert_eq!(k2["keyframe_count"], 2);
+
+        let fx = dispatch(Command::ConfigurePostFx {
+            bloom_strength: 0.5,
+            bloom_threshold: 0.7,
+            bloom_radius: 4,
+            sun_shafts: 0.6,
+            sun_x: 0.8,
+            sun_y: 0.2,
+            rim_light: 0.7,
+            grade_preset: "shinkai_golden_hour".into(),
+            grain: 0.02,
+        })
+        .await;
+        assert_eq!(fx["active"], true);
+
+        let out_dir = dir.join(format!("celcraft-t13-out-{pid}"));
+        let rendered = dispatch(Command::RenderAnimation {
+            width: 32,
+            height: 24,
+            frame_count: 3,
+            fps: 24.0,
+            output_dir: out_dir.to_string_lossy().to_string(),
+        })
+        .await;
+        assert_eq!(rendered["status"], "ok", "{rendered}");
+        let _ = std::fs::remove_file(sky_png);
+        let _ = std::fs::remove_dir_all(out_dir);
     }
 
     #[tokio::test]

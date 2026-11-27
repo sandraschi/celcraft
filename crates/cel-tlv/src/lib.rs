@@ -480,6 +480,75 @@ impl TlvCanvas {
         }
     }
 
+    /// Translate, scale, and rotate either the whole canvas or a rectangular selection `[x, y, w, h]`.
+    ///
+    /// Uses backward nearest-neighbor sampling to preserve crisp dual-channel indexed ink/paint words.
+    /// Returns the number of non-empty pixels written.
+    pub fn transform_region(
+        &mut self,
+        region: Option<[u32; 4]>,
+        dx: f32,
+        dy: f32,
+        scale: f32,
+        angle_deg: f32,
+    ) -> usize {
+        let scale = scale.clamp(0.05, 16.0);
+        let (rx, ry, rw, rh) = match region {
+            Some([x, y, w, h]) => (
+                x.min(self.width),
+                y.min(self.height),
+                w.min(self.width.saturating_sub(x)),
+                h.min(self.height.saturating_sub(y)),
+            ),
+            None => (0, 0, self.width, self.height),
+        };
+        if rw == 0 || rh == 0 {
+            return 0;
+        }
+        let cx = rx as f32 + rw as f32 * 0.5;
+        let cy = ry as f32 + rh as f32 * 0.5;
+        let rad = angle_deg.to_radians();
+        let cos_a = rad.cos();
+        let sin_a = rad.sin();
+
+        // Snapshot source region and clear it in-place so moving leaves transparency behind.
+        let mut src = vec![PackedPixel::EMPTY; (rw as usize).saturating_mul(rh as usize)];
+        for sy in 0..rh {
+            for sx in 0..rw {
+                if let Ok(px) = self.get_pixel(rx + sx, ry + sy) {
+                    if let Some(slot) = src.get_mut((sy as usize) * (rw as usize) + (sx as usize)) {
+                        *slot = px;
+                    }
+                }
+                let _ = self.set_pixel(rx + sx, ry + sy, PackedPixel::EMPTY);
+            }
+        }
+
+        let mut written = 0usize;
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let px_f = x as f32 + 0.5 - (cx + dx);
+                let py_f = y as f32 + 0.5 - (cy + dy);
+                // Inverse rotate & scale back into source region coordinates.
+                let unrot_x = (px_f * cos_a + py_f * sin_a) / scale;
+                let unrot_y = (-px_f * sin_a + py_f * cos_a) / scale;
+                let src_x = (unrot_x + rw as f32 * 0.5).floor() as i32;
+                let src_y = (unrot_y + rh as f32 * 0.5).floor() as i32;
+                if src_x < 0 || src_y < 0 || src_x >= rw as i32 || src_y >= rh as i32 {
+                    continue;
+                }
+                let idx = (src_y as usize) * (rw as usize) + (src_x as usize);
+                if let Some(&pixel) = src.get(idx) {
+                    if pixel != PackedPixel::EMPTY {
+                        let _ = self.set_pixel(x, y, pixel);
+                        written = written.saturating_add(1);
+                    }
+                }
+            }
+        }
+        written
+    }
+
     fn stamp_disc(&mut self, cx: i32, cy: i32, radius: u32, ink: Option<(u16, u8)>) {
         let r = radius as i32;
         let r2 = r.saturating_mul(r);
@@ -850,5 +919,19 @@ mod tests {
             },
         );
         assert_eq!(line_dabs, 4);
+    }
+
+    #[test]
+    fn transform_region_translates_and_preserves_pixel() {
+        let mut canvas = TlvCanvas::new(32, 32);
+        let px = PackedPixel::new(3, 2, 255);
+        canvas.set_pixel(6, 6, px).unwrap_or(());
+        let moved = canvas.transform_region(Some([4, 4, 5, 5]), 10.0, 4.0, 1.0, 0.0);
+        assert_eq!(moved, 1);
+        assert_eq!(
+            canvas.get_pixel(6, 6).unwrap_or(PackedPixel::EMPTY),
+            PackedPixel::EMPTY
+        );
+        assert_eq!(canvas.get_pixel(16, 10).unwrap_or(PackedPixel::EMPTY), px);
     }
 }

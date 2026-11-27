@@ -557,6 +557,115 @@ fn tools() -> &'static [Tool] {
             }),
         },
         Tool {
+            name: "cel_add_layer",
+            description: "Add or update a depth-sorted compositing layer (PNG plate or X-sheet cel column) with blend mode and opacity.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Unique layer name" },
+                "plate_path": { "type": "string", "description": "Optional PNG plate file path" },
+                "column": { "type": "string", "description": "Optional X-sheet cel column name (default Col_A when plate_path omitted)" },
+                "z_depth": { "type": "number", "description": "Depth from camera (higher = farther, e.g. 2000 sky, 500 character)" },
+                "opacity": { "type": "number", "description": "Opacity 0.0..1.0 (default 1.0)" },
+                "blend": { "type": "string", "description": "Blend mode: normal, multiply, screen, add, overlay" }
+            }), &["name"]),
+            build: |a| Ok(Command::AddLayer {
+                name: req_str(a, "name")?,
+                plate_path: opt_str(a, "plate_path")?,
+                column: opt_str(a, "column")?,
+                z_depth: opt_f32(a, "z_depth")?.unwrap_or(1000.0),
+                opacity: opt_f32(a, "opacity")?.unwrap_or(1.0),
+                blend: opt_str(a, "blend")?.unwrap_or_else(|| "normal".into()),
+            }),
+        },
+        Tool {
+            name: "cel_list_layers",
+            description: "List all depth-sorted compositing layers in the active project.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::ListLayers),
+        },
+        Tool {
+            name: "cel_remove_layer",
+            description: "Remove a compositing layer by name.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Layer name to remove" }
+            }), &["name"]),
+            build: |a| Ok(Command::RemoveLayer {
+                name: req_str(a, "name")?,
+            }),
+        },
+        Tool {
+            name: "cel_set_camera_keyframe",
+            description: "Set or update a keyframed multiplane camera pose on a timeline frame with easing.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Timeline frame number" },
+                "pos_x": { "type": "number", "description": "Camera pan X" },
+                "pos_y": { "type": "number", "description": "Camera pan Y" },
+                "pos_z": { "type": "number", "description": "Camera dolly Z" },
+                "focal_distance": { "type": "number", "description": "Focal plane Z distance (default 1000)" },
+                "aperture": { "type": "number", "description": "Bokeh aperture (0 = sharp)" },
+                "easing": { "type": "string", "description": "linear, ease_in_out, or cubic" }
+            }), &["frame"]),
+            build: |a| Ok(Command::SetCameraKeyframe {
+                frame: req_u32(a, "frame")?,
+                pos_x: opt_f32(a, "pos_x")?.unwrap_or(0.0),
+                pos_y: opt_f32(a, "pos_y")?.unwrap_or(0.0),
+                pos_z: opt_f32(a, "pos_z")?.unwrap_or(0.0),
+                focal_distance: opt_f32(a, "focal_distance")?.unwrap_or(1000.0),
+                aperture: opt_f32(a, "aperture")?.unwrap_or(0.0),
+                easing: opt_str(a, "easing")?.unwrap_or_else(|| "ease_in_out".into()),
+            }),
+        },
+        Tool {
+            name: "cel_list_camera_keyframes",
+            description: "List all multiplane camera keyframes sorted by frame.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::ListCameraKeyframes),
+        },
+        Tool {
+            name: "cel_configure_post_fx",
+            description: "Configure Shinkai delivery post-FX: bloom, radial sun shafts, 2.5D rim light, color-grade preset, and film grain.",
+            schema: || obj(json!({
+                "bloom_strength": { "type": "number", "description": "Bloom glow intensity 0.0..2.0" },
+                "bloom_threshold": { "type": "number", "description": "Bright-pass luma threshold 0.0..0.99 (default 0.72)" },
+                "bloom_radius": { "type": "integer", "description": "Bloom blur radius in pixels 1..24 (default 8)" },
+                "sun_shafts": { "type": "number", "description": "Radial sun-shaft intensity 0.0..1.0" },
+                "sun_x": { "type": "number", "description": "Normalized sun X 0.0..1.0 (default 0.78)" },
+                "sun_y": { "type": "number", "description": "Normalized sun Y 0.0..1.0 (default 0.18)" },
+                "rim_light": { "type": "number", "description": "2.5D normal-map character rim-light strength 0.0..1.0" },
+                "grade_preset": { "type": "string", "description": "none, shinkai_golden_hour, shinkai_twilight, ghibli_pastoral, cyberpunk_neon" },
+                "grain": { "type": "number", "description": "Film grain strength 0.0..0.25" }
+            }), &[]),
+            build: |a| Ok(Command::ConfigurePostFx {
+                bloom_strength: opt_f32(a, "bloom_strength")?.unwrap_or(0.0),
+                bloom_threshold: opt_f32(a, "bloom_threshold")?.unwrap_or(0.72),
+                bloom_radius: opt_u32(a, "bloom_radius")?.unwrap_or(8),
+                sun_shafts: opt_f32(a, "sun_shafts")?.unwrap_or(0.0),
+                sun_x: opt_f32(a, "sun_x")?.unwrap_or(0.78),
+                sun_y: opt_f32(a, "sun_y")?.unwrap_or(0.18),
+                rim_light: opt_f32(a, "rim_light")?.unwrap_or(0.0),
+                grade_preset: opt_str(a, "grade_preset")?.unwrap_or_else(|| "none".into()),
+                grain: opt_f32(a, "grain")?.unwrap_or(0.0),
+            }),
+        },
+        Tool {
+            name: "cel_transform_cel",
+            description: "Translate, scale, and rotate a frame cel (or optional [x,y,w,h] rectangular selection).",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "dx": { "type": "number", "description": "Horizontal translation in pixels" },
+                "dy": { "type": "number", "description": "Vertical translation in pixels" },
+                "scale": { "type": "number", "description": "Uniform scale factor (default 1.0)" },
+                "angle_deg": { "type": "number", "description": "Rotation in degrees (default 0.0)" }
+            }), &["frame"]),
+            build: |a| Ok(Command::TransformCel {
+                frame: req_u32(a, "frame")?,
+                region: None,
+                dx: opt_f32(a, "dx")?.unwrap_or(0.0),
+                dy: opt_f32(a, "dy")?.unwrap_or(0.0),
+                scale: opt_f32(a, "scale")?.unwrap_or(1.0),
+                angle_deg: opt_f32(a, "angle_deg")?.unwrap_or(0.0),
+            }),
+        },
+        Tool {
             name: "cel_erase_stroke",
             description: "Clear ink and paint along a disc stroke on a frame cel. Radius 0 is one pixel.",
             schema: || obj(json!({

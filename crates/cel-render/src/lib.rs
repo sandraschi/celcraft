@@ -8,6 +8,7 @@ pub mod exr_export;
 pub mod gpu;
 pub mod multiplane;
 pub mod normal_map;
+pub mod postfx;
 pub mod prores;
 
 pub use exr_export::export_openexr_16f;
@@ -18,6 +19,10 @@ pub use multiplane::{
 };
 pub use normal_map::{
     apply_cel_lighting, compute_distance_field, synthesize_normal_map, SurfaceNormal,
+};
+pub use postfx::{
+    apply_postfx_auto, apply_rim_light_rgba, blend_rgba, BlendMode, GradePreset, PostFxConfig,
+    PostFxResult,
 };
 pub use prores::ProResPipeConfig;
 

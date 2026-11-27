@@ -3,7 +3,7 @@
 
 use crate::palette::Palette;
 use crate::xsheet::XSheet;
-use cel_render::MultiplaneCamera;
+use cel_render::{BlendMode, MultiplaneCamera, PostFxConfig};
 use cel_tlv::{ColorRgba, TlvCanvas};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -63,6 +63,76 @@ pub struct Plate {
     pub rle: String,
 }
 
+/// Source content of a depth-sorted scene layer.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LayerSource {
+    Plate(Plate),
+    CelColumn { column: String },
+}
+
+/// Depth-sorted multiplane compositing layer with blend mode and opacity.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SceneLayer {
+    pub name: String,
+    /// Depth from camera (higher = farther away, e.g. sky 2000, midground 1000, cel 500, fg 250).
+    pub z_depth: f32,
+    /// Layer opacity 0.0..=1.0.
+    pub opacity: f32,
+    /// Compositing blend mode (`normal`, `multiply`, `screen`, `add`, `overlay`).
+    pub blend: BlendMode,
+    pub visible: bool,
+    pub source: LayerSource,
+}
+
+/// Interpolation curve between two camera keyframes.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraEasing {
+    Linear,
+    #[default]
+    EaseInOut,
+    Cubic,
+}
+
+impl CameraEasing {
+    pub fn parse_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "linear" => Self::Linear,
+            "cubic" => Self::Cubic,
+            _ => Self::EaseInOut,
+        }
+    }
+
+    pub fn eval(self, t: f32) -> f32 {
+        let u = t.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => u,
+            Self::EaseInOut => u * u * (3.0 - 2.0 * u),
+            Self::Cubic => {
+                if u < 0.5 {
+                    4.0 * u * u * u
+                } else {
+                    1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
+                }
+            }
+        }
+    }
+}
+
+/// Camera pose pinned to a timeline frame.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CameraKeyframe {
+    pub frame: u32,
+    pub pos_x: f32,
+    pub pos_y: f32,
+    pub pos_z: f32,
+    pub focal_distance: f32,
+    pub aperture: f32,
+    #[serde(default)]
+    pub easing: CameraEasing,
+}
+
 /// Project document root AST.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
@@ -95,6 +165,16 @@ pub struct Project {
     /// WAV used by render mux and timeline seek. Empty when none is loaded.
     #[serde(default)]
     pub dialogue_path: String,
+    /// Multi-layer Z-stack (sky, clouds, midground, character cels, foreground).
+    /// When empty, delivery uses the legacy single `plate` + active character cel.
+    #[serde(default)]
+    pub layers: Vec<SceneLayer>,
+    /// Keyframed multiplane camera poses sorted by `frame`.
+    #[serde(default)]
+    pub camera_keyframes: Vec<CameraKeyframe>,
+    /// Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain).
+    #[serde(default)]
+    pub post_fx: PostFxConfig,
 }
 
 fn sharp_camera() -> MultiplaneCamera {
@@ -131,7 +211,63 @@ impl Project {
             active_shot: 0,
             camera: sharp_camera(),
             dialogue_path: String::new(),
+            layers: Vec::new(),
+            camera_keyframes: Vec::new(),
+            post_fx: PostFxConfig::default(),
         }
+    }
+
+    /// Evaluate the interpolated multiplane camera at `frame`.
+    /// Falls back to `self.camera` when no camera keyframes are defined.
+    pub fn camera_at(&self, frame: u32) -> MultiplaneCamera {
+        if self.camera_keyframes.is_empty() {
+            return self.camera;
+        }
+        let mut sorted = self.camera_keyframes.clone();
+        sorted.sort_by_key(|k| k.frame);
+        let Some(first) = sorted.first() else {
+            return self.camera;
+        };
+        if frame <= first.frame {
+            return MultiplaneCamera {
+                pos_x: first.pos_x,
+                pos_y: first.pos_y,
+                pos_z: first.pos_z,
+                focal_distance: first.focal_distance,
+                aperture: first.aperture,
+                fov_deg: self.camera.fov_deg,
+            };
+        }
+        let Some(last) = sorted.last() else {
+            return self.camera;
+        };
+        if frame >= last.frame {
+            return MultiplaneCamera {
+                pos_x: last.pos_x,
+                pos_y: last.pos_y,
+                pos_z: last.pos_z,
+                focal_distance: last.focal_distance,
+                aperture: last.aperture,
+                fov_deg: self.camera.fov_deg,
+            };
+        }
+        for pair in sorted.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            if frame >= a.frame && frame <= b.frame {
+                let span = b.frame.saturating_sub(a.frame).max(1) as f32;
+                let t = a.easing.eval((frame.saturating_sub(a.frame) as f32) / span);
+                let lerp = |u: f32, v: f32| u + (v - u) * t;
+                return MultiplaneCamera {
+                    pos_x: lerp(a.pos_x, b.pos_x),
+                    pos_y: lerp(a.pos_y, b.pos_y),
+                    pos_z: lerp(a.pos_z, b.pos_z),
+                    focal_distance: lerp(a.focal_distance, b.focal_distance),
+                    aperture: lerp(a.aperture, b.aperture),
+                    fov_deg: self.camera.fov_deg,
+                };
+            }
+        }
+        self.camera
     }
 
     /// Seed a project based on production aesthetic presets.

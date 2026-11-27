@@ -9,13 +9,8 @@ use cel_tlv::{rle_decode_u32, rle_encode_packed, rle_encode_u32, PackedPixel, Tl
 /// Longest edge used when a plate is stored in the project.
 pub const PLATE_MAX_EDGE: u32 = 640;
 
-/// Which canvas a timeline frame should show for the character level.
-///
-/// Holds follow the X-sheet: frame 5 exposed as level frame 2 reads `paint_2`.
-pub fn cel_key(project: &Project, frame: u32) -> String {
-    let column = active_shot(project)
-        .map(|shot| shot.character_column.as_str())
-        .unwrap_or("Col_A");
+/// Which canvas a timeline frame should show for the given X-sheet column.
+pub fn cel_key_for_column(project: &Project, column: &str, frame: u32) -> String {
     let level_frame = project
         .xsheet
         .find_column(column)
@@ -29,6 +24,16 @@ pub fn cel_key(project: &Project, frame: u32) -> String {
     } else {
         format!("paint_{frame}")
     }
+}
+
+/// Which canvas a timeline frame should show for the character level.
+///
+/// Holds follow the X-sheet: frame 5 exposed as level frame 2 reads `paint_2`.
+pub fn cel_key(project: &Project, frame: u32) -> String {
+    let column = active_shot(project)
+        .map(|shot| shot.character_column.as_str())
+        .unwrap_or("Col_A");
+    cel_key_for_column(project, column, frame)
 }
 
 /// Downsample a cel. Each destination pixel keeps any ink in its source bin
@@ -430,34 +435,101 @@ pub fn delivery_source(project: &Project, frame: u32) -> &'static str {
 
 /// RGBA8 frame for PNG, EXR, and ProRes.
 ///
-/// Order matches the stage: procedural meadow, then the plate, then the
-/// character cel for this X-sheet frame.
+/// When `project.layers` is populated, composites visible layers back-to-front by `z_depth`
+/// using the interpolated camera at `frame`, per-layer parallax/bokeh, blend mode, and opacity.
+/// Otherwise uses the legacy meadow -> plate -> active cel stack.
+/// Applies 2.5D normal-map rim lighting on cels and Shinkai post-FX when configured.
 pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: u32) -> Vec<u8> {
     let width = width.max(1);
     let height = height.max(1);
+    let cam = project.camera_at(frame);
     let meadow_pal = animation::composition_palette();
     let total = project.xsheet.total_frames.max(frame).max(1);
     let meadow =
         animation::render_frame(frame.saturating_sub(1), total, width, height, &meadow_pal);
     let mut rgba = animation::composite_rgba(&meadow, &meadow_pal);
-    if let Some(plate) = &project.plate {
-        if let Ok(encoded) = scale_plate(plate, width, height) {
-            let expected = (width as usize).saturating_mul(height as usize);
-            if let Ok(words) = rle_decode_u32(&encoded, expected) {
-                let plate_rgba = words_to_rgba(&words);
-                let plate_z = project.camera.focal_distance.max(10.0) * 2.0;
-                let placed = place_layer(plate_rgba, &project.camera, plate_z, width, height);
-                blend_over(&mut rgba, &placed);
+
+    if !project.layers.is_empty() {
+        let mut ordered: Vec<&crate::project::SceneLayer> =
+            project.layers.iter().filter(|l| l.visible).collect();
+        // Back-to-front: higher z_depth is farther away.
+        ordered.sort_by(|a, b| {
+            b.z_depth
+                .partial_cmp(&a.z_depth)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for layer in ordered {
+            let layer_rgba = match &layer.source {
+                crate::project::LayerSource::Plate(plate) => {
+                    let Ok(encoded) = scale_plate(plate, width, height) else {
+                        continue;
+                    };
+                    let expected = (width as usize).saturating_mul(height as usize);
+                    let Ok(words) = rle_decode_u32(&encoded, expected) else {
+                        continue;
+                    };
+                    words_to_rgba(&words)
+                }
+                crate::project::LayerSource::CelColumn { column } => {
+                    let key = cel_key_for_column(project, column, frame);
+                    let Some(canvas) = project.canvases.get(&key) else {
+                        continue;
+                    };
+                    let cel = downsample_canvas(canvas, width, height);
+                    let mut cel_rgba = animation::composite_rgba(&cel, &project.palette);
+                    if project.post_fx.rim_light > 0.001 {
+                        cel_render::apply_rim_light_rgba(
+                            &mut cel_rgba,
+                            width,
+                            height,
+                            project.post_fx.rim_light,
+                            project.post_fx.rim_light_dir,
+                            project.post_fx.rim_color,
+                        );
+                    }
+                    cel_rgba
+                }
+            };
+            let placed = place_layer(layer_rgba, &cam, layer.z_depth.max(10.0), width, height);
+            cel_render::blend_rgba(&mut rgba, &placed, layer.blend, layer.opacity);
+        }
+    } else {
+        if let Some(plate) = &project.plate {
+            if let Ok(encoded) = scale_plate(plate, width, height) {
+                let expected = (width as usize).saturating_mul(height as usize);
+                if let Ok(words) = rle_decode_u32(&encoded, expected) {
+                    let plate_rgba = words_to_rgba(&words);
+                    let plate_z = cam.focal_distance.max(10.0) * 2.0;
+                    let placed = place_layer(plate_rgba, &cam, plate_z, width, height);
+                    blend_over(&mut rgba, &placed);
+                }
             }
         }
+        let key = cel_key(project, frame);
+        if let Some(canvas) = project.canvases.get(&key) {
+            let cel = downsample_canvas(canvas, width, height);
+            let mut cel_rgba = animation::composite_rgba(&cel, &project.palette);
+            if project.post_fx.rim_light > 0.001 {
+                cel_render::apply_rim_light_rgba(
+                    &mut cel_rgba,
+                    width,
+                    height,
+                    project.post_fx.rim_light,
+                    project.post_fx.rim_light_dir,
+                    project.post_fx.rim_color,
+                );
+            }
+            let cel_z = (cam.focal_distance / 2.0).max(10.0);
+            let placed = place_layer(cel_rgba, &cam, cel_z, width, height);
+            blend_over(&mut rgba, &placed);
+        }
     }
-    let key = cel_key(project, frame);
-    if let Some(canvas) = project.canvases.get(&key) {
-        let cel = downsample_canvas(canvas, width, height);
-        let cel_rgba = animation::composite_rgba(&cel, &project.palette);
-        let cel_z = (project.camera.focal_distance / 2.0).max(10.0);
-        let placed = place_layer(cel_rgba, &project.camera, cel_z, width, height);
-        blend_over(&mut rgba, &placed);
+
+    if project.post_fx.is_post_active() {
+        let fx = cel_render::apply_postfx_auto(&rgba, width, height, &project.post_fx, frame);
+        if fx.pixels.len() == rgba.len() {
+            rgba = fx.pixels;
+        }
     }
     rgba
 }

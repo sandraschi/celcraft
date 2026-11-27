@@ -128,6 +128,98 @@ fn normal_map(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
+/// Shinkai post-FX shader: radial sun shafts, color-grade LUT preset, and deterministic film grain.
+const POSTFX_SHADER: &str = r#"
+struct Params {
+    width: u32,
+    height: u32,
+    count: u32,
+    grade_id: u32,
+    shafts: f32,
+    sun_x: f32,
+    sun_y: f32,
+    grain: f32,
+    sun_r: f32,
+    sun_g: f32,
+    sun_b: f32,
+    frame: u32,
+}
+
+@group(0) @binding(0) var<storage, read> src_px: array<u32>;
+@group(0) @binding(1) var<storage, read_write> out_px: array<u32>;
+@group(0) @binding(2) var<uniform> params: Params;
+
+fn chan_f(word: u32, shift: u32) -> f32 {
+    return f32((word >> shift) & 0xffu) / 255.0;
+}
+
+@compute @workgroup_size(64)
+fn postfx(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= params.count || params.width == 0u || params.height == 0u) {
+        return;
+    }
+    let word = src_px[i];
+    let x = i % params.width;
+    let y = i / params.width;
+    let u = (f32(x) + 0.5) / f32(params.width);
+    let v = (f32(y) + 0.5) / f32(params.height);
+
+    var r = chan_f(word, 0u);
+    var g = chan_f(word, 8u);
+    var b = chan_f(word, 16u);
+    let a = (word >> 24u) & 0xffu;
+
+    if (params.shafts > 0.001) {
+        let dx = u - params.sun_x;
+        let dy = v - params.sun_y;
+        let dist = sqrt(dx * dx + dy * dy);
+        let angle = atan2(dy, dx);
+        let rays = 0.5 + 0.5 * sin(angle * 11.0) * cos(angle * 7.0 + 1.3);
+        let fall = 1.0 - min(dist * 1.15, 1.0);
+        let glow = params.shafts * fall * fall * (0.35 + 0.65 * rays) * 0.55;
+        r = r + params.sun_r * glow;
+        g = g + params.sun_g * glow;
+        b = b + params.sun_b * glow;
+    }
+
+    let luma = clamp(0.299 * r + 0.587 * g + 0.114 * b, 0.0, 1.0);
+    let shadow = 1.0 - luma;
+    if (params.grade_id == 1u) {
+        r = clamp(r * 1.08 + luma * 0.06 - shadow * 0.03, 0.0, 1.0);
+        g = clamp(g * 1.02 + luma * 0.02, 0.0, 1.0);
+        b = clamp(b * 0.94 + shadow * 0.10, 0.0, 1.0);
+    } else if (params.grade_id == 2u) {
+        r = clamp(r * 1.05 + luma * 0.07 + shadow * 0.03, 0.0, 1.0);
+        g = clamp(g * 0.92 + luma * 0.02, 0.0, 1.0);
+        b = clamp(b * 1.08 + shadow * 0.12, 0.0, 1.0);
+    } else if (params.grade_id == 3u) {
+        r = clamp(r * 1.03 + 0.01, 0.0, 1.0);
+        g = clamp(g * 1.06 + 0.01, 0.0, 1.0);
+        b = clamp(b * 0.97 + 0.01, 0.0, 1.0);
+    } else if (params.grade_id == 4u) {
+        r = clamp(r * 1.10 + luma * 0.04, 0.0, 1.0);
+        g = clamp(g * 0.95 + shadow * 0.06, 0.0, 1.0);
+        b = clamp(b * 1.12 + shadow * 0.08, 0.0, 1.0);
+    }
+
+    if (params.grain > 0.001) {
+        let seed = i * 747796405u + params.frame * 2891336453u + 1u;
+        let hash = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
+        let hval = f32(hash ^ (hash >> 22u)) / 4294967295.0;
+        let delta = (hval - 0.5) * params.grain;
+        r = r + delta;
+        g = g + delta;
+        b = b + delta;
+    }
+
+    let ur = u32(round(clamp(r, 0.0, 1.0) * 255.0));
+    let ug = u32(round(clamp(g, 0.0, 1.0) * 255.0));
+    let ub = u32(round(clamp(b, 0.0, 1.0) * 255.0));
+    out_px[i] = ur | (ug << 8u) | (ub << 16u) | (a << 24u);
+}
+"#;
+
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -137,6 +229,8 @@ struct Gpu {
     parallax_layout: wgpu::BindGroupLayout,
     normal_pipeline: wgpu::ComputePipeline,
     normal_layout: wgpu::BindGroupLayout,
+    postfx_pipeline: wgpu::ComputePipeline,
+    postfx_layout: wgpu::BindGroupLayout,
     name: String,
 }
 
@@ -402,6 +496,25 @@ fn open_gpu() -> Result<Gpu, String> {
         "normal_map",
         &normal_layout,
     );
+    let postfx_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("celcraft-postfx"),
+        source: wgpu::ShaderSource::Wgsl(POSTFX_SHADER.into()),
+    });
+    let postfx_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("celcraft-postfx"),
+        entries: &[
+            storage_entry(0, true),
+            storage_entry(1, false),
+            uniform_entry(2),
+        ],
+    });
+    let postfx_pipeline = compute_pipeline(
+        &device,
+        "celcraft-postfx",
+        &postfx_shader,
+        "postfx",
+        &postfx_layout,
+    );
     Ok(Gpu {
         device,
         queue,
@@ -411,6 +524,8 @@ fn open_gpu() -> Result<Gpu, String> {
         parallax_layout,
         normal_pipeline,
         normal_layout,
+        postfx_pipeline,
+        postfx_layout,
         name: format!("{} / {:?}", info.name, info.backend),
     })
 }
@@ -654,6 +769,88 @@ pub(crate) fn try_normal_map(
     drop(mapped);
     staging.unmap();
     Ok((normals, gpu.name.clone()))
+}
+
+/// GPU post-FX pass: radial sun shafts, color-grade LUT preset, and film grain.
+pub(crate) fn try_postfx(
+    src: &[u8],
+    width: u32,
+    height: u32,
+    cfg: &crate::postfx::PostFxConfig,
+    frame: u32,
+) -> Result<(Vec<u8>, String), String> {
+    let pixels = (width as usize).saturating_mul(height as usize);
+    if pixels == 0 || width == 0 {
+        return Err("nothing to post-process".into());
+    }
+    let guard = gpu_state()?;
+    let Some(Slot::Ready(gpu)) = guard.as_ref() else {
+        return Err("gpu slot was empty".into());
+    };
+    let src_words = pack(src, pixels);
+    let byte_size = padded_bytes(pixels) as u64;
+    let src_buf = buffer_init(
+        &gpu.device,
+        &words_to_bytes(&src_words),
+        wgpu::BufferUsages::STORAGE,
+    );
+    let out_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("celcraft-postfx-out"),
+        size: byte_size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let mut params = [0u8; 48];
+    params[0..4].copy_from_slice(&width.to_le_bytes());
+    params[4..8].copy_from_slice(&height.to_le_bytes());
+    params[8..12].copy_from_slice(&(pixels as u32).to_le_bytes());
+    params[12..16].copy_from_slice(&cfg.grade_preset.id().to_le_bytes());
+    params[16..20].copy_from_slice(&cfg.sun_shafts.clamp(0.0, 1.0).to_le_bytes());
+    params[20..24].copy_from_slice(&cfg.sun_x.to_le_bytes());
+    params[24..28].copy_from_slice(&cfg.sun_y.to_le_bytes());
+    params[28..32].copy_from_slice(&cfg.grain.clamp(0.0, 0.25).to_le_bytes());
+    params[32..36].copy_from_slice(&cfg.sun_color[0].to_le_bytes());
+    params[36..40].copy_from_slice(&cfg.sun_color[1].to_le_bytes());
+    params[40..44].copy_from_slice(&cfg.sun_color[2].to_le_bytes());
+    params[44..48].copy_from_slice(&frame.to_le_bytes());
+    let param_buf = buffer_init(&gpu.device, &params, wgpu::BufferUsages::UNIFORM);
+    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("celcraft-postfx"),
+        layout: &gpu.postfx_layout,
+        entries: &[
+            entry(0, &src_buf),
+            entry(1, &out_buf),
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: param_buf.as_entire_binding(),
+            },
+        ],
+    });
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("celcraft-postfx"),
+        });
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("celcraft-postfx"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&gpu.postfx_pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        let groups = (pixels as u32).saturating_add(63) / 64;
+        pass.dispatch_workgroups(groups.max(1), 1, 1);
+    }
+    let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("celcraft-postfx-read"),
+        size: byte_size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_buffer_to_buffer(&out_buf, 0, &staging, 0, byte_size);
+    gpu.queue.submit(Some(encoder.finish()));
+    let rgba = read_mapped(&gpu.device, &staging, pixels)?;
+    Ok((rgba, gpu.name.clone()))
 }
 
 fn read_mapped(

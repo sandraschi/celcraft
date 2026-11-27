@@ -369,6 +369,97 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Add a depth-sorted compositing layer (PNG plate or X-sheet cel column)
+    AddLayer {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        plate_path: Option<String>,
+        #[arg(long)]
+        column: Option<String>,
+        #[arg(long, default_value_t = 1000.0)]
+        z_depth: f32,
+        #[arg(long, default_value_t = 1.0)]
+        opacity: f32,
+        #[arg(long, default_value = "normal")]
+        blend: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List depth-sorted compositing layers
+    ListLayers {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a compositing layer by name
+    RemoveLayer {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set a keyframed multiplane camera pose on a frame
+    SetCameraKeyframe {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long, default_value_t = 0.0)]
+        pos_x: f32,
+        #[arg(long, default_value_t = 0.0)]
+        pos_y: f32,
+        #[arg(long, default_value_t = 0.0)]
+        pos_z: f32,
+        #[arg(long, default_value_t = 1000.0)]
+        focal_distance: f32,
+        #[arg(long, default_value_t = 0.0)]
+        aperture: f32,
+        #[arg(long, default_value = "ease_in_out")]
+        easing: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List all camera keyframes
+    ListCameraKeyframes {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Configure Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain)
+    ConfigurePostFx {
+        #[arg(long, default_value_t = 0.0)]
+        bloom_strength: f32,
+        #[arg(long, default_value_t = 0.72)]
+        bloom_threshold: f32,
+        #[arg(long, default_value_t = 8)]
+        bloom_radius: u32,
+        #[arg(long, default_value_t = 0.0)]
+        sun_shafts: f32,
+        #[arg(long, default_value_t = 0.78)]
+        sun_x: f32,
+        #[arg(long, default_value_t = 0.18)]
+        sun_y: f32,
+        #[arg(long, default_value_t = 0.0)]
+        rim_light: f32,
+        #[arg(long, default_value = "none")]
+        grade_preset: String,
+        #[arg(long, default_value_t = 0.0)]
+        grain: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Translate, scale, and rotate a frame cel or rectangular selection
+    TransformCel {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long, default_value_t = 0.0)]
+        dx: f32,
+        #[arg(long, default_value_t = 0.0)]
+        dy: f32,
+        #[arg(long, default_value_t = 1.0)]
+        scale: f32,
+        #[arg(long, default_value_t = 0.0)]
+        angle_deg: f32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Clear ink and paint along a disc stroke
     EraseStroke {
         #[arg(long)]
@@ -1111,6 +1202,101 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 path,
                 level_name,
                 import_palette,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::AddLayer {
+            name,
+            plate_path,
+            column,
+            z_depth,
+            opacity,
+            blend,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AddLayer {
+                name,
+                plate_path,
+                column,
+                z_depth,
+                opacity,
+                blend,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ListLayers { json } => {
+            let res = rt().block_on(dispatch(Command::ListLayers));
+            print_output(&res, json);
+        }
+        Cmd::RemoveLayer { name, json } => {
+            let res = rt().block_on(dispatch(Command::RemoveLayer { name }));
+            print_output(&res, json);
+        }
+        Cmd::SetCameraKeyframe {
+            frame,
+            pos_x,
+            pos_y,
+            pos_z,
+            focal_distance,
+            aperture,
+            easing,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::SetCameraKeyframe {
+                frame,
+                pos_x,
+                pos_y,
+                pos_z,
+                focal_distance,
+                aperture,
+                easing,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ListCameraKeyframes { json } => {
+            let res = rt().block_on(dispatch(Command::ListCameraKeyframes));
+            print_output(&res, json);
+        }
+        Cmd::ConfigurePostFx {
+            bloom_strength,
+            bloom_threshold,
+            bloom_radius,
+            sun_shafts,
+            sun_x,
+            sun_y,
+            rim_light,
+            grade_preset,
+            grain,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ConfigurePostFx {
+                bloom_strength,
+                bloom_threshold,
+                bloom_radius,
+                sun_shafts,
+                sun_x,
+                sun_y,
+                rim_light,
+                grade_preset,
+                grain,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::TransformCel {
+            frame,
+            dx,
+            dy,
+            scale,
+            angle_deg,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::TransformCel {
+                frame,
+                region: None,
+                dx,
+                dy,
+                scale,
+                angle_deg,
             }));
             print_output(&res, json);
         }
