@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- CelCraft app mark (original): indigo cel, cream C-ring, coral peg-bar holes. -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#26264E"/>
+  <circle cx="88" cy="64" r="11" fill="#FF6B4A"/>
+  <circle cx="168" cy="64" r="11" fill="#FF6B4A"/>
+  <path d="M170.6,181.8 A52,52 0 1 1 170.6,122.2" fill="none" stroke="#F5EFE0" stroke-width="30" stroke-linecap="round"/>
+</svg>
