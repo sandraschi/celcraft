@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-27
-**Version:** 2.3.0 (Studio UI Overhaul: 5 skins, horizontal workspace tabs, hidable left/right sidebars, Kanban, Asset Depot CRUD, 5 playable Demos, LLM, Settings, human-readable Help)
-**Status:** Shipped v1.8.0 through v2.3.0. `cel-ui` now features 5 high-contrast skins, top horizontal workspace tabs (`Workstation`, `Kanban`, `Asset Depot`, `Demos`, `LLM`, `Settings`, `Help`), hidable left Tools (`Ctrl+B`) and right AI Chat (`Ctrl+J`) sidebars, persisted Kanban & Asset Depot CRUD, 5 one-click playable Shinkai/Ghibli/Cyberpunk/OVA demos, and a tabbed plain-English User Guide. Parallel `cargo test --workspace` passes (84 passed, 0 failed, 2 ignored; 86 total). MCP surface is 73 tools.
+**Version:** 2.3.1 (Canonical Craft Fleet UI parity: 9 trade-dress skins including Baroque Velvet & Gold, 7 procedural backdrops including Baroque Gold Damask & Robot Circuit, canonical View menu sidebar/tab-bar/skin/backdrop controls)
+**Status:** Shipped v1.8.0 through v2.3.1. `cel-ui` now matches the canonical Craft Fleet workstation standard (`sleepcraft`/`devcraft`/`djcraft`) with 9 trade-dress skins, 7 procedural backdrops, `View` menu toggles for Left Sidebar, Right Sidebar (Chat/Meta), and Tab Bar (`Ctrl+B`), plus horizontal workspace tabs (`Workstation`, `Kanban`, `Asset Depot`, `Demos`, `LLM`, `Settings`, `Help`), persisted Kanban & Asset Depot CRUD, 5 one-click playable Shinkai/Ghibli/Cyberpunk/OVA demos, and a tabbed plain-English User Guide. Parallel `cargo test --workspace` passes (84 passed, 0 failed, 2 ignored; 86 total). MCP surface is 73 tools.
 
 ---
 

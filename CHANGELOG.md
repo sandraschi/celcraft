@@ -5,6 +5,12 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-11-27
+### Changed
+- **Canonical Craft Fleet Trade-Dress Skinning (`cel-ui::skins`):** Replaced the custom 5-skin palette with the canonical Craft Fleet 9-skin trade-dress engine (`Battle Console`, `Cockpit Dark`, `Club Midnight`, `Carbon Deck`, `Shocking Pink`, `Synthwave Outrun`, `LCARS Starfleet`, `Baroque Velvet & Gold`, `Daylight Studio`) plus readable font floor (`12.5`-`20.0` px) and `decorated_card` ornament framing (brass filigree corners for Baroque, neon ticks for Synthwave, LCARS pill bars, bevel screws for Battle Console).
+- **7 Procedural Backdrops (`cel-ui::skins::paint_backdrop`):** Added full-canvas procedural backdrops (`Solid`, `Brushed Metal`, `Carbon Weave`, `Sparkle Club`, `Starfield Warp`, `Baroque Gold Damask`, `Robot Circuit & Gears`) with automatic recommended-backdrop pairing when switching skins and animated repaint support.
+- **Canonical `View` Menu & Top Bar (`cel-ui::app`):** Added `Show Left Sidebar`, `Show Right Sidebar (Chat/Meta)`, `Show Tab Bar (Ctrl+B)`, `Trade-Dress Skin` (9 skins), and `Backdrop Style` (7 backdrops) directly in the `View` menu alongside quick Light/Dark toggle, skin selector, and backdrop selector in the top bar.
+
 ## [2.3.0] - 2026-11-27
 ### Added
 - **Studio Skinning (`cel-ui::skins`):** 5 selectable high-contrast skins (`Dark Studio`, `Light Paper`, `Shinkai Twilight`, `Ghibli Cream`, `Cyberpunk Slate`) with top-bar quick switcher and high-contrast light-mode text.
