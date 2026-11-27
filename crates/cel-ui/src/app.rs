@@ -762,15 +762,34 @@ impl CelApp {
         self.tex_total = self.total_frames;
         self.tex_rev = self.paint_rev;
 
-        // Onion skin: render the previous frame (if any) into its own texture.
-        self.onion_texture = if self.onion_skin_enabled && self.current_frame > 1 {
-            let prev_idx = self.current_frame - 2;
-            let prev_canvas =
-                animation::render_frame(prev_idx, self.total_frames.max(1), w, h, &palette);
-            let prev_rgba = animation::composite_rgba(&prev_canvas, &palette);
-            let prev_image =
-                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &prev_rgba);
-            Some(ctx.load_texture("celcraft-onion", prev_image, egui::TextureOptions::LINEAR))
+        // Tier 17: Real tinted character-cel onion skinning (red past, cyan future).
+        self.onion_texture = if self.onion_skin_enabled {
+            let res = self.engine(Command::OnionSkinPreview {
+                frame: self.current_frame,
+                backward: self.onion_backward_frames,
+                forward: self.onion_forward_frames,
+                width: w,
+                height: h,
+            });
+            res.and_then(|v| {
+                let ghosts = v.get("ghost_pixels").and_then(|g| g.as_u64()).unwrap_or(0);
+                if ghosts == 0 {
+                    return None;
+                }
+                let rle = v.get("onion_rle").and_then(|s| s.as_str())?;
+                let words =
+                    cel_tlv::rle_decode_u32(rle, (w as usize).saturating_mul(h as usize)).ok()?;
+                let mut prev_rgba = Vec::with_capacity(words.len().saturating_mul(4));
+                for word in words {
+                    prev_rgba.push((word & 0xff) as u8);
+                    prev_rgba.push(((word >> 8) & 0xff) as u8);
+                    prev_rgba.push(((word >> 16) & 0xff) as u8);
+                    prev_rgba.push(((word >> 24) & 0xff) as u8);
+                }
+                let prev_image =
+                    egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &prev_rgba);
+                Some(ctx.load_texture("celcraft-onion", prev_image, egui::TextureOptions::LINEAR))
+            })
         } else {
             None
         };
@@ -2185,6 +2204,25 @@ impl eframe::App for CelApp {
                                 end_frame: self.total_frames.min(24),
                                 cell_w: 256,
                                 cell_h: 256,
+                                path: path_s,
+                            });
+                        }
+                        ui.close();
+                    }
+                    if ui.button("Export Storyboard Sheet (.png)...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("PNG Image", &["png"])
+                            .set_file_name("storyboard.png")
+                            .save_file()
+                        {
+                            let path_s = path.to_string_lossy().to_string();
+                            let _ = self.engine(Command::ExportStoryboard {
+                                start_frame: 1,
+                                end_frame: self.total_frames,
+                                step: (self.total_frames / 9).max(1),
+                                cols: 3,
+                                thumb_w: 320,
+                                thumb_h: 180,
                                 path: path_s,
                             });
                         }

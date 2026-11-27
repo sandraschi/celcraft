@@ -279,6 +279,51 @@ pub enum Command {
     ExportPaletteGpl { path: String },
     /// Import a GIMP/Krita `.gpl` palette file into the active project (Tier 15).
     ImportPaletteGpl { path: String },
+    /// Draw a tapered cubic Bezier vector ink stroke into a frame cel (Tier 16).
+    DrawBezierInk {
+        frame: u32,
+        p0: [f32; 2],
+        p1: [f32; 2],
+        p2: [f32; 2],
+        p3: [f32; 2],
+        ink_style: u16,
+        ink_tone: u8,
+        start_radius: f32,
+        end_radius: f32,
+        hardness: f32,
+    },
+    /// Generate an anime cel-shadow band inside `source_paint_style` pixels (Tier 16).
+    AutoCelShadow {
+        frame: u32,
+        source_paint_style: u16,
+        shadow_paint_style: u16,
+        offset_x: i32,
+        offset_y: i32,
+    },
+    /// Export a multi-panel storyboard contact sheet PNG (Tier 17).
+    ExportStoryboard {
+        start_frame: u32,
+        end_frame: u32,
+        step: u32,
+        cols: u32,
+        thumb_w: u32,
+        thumb_h: u32,
+        path: String,
+    },
+    /// Build a tinted character-cel onion-skin RLE preview (red past, cyan future) (Tier 17).
+    OnionSkinPreview {
+        frame: u32,
+        backward: u32,
+        forward: u32,
+        width: u32,
+        height: u32,
+    },
+    /// Batch-render every shot in `project.shots` into per-shot subdirectories (Tier 17).
+    RenderAllShots {
+        width: u32,
+        height: u32,
+        output_dir: String,
+    },
     /// Clear ink and paint along a disc stroke. `radius` 0 is one pixel.
     EraseStroke {
         frame: u32,
@@ -1653,6 +1698,173 @@ pub async fn dispatch(cmd: Command) -> Value {
                 },
             )
         }
+        Command::DrawBezierInk {
+            frame,
+            p0,
+            p1,
+            p2,
+            p3,
+            ink_style,
+            ink_tone,
+            start_radius,
+            end_radius,
+            hardness,
+        } => with_project(|p| {
+            let (w, h) = (p.width, p.height);
+            let key = scene::cel_key(p, frame);
+            let canvas = p
+                .canvases
+                .entry(key.clone())
+                .or_insert_with(|| TlvCanvas::new(w, h));
+            let segs = cel_tlv::draw_bezier_ink(
+                canvas,
+                cel_tlv::BezierInk {
+                    p0: (p0[0], p0[1]),
+                    p1: (p1[0], p1[1]),
+                    p2: (p2[0], p2[1]),
+                    p3: (p3[0], p3[1]),
+                    ink_style,
+                    ink_tone,
+                    start_radius,
+                    end_radius,
+                    hardness,
+                },
+            );
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": key,
+                "segments": segs
+            })
+        }),
+        Command::AutoCelShadow {
+            frame,
+            source_paint_style,
+            shadow_paint_style,
+            offset_x,
+            offset_y,
+        } => with_project(|p| {
+            let key = scene::cel_key(p, frame);
+            let Some(canvas) = p.canvases.get_mut(&key) else {
+                return json!({ "status": "ok", "frame": frame, "shaded_pixels": 0 });
+            };
+            let shaded = crate::cel_shadow::apply_auto_cel_shadow(
+                canvas,
+                source_paint_style,
+                shadow_paint_style,
+                offset_x,
+                offset_y,
+            );
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "canvas_key": key,
+                "shaded_pixels": shaded
+            })
+        }),
+        Command::ExportStoryboard {
+            start_frame,
+            end_frame,
+            step,
+            cols,
+            thumb_w,
+            thumb_h,
+            path,
+        } => with_project(|p| {
+            match crate::storyboard::export_storyboard_sheet(
+                p,
+                start_frame,
+                end_frame,
+                step,
+                cols,
+                thumb_w,
+                thumb_h,
+                &path,
+            ) {
+                Ok((panels, width, height)) => json!({
+                    "status": "ok",
+                    "path": path,
+                    "panels": panels,
+                    "sheet_width": width,
+                    "sheet_height": height
+                }),
+                Err(e) => json!({ "status": "error", "error": e }),
+            }
+        }),
+        Command::OnionSkinPreview {
+            frame,
+            backward,
+            forward,
+            width,
+            height,
+        } => with_project(|p| {
+            let (rle, ghost_pixels) = crate::storyboard::build_cel_onion_skin_rle(
+                p, frame, backward, forward, width, height,
+            );
+            json!({
+                "status": "ok",
+                "frame": frame,
+                "width": width,
+                "height": height,
+                "ghost_pixels": ghost_pixels,
+                "onion_rle": rle
+            })
+        }),
+        Command::RenderAllShots {
+            width,
+            height,
+            output_dir,
+        } => with_project(|p| {
+            let saved_active = p.active_shot;
+            let shot_count = p.shots.len();
+            let mut results = Vec::with_capacity(shot_count);
+            for idx in 0..shot_count {
+                p.active_shot = idx;
+                let (name, start, end) = match p.shots.get(idx) {
+                    Some(s) => (s.name.clone(), s.start_frame, s.end_frame),
+                    None => continue,
+                };
+                let slug: String = name
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_lowercase()
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let shot_dir = std::path::Path::new(&output_dir).join(&slug);
+                if let Err(e) = std::fs::create_dir_all(&shot_dir) {
+                    results
+                        .push(json!({ "shot": name, "status": "error", "error": e.to_string() }));
+                    continue;
+                }
+                let count = end.saturating_sub(start).saturating_add(1).min(240);
+                let mut written = 0u32;
+                for offset in 0..count {
+                    let f = start + offset;
+                    let rgba = scene::compose_delivery_rgba(p, f, width, height);
+                    if let Some(img) = image::RgbaImage::from_raw(width, height, rgba) {
+                        let fp = shot_dir.join(format!("frame_{f:04}.png"));
+                        if img.save(&fp).is_ok() {
+                            written += 1;
+                        }
+                    }
+                }
+                results.push(json!({
+                    "shot": name,
+                    "dir": shot_dir.to_string_lossy().to_string(),
+                    "frames_written": written
+                }));
+            }
+            p.active_shot = saved_active;
+            json!({
+                "status": "ok",
+                "shots_rendered": results.len(),
+                "shots": results
+            })
+        }),
         Command::EraseStroke {
             frame,
             x0,
@@ -3094,6 +3306,98 @@ mod tests {
         assert_eq!(scan["canvas_key"], "paint_2");
         assert!(scan["ink_pixels"].as_u64().unwrap_or(0) > 0, "{scan}");
         let _ = std::fs::remove_file(png);
+    }
+
+    #[tokio::test]
+    async fn test_tier16_17_bezier_shadow_storyboard_onion_and_batch_shots() {
+        let _guard = test_lock().lock().await;
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let story_png = dir.join(format!("celcraft-t17-story-{pid}.png"));
+        let batch_dir = dir.join(format!("celcraft-t17-shots-{pid}"));
+
+        let _ = dispatch(Command::ProjectNew {
+            name: "Tier16_17".into(),
+            width: 48,
+            height: 36,
+            fps: 24.0,
+        })
+        .await;
+        let bez = dispatch(Command::DrawBezierInk {
+            frame: 1,
+            p0: [4.0, 28.0],
+            p1: [16.0, 6.0],
+            p2: [32.0, 6.0],
+            p3: [44.0, 28.0],
+            ink_style: 1,
+            ink_tone: 255,
+            start_radius: 3.0,
+            end_radius: 0.0,
+            hardness: 0.8,
+        })
+        .await;
+        assert_eq!(bez["status"], "ok");
+        assert!(bez["segments"].as_u64().unwrap_or(0) >= 8);
+
+        let _ = dispatch(Command::PaintFill {
+            frame: 1,
+            x: 24,
+            y: 24,
+            paint_style: 3,
+        })
+        .await;
+        let shadow = dispatch(Command::AutoCelShadow {
+            frame: 1,
+            source_paint_style: 3,
+            shadow_paint_style: 4,
+            offset_x: 3,
+            offset_y: 3,
+        })
+        .await;
+        assert_eq!(shadow["status"], "ok");
+        assert!(shadow["shaded_pixels"].as_u64().unwrap_or(0) > 0);
+
+        let onion = dispatch(Command::OnionSkinPreview {
+            frame: 2,
+            backward: 1,
+            forward: 1,
+            width: 48,
+            height: 36,
+        })
+        .await;
+        assert_eq!(onion["status"], "ok");
+        assert!(onion["ghost_pixels"].as_u64().unwrap_or(0) > 0);
+
+        let story = dispatch(Command::ExportStoryboard {
+            start_frame: 1,
+            end_frame: 4,
+            step: 1,
+            cols: 2,
+            thumb_w: 64,
+            thumb_h: 36,
+            path: story_png.to_string_lossy().to_string(),
+        })
+        .await;
+        assert_eq!(story["status"], "ok", "{story}");
+        assert_eq!(story["panels"], 4);
+
+        let _ = dispatch(Command::AddShot {
+            name: "Shot 02".into(),
+            start_frame: 2,
+            end_frame: 3,
+        })
+        .await;
+        let batch = dispatch(Command::RenderAllShots {
+            width: 32,
+            height: 24,
+            output_dir: batch_dir.to_string_lossy().to_string(),
+        })
+        .await;
+        assert_eq!(batch["status"], "ok", "{batch}");
+        assert_eq!(batch["shots_rendered"], 2);
+
+        let _ = std::fs::remove_file(story_png);
+        let _ = std::fs::remove_dir_all(batch_dir);
     }
 
     #[tokio::test]

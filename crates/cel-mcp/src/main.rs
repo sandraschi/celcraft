@@ -532,6 +532,84 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Draw a tapered cubic Bezier vector ink curve onto a frame cel
+    DrawBezierInk {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long)]
+        x0: f32,
+        #[arg(long)]
+        y0: f32,
+        #[arg(long)]
+        x1: f32,
+        #[arg(long)]
+        y1: f32,
+        #[arg(long)]
+        x2: f32,
+        #[arg(long)]
+        y2: f32,
+        #[arg(long)]
+        x3: f32,
+        #[arg(long)]
+        y3: f32,
+        #[arg(long, default_value_t = 1)]
+        ink_style: u16,
+        #[arg(long, default_value_t = 255)]
+        ink_tone: u8,
+        #[arg(long, default_value_t = 3.0)]
+        start_radius: f32,
+        #[arg(long, default_value_t = 0.5)]
+        end_radius: f32,
+        #[arg(long, default_value_t = 0.8)]
+        hardness: f32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Generate an automatic anime cel-shadow band inside a painted region
+    AutoCelShadow {
+        #[arg(long)]
+        frame: u32,
+        #[arg(long, default_value_t = 3)]
+        source_paint_style: u16,
+        #[arg(long, default_value_t = 4)]
+        shadow_paint_style: u16,
+        #[arg(long, default_value_t = 6)]
+        offset_x: i32,
+        #[arg(long, default_value_t = 6)]
+        offset_y: i32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export a multi-panel storyboard contact sheet PNG
+    ExportStoryboard {
+        #[arg(long, default_value_t = 1)]
+        start_frame: u32,
+        #[arg(long, default_value_t = 24)]
+        end_frame: u32,
+        #[arg(long, default_value_t = 4)]
+        step: u32,
+        #[arg(long, default_value_t = 3)]
+        cols: u32,
+        #[arg(long, default_value_t = 320)]
+        thumb_w: u32,
+        #[arg(long, default_value_t = 180)]
+        thumb_h: u32,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Batch-render every shot in the project into per-shot subdirectories
+    RenderAllShots {
+        #[arg(long, default_value_t = 640)]
+        width: u32,
+        #[arg(long, default_value_t = 360)]
+        height: u32,
+        #[arg(long)]
+        output_dir: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Clear ink and paint along a disc stroke
     EraseStroke {
         #[arg(long)]
@@ -1450,6 +1528,88 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Cmd::ImportPaletteGpl { path, json } => {
             let res = rt().block_on(dispatch(Command::ImportPaletteGpl { path }));
+            print_output(&res, json);
+        }
+        Cmd::DrawBezierInk {
+            frame,
+            x0,
+            y0,
+            x1,
+            y1,
+            x2,
+            y2,
+            x3,
+            y3,
+            ink_style,
+            ink_tone,
+            start_radius,
+            end_radius,
+            hardness,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::DrawBezierInk {
+                frame,
+                p0: [x0, y0],
+                p1: [x1, y1],
+                p2: [x2, y2],
+                p3: [x3, y3],
+                ink_style,
+                ink_tone,
+                start_radius,
+                end_radius,
+                hardness,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::AutoCelShadow {
+            frame,
+            source_paint_style,
+            shadow_paint_style,
+            offset_x,
+            offset_y,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::AutoCelShadow {
+                frame,
+                source_paint_style,
+                shadow_paint_style,
+                offset_x,
+                offset_y,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExportStoryboard {
+            start_frame,
+            end_frame,
+            step,
+            cols,
+            thumb_w,
+            thumb_h,
+            path,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ExportStoryboard {
+                start_frame,
+                end_frame,
+                step,
+                cols,
+                thumb_w,
+                thumb_h,
+                path,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::RenderAllShots {
+            width,
+            height,
+            output_dir,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::RenderAllShots {
+                width,
+                height,
+                output_dir,
+            }));
             print_output(&res, json);
         }
         Cmd::EraseStroke {

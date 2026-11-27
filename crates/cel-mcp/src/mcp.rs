@@ -764,6 +764,110 @@ fn tools() -> &'static [Tool] {
             }),
         },
         Tool {
+            name: "cel_draw_bezier_ink",
+            description: "Draw a tapered cubic Bezier vector ink curve onto a frame cel.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "x0": { "type": "number", "description": "Start point X" },
+                "y0": { "type": "number", "description": "Start point Y" },
+                "x1": { "type": "number", "description": "Control point 1 X" },
+                "y1": { "type": "number", "description": "Control point 1 Y" },
+                "x2": { "type": "number", "description": "Control point 2 X" },
+                "y2": { "type": "number", "description": "Control point 2 Y" },
+                "x3": { "type": "number", "description": "End point X" },
+                "y3": { "type": "number", "description": "End point Y" },
+                "ink_style": { "type": "integer", "description": "Ink swatch index (default 1)" },
+                "ink_tone": { "type": "integer", "description": "Ink coverage 0..255 (default 255)" },
+                "start_radius": { "type": "number", "description": "Start brush radius in px (default 3.0)" },
+                "end_radius": { "type": "number", "description": "End brush radius in px (default 0.5)" },
+                "hardness": { "type": "number", "description": "Edge hardness 0..1 (default 0.8)" }
+            }), &["frame", "x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3"]),
+            build: |a| Ok(Command::DrawBezierInk {
+                frame: req_u32(a, "frame")?,
+                p0: [req_f32(a, "x0")?, req_f32(a, "y0")?],
+                p1: [req_f32(a, "x1")?, req_f32(a, "y1")?],
+                p2: [req_f32(a, "x2")?, req_f32(a, "y2")?],
+                p3: [req_f32(a, "x3")?, req_f32(a, "y3")?],
+                ink_style: opt_u32(a, "ink_style")?.unwrap_or(1) as u16,
+                ink_tone: opt_u32(a, "ink_tone")?.unwrap_or(255) as u8,
+                start_radius: opt_f32(a, "start_radius")?.unwrap_or(3.0),
+                end_radius: opt_f32(a, "end_radius")?.unwrap_or(0.5),
+                hardness: opt_f32(a, "hardness")?.unwrap_or(0.8),
+            }),
+        },
+        Tool {
+            name: "cel_auto_cel_shadow",
+            description: "Generate an anime cel-shadow band inside a painted region along a 2D light offset.",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Target frame number" },
+                "source_paint_style": { "type": "integer", "description": "Base paint swatch index (default 3)" },
+                "shadow_paint_style": { "type": "integer", "description": "Shadow paint swatch index (default 4)" },
+                "offset_x": { "type": "integer", "description": "Horizontal shadow offset in px (default 6)" },
+                "offset_y": { "type": "integer", "description": "Vertical shadow offset in px (default 6)" }
+            }), &["frame"]),
+            build: |a| Ok(Command::AutoCelShadow {
+                frame: req_u32(a, "frame")?,
+                source_paint_style: opt_u32(a, "source_paint_style")?.unwrap_or(3) as u16,
+                shadow_paint_style: opt_u32(a, "shadow_paint_style")?.unwrap_or(4) as u16,
+                offset_x: opt_f32(a, "offset_x")?.unwrap_or(6.0) as i32,
+                offset_y: opt_f32(a, "offset_y")?.unwrap_or(6.0) as i32,
+            }),
+        },
+        Tool {
+            name: "cel_export_storyboard",
+            description: "Export a multi-panel storyboard contact sheet PNG sampling frames across a grid.",
+            schema: || obj(json!({
+                "start_frame": { "type": "integer", "description": "First frame (default 1)" },
+                "end_frame": { "type": "integer", "description": "Last frame (default 24)" },
+                "step": { "type": "integer", "description": "Frame sampling step (default 4)" },
+                "cols": { "type": "integer", "description": "Grid columns (default 3)" },
+                "thumb_w": { "type": "integer", "description": "Panel width (default 320)" },
+                "thumb_h": { "type": "integer", "description": "Panel height (default 180)" },
+                "path": { "type": "string", "description": "Output PNG path" }
+            }), &["path"]),
+            build: |a| Ok(Command::ExportStoryboard {
+                start_frame: opt_u32(a, "start_frame")?.unwrap_or(1),
+                end_frame: opt_u32(a, "end_frame")?.unwrap_or(24),
+                step: opt_u32(a, "step")?.unwrap_or(4),
+                cols: opt_u32(a, "cols")?.unwrap_or(3),
+                thumb_w: opt_u32(a, "thumb_w")?.unwrap_or(320),
+                thumb_h: opt_u32(a, "thumb_h")?.unwrap_or(180),
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
+            name: "cel_onion_skin_preview",
+            description: "Build a tinted character-cel onion-skin RLE preview (red past frames, cyan future frames).",
+            schema: || obj(json!({
+                "frame": { "type": "integer", "description": "Active frame number" },
+                "backward": { "type": "integer", "description": "Past frames to ghost (default 2)" },
+                "forward": { "type": "integer", "description": "Future frames to ghost (default 1)" },
+                "width": { "type": "integer", "description": "Preview width (default 640)" },
+                "height": { "type": "integer", "description": "Preview height (default 360)" }
+            }), &["frame"]),
+            build: |a| Ok(Command::OnionSkinPreview {
+                frame: req_u32(a, "frame")?,
+                backward: opt_u32(a, "backward")?.unwrap_or(2),
+                forward: opt_u32(a, "forward")?.unwrap_or(1),
+                width: opt_u32(a, "width")?.unwrap_or(640),
+                height: opt_u32(a, "height")?.unwrap_or(360),
+            }),
+        },
+        Tool {
+            name: "cel_render_all_shots",
+            description: "Batch-render every shot in the active project into per-shot subdirectories.",
+            schema: || obj(json!({
+                "width": { "type": "integer", "description": "Frame width (default 640)" },
+                "height": { "type": "integer", "description": "Frame height (default 360)" },
+                "output_dir": { "type": "string", "description": "Root output directory" }
+            }), &["output_dir"]),
+            build: |a| Ok(Command::RenderAllShots {
+                width: opt_u32(a, "width")?.unwrap_or(640),
+                height: opt_u32(a, "height")?.unwrap_or(360),
+                output_dir: req_str(a, "output_dir")?,
+            }),
+        },
+        Tool {
             name: "cel_erase_stroke",
             description: "Clear ink and paint along a disc stroke on a frame cel. Radius 0 is one pixel.",
             schema: || obj(json!({

@@ -2,12 +2,14 @@
 #![forbid(unsafe_code)]
 
 pub mod animation;
+pub mod cel_shadow;
 pub mod dispatch;
 pub mod layered_ingest;
 pub mod palette;
 pub mod project;
 pub mod scene;
 pub mod skills;
+pub mod storyboard;
 pub mod tnz_import;
 pub mod tween;
 pub mod xsheet;
