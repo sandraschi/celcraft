@@ -1,8 +1,8 @@
 # CelCraft - Session Handover
 
 **Date:** 2026-11-27
-**Version:** 2.1.0 (Tiers 14 & 15 shipped: Shinkai particles, live Stage Post-FX, inbetweening, click cutout refinement, sprite sheets, GPL palettes)
-**Status:** Shipped v1.8.0, v1.9.0, v2.0.0, and v2.1.0. Tier 14 adds procedural atmospheric particles (`Rain`, `Snow`, `CherryBlossoms`, `DustMotes`) and live Post-FX/particles preview on the interactive Stage Viewport plus `Add Plate Layer...`. Tier 15 adds keyframe inbetweening (`GenerateInbetweens`), zero-weights click-prompted cutout refinement (`RefineCutout`), transparent PNG sprite-sheet export (`ExportSpriteSheet`), and GIMP/Krita `.gpl` palette export/import. Parallel `cargo test --workspace` passes (77 passed, 0 failed, 2 ignored; 79 total). MCP surface is 68 tools. Remaining planned items: optional `libmypaint` C binding (11.2), `egui_kittest` golden PNG snapshots (12.1), and ONNX SAM weights (12.3).
+**Version:** 2.2.0 (Tiers 16 & 17 shipped: tapered Bezier ink, auto cel-shadow, storyboard sheets, real cel onion skinning, batch multi-shot render)
+**Status:** Shipped v1.8.0 through v2.2.0. Tier 16 adds tapered cubic Bezier vector ink (`DrawBezierInk`) and automatic anime cel-shading shadow bands (`AutoCelShadow`). Tier 17 adds storyboard contact-sheet export (`ExportStoryboard` + File menu dialog), real red/cyan character-cel onion skinning (`OnionSkinPreview` wired into `cel-ui`), and batch multi-shot rendering (`RenderAllShots`). Parallel `cargo test --workspace` passes (81 passed, 0 failed, 2 ignored; 83 total). MCP surface is 73 tools. Remaining planned items: optional `libmypaint` C binding (11.2), `egui_kittest` golden PNG snapshots (12.1), and ONNX SAM weights (12.3).
 
 ---
 

@@ -5,6 +5,16 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-11-27
+### Added
+- **Tier 16 (Tapered Bezier vector ink & automatic cel-shadow):**
+  - `cel-tlv::vector_ink::draw_bezier_ink` (`DrawBezierInk` / `draw-bezier-ink` / `cel_draw_bezier_ink`) rasterizes smooth cubic Bezier ink curves with linear start-to-end width tapering into `TlvCanvas`.
+  - `cel-core::cel_shadow::apply_auto_cel_shadow` (`AutoCelShadow` / `auto-cel-shadow` / `cel_auto_cel_shadow`) generates anime cel-shadow bands inside painted regions along a 2D light offset without touching ink lines.
+- **Tier 17 (Storyboard contact sheets, real cel onion skinning, batch multi-shot render):**
+  - `cel-core::storyboard::export_storyboard_sheet` (`ExportStoryboard` / `export-storyboard` / `cel_export_storyboard`) + `File > Export Storyboard Sheet (.png)...` in `cel-ui`.
+  - `OnionSkinPreview` (`cel_onion_skin_preview`) wired into `cel-ui` Stage Viewport for real tinted character-cel onion skinning (red past frames, cyan future frames).
+  - `RenderAllShots` (`render-all-shots` / `cel_render_all_shots`) batch-renders every shot in `project.shots` into per-shot subdirectories. MCP surface is now 73 tools.
+
 ## [2.1.0] - 2026-11-27
 ### Added
 - **Tier 14 (Atmospheric particles & live Stage Post-FX preview):** Added `cel-render::particles` (`Rain`, `Snow`, `CherryBlossoms`, `DustMotes`) with deterministic frame-coherent motion, wired into `compose_delivery_rgba` and `ConfigureParticles` / `configure-particles` / `cel_configure_particles`. Wired live Post-FX and atmospheric particles directly into `cel-ui`'s Stage Viewport refresh plus `Atmosphere` and `Add Plate Layer...` controls.
