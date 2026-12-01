@@ -305,13 +305,24 @@ fn draw_bird(cel: &mut Cel, at: Pt, size: f32, flap: f32) {
     }
 }
 
-fn draw_kite(cel: &mut Cel, drawing: u32) {
+/// Where the kite's cross spar sits and how far the sail is rolled, per drawing.
+fn kite_pose(drawing: u32) -> (Pt, f32) {
+    // A kite does not bob on a sine. It climbs on a gust, hangs, stalls and drops
+    // about 200 px, then is hauled back up, and the sail rolls as the wind shifts.
+    // Three harmonics per axis give that uneven loop; all of them close after the
+    // 12 drawings.
     let phi = phase(drawing);
     let centre = (
-        660.0 + 46.0 * phi.sin(),
-        215.0 + 22.0 * (2.0 * phi + 0.6).sin(),
+        640.0 + 70.0 * (phi + 0.9).sin() + 28.0 * (2.0 * phi + 2.2).sin(),
+        255.0 - 85.0 * phi.sin() - 35.0 * (2.0 * phi + 0.8).sin() + 12.0 * (3.0 * phi + 2.0).sin(),
     );
-    let tilt = -0.42 + 0.12 * (phi + 1.0).sin();
+    let tilt = -0.35 + 0.30 * (phi + 2.0).sin() + 0.18 * (3.0 * phi + 0.5).sin();
+    (centre, tilt)
+}
+
+fn draw_kite(cel: &mut Cel, drawing: u32) {
+    let phi = phase(drawing);
+    let (centre, tilt) = kite_pose(drawing);
     let at = |p: Pt| add(centre, rot(p, tilt));
     let top = at((0.0, -84.0));
     let right = at((52.0, -18.0));
@@ -333,7 +344,7 @@ fn draw_kite(cel: &mut Cel, drawing: u32) {
     cel.shade(K_GOLD, K_GOLD_SHADE, -5, -5);
 
     // Tail with three ribbon bows, whipping behind the sail.
-    let sway = |offset: f32| 26.0 * (phi + offset).sin();
+    let sway = |offset: f32| 30.0 * (phi + offset).sin() + 16.0 * (2.0 * phi + offset).sin();
     let tail = [
         bottom,
         add(bottom, (-22.0 + sway(0.0), 62.0)),
@@ -352,7 +363,8 @@ fn draw_kite(cel: &mut Cel, drawing: u32) {
     let string = [
         cross,
         add(cross, (-6.0, 170.0)),
-        (570.0, 600.0),
+        // The line bellies toward the kite, so it swings with it.
+        (0.5 * (cross.0 + 540.0) - 30.0, 600.0),
         (540.0, 760.0),
     ];
     cel.curve(string, K_STRING, 1.0, 1.0);
@@ -957,6 +969,52 @@ mod tests {
             assert_eq!(scene::cel_key(&p, 3), "paint_2");
             assert_eq!(scene::cel_key(&p, 24), "paint_12");
         }
+    }
+
+    #[test]
+    fn the_kite_climbs_drops_and_is_knocked_about_by_gusts() {
+        let poses: Vec<(Pt, f32)> = (1..=DEMO_DRAWINGS).map(kite_pose).collect();
+        let span = |f: fn(&(Pt, f32)) -> f32| {
+            let v: Vec<f32> = poses.iter().map(f).collect();
+            let lo = v.iter().copied().fold(f32::MAX, f32::min);
+            let hi = v.iter().copied().fold(f32::MIN, f32::max);
+            (lo, hi)
+        };
+        let (y_lo, y_hi) = span(|p| p.0 .1);
+        let (x_lo, x_hi) = span(|p| p.0 .0);
+        let (t_lo, t_hi) = span(|p| p.1);
+        assert!(
+            y_hi - y_lo >= 150.0,
+            "kite only travels {} px vertically",
+            y_hi - y_lo
+        );
+        assert!(
+            x_hi - x_lo >= 100.0,
+            "kite only travels {} px sideways",
+            x_hi - x_lo
+        );
+        assert!(t_hi - t_lo >= 0.5, "sail only rolls {} rad", t_hi - t_lo);
+        // The sail (84 px above the spar) and the tail (290 px below) stay in frame.
+        assert!(
+            y_lo >= 100.0 && y_hi <= 420.0,
+            "kite leaves the frame: {y_lo}..{y_hi}"
+        );
+        assert!(
+            x_lo >= 200.0 && x_hi <= 1000.0,
+            "kite leaves the frame: {x_lo}..{x_hi}"
+        );
+        // A gust, not a metronome: the biggest vertical jump between two drawings
+        // is at least three times the smallest one around the loop.
+        let n = poses.len();
+        let steps: Vec<f32> = (0..n)
+            .map(|i| (poses[(i + 1) % n].0 .1 - poses[i].0 .1).abs())
+            .collect();
+        let big = steps.iter().copied().fold(f32::MIN, f32::max);
+        let small = steps.iter().copied().fold(f32::MAX, f32::min);
+        assert!(
+            big >= 3.0 * small.max(4.0),
+            "vertical steps are too even: {steps:?}"
+        );
     }
 
     #[test]
