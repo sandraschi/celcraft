@@ -97,13 +97,22 @@ fn quantize(value: f32) -> i32 {
 }
 
 fn parallax_fix(camera: &MultiplaneCamera, layer_z: f32, width: u32, height: u32) -> ParallaxFix {
-    let (scale, _) = camera.evaluate_depth(layer_z);
+    // A layer is authored as the parked camera (pos 0,0,0) sees it. Resampling
+    // is therefore relative to that rest pose:
+    //   dolly: magnify by rest distance / current distance, so 1.0 when parked;
+    //   pan:   slide by pos * focal / z on screen, so nearer layers move more.
+    // Using the absolute focal/z scale here shrank a far plate to half size the
+    // moment the camera moved one pixel.
+    let rest_z = layer_z.max(10.0);
+    let effective_z = (layer_z - camera.pos_z).max(10.0);
+    let scale = (rest_z / effective_z).clamp(0.01, 10.0);
+    let pan_gain = (camera.focal_distance / rest_z).clamp(0.01, 10.0);
     let scale_q = quantize(scale).max(1);
     ParallaxFix {
         center_x_q: ((width as i32).saturating_sub(1) * PARALLAX_Q) / 2,
         center_y_q: ((height as i32).saturating_sub(1) * PARALLAX_Q) / 2,
-        pos_x_q: quantize(camera.pos_x),
-        pos_y_q: quantize(camera.pos_y),
+        pos_x_q: quantize(camera.pos_x * pan_gain),
+        pos_y_q: quantize(camera.pos_y * pan_gain),
         inv_q: (PARALLAX_Q * PARALLAX_Q) / scale_q,
     }
 }
@@ -389,6 +398,57 @@ mod tests {
         let identity = parked;
         let still = parallax_rgba(&near, width, height, &identity, 1000.0);
         assert_eq!(still.pixels, near);
+    }
+
+    #[test]
+    fn pan_and_dolly_are_relative_to_the_rest_pose() {
+        // A layer is authored as the parked camera sees it, whatever its depth.
+        // A one pixel pan must slide a far layer, not shrink it to focal/z of its size.
+        let width = 64u32;
+        let height = 8u32;
+        let mut far = vec![0u8; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                paint(&mut far, width, x, y, [x as u8, 0, 255, 255]);
+            }
+        }
+        let panned = MultiplaneCamera {
+            pos_x: 1.0,
+            pos_y: 0.0,
+            pos_z: 0.0,
+            focal_distance: 1000.0,
+            aperture: 0.0,
+            fov_deg: 60.0,
+        };
+        let out = cpu_parallax_rgba(&far, width, height, &panned, 2000.0);
+        let opaque = out.chunks(4).filter(|px| px[3] == 255).count();
+        let total = (width * height) as usize;
+        assert!(
+            opaque >= total - (height as usize) * 2,
+            "a 1px pan left only {opaque} of {total} pixels covered"
+        );
+
+        // Dollying half way to the layer doubles it around the frame centre.
+        let dolly = MultiplaneCamera {
+            pos_x: 0.0,
+            pos_z: 1000.0,
+            ..panned
+        };
+        let out = cpu_parallax_rgba(&far, width, height, &dolly, 2000.0);
+        assert!(out.chunks(4).all(|px| px[3] == 255));
+        let sampled = out[48 * 4] as i32;
+        assert!(
+            (sampled - 40).abs() <= 1,
+            "screen x=48 should read source x~40 at 2x, got {sampled}"
+        );
+
+        // The parked camera is the identity at every depth.
+        let parked = MultiplaneCamera {
+            pos_x: 0.0,
+            ..panned
+        };
+        assert_eq!(cpu_parallax_rgba(&far, width, height, &parked, 2000.0), far);
+        assert_eq!(cpu_parallax_rgba(&far, width, height, &parked, 400.0), far);
     }
 
     fn pan_shift(parked: &[u8], moved: &[u8], channel: usize) -> i32 {

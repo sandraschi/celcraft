@@ -127,9 +127,28 @@ pub fn import_scan_cel(path: &str, width: u32, height: u32) -> Result<(TlvCanvas
 }
 
 /// Load a PNG (or any `image`-decodable file) and store it as a compact plate.
+///
+/// A `demo:<name>` path names a plate bundled in the binary instead of a file.
 pub fn import_plate_file(path: &str) -> Result<Plate, String> {
+    if let Some(name) = path.strip_prefix("demo:") {
+        let bytes = crate::demos::bundled_plate(name)
+            .ok_or_else(|| format!("no bundled plate named {name}"))?;
+        return plate_from_bytes(path, bytes);
+    }
     let reader = image::ImageReader::open(path).map_err(|e| e.to_string())?;
     let img = reader.decode().map_err(|e| e.to_string())?.to_rgba8();
+    plate_from_image(path, img)
+}
+
+/// Decode an in-memory image (the bundled demo plates) into a compact plate.
+pub fn plate_from_bytes(name: &str, bytes: &[u8]) -> Result<Plate, String> {
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    plate_from_image(name, img)
+}
+
+fn plate_from_image(name: &str, img: image::RgbaImage) -> Result<Plate, String> {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
         return Err("plate image has zero dimension".into());
@@ -141,7 +160,7 @@ pub fn import_plate_file(path: &str) -> Result<Plate, String> {
         image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
     };
     Ok(Plate {
-        name: path.to_string(),
+        name: name.to_string(),
         width: nw,
         height: nh,
         rle: rgba_to_rle(rgba.as_raw(), nw, nh)?,
@@ -285,7 +304,8 @@ pub fn stage_preview(
         Some(canvas) => downsample_canvas(canvas, width, height),
         None => TlvCanvas::new(width, height),
     };
-    let plate_rle = match &project.plate {
+    let background = background_plate(project);
+    let plate_rle = match background {
         Some(plate) => Some(scale_plate(plate, width, height)?),
         None => None,
     };
@@ -301,10 +321,27 @@ pub fn stage_preview(
         shot,
         paint_rle: rle_encode_packed(paint.pixels()),
         plate_rle,
-        has_plate: project.plate.is_some(),
+        has_plate: background.is_some(),
         matte_rle,
         has_matte: project.matte.is_some(),
     })
+}
+
+/// The plate the stage shows behind the cel: the shot plate, or failing that
+/// the farthest plate layer of the Z-stack.
+pub fn background_plate(project: &Project) -> Option<&Plate> {
+    if let Some(plate) = &project.plate {
+        return Some(plate);
+    }
+    let mut best: Option<(&Plate, f32)> = None;
+    for layer in &project.layers {
+        if let crate::project::LayerSource::Plate(plate) = &layer.source {
+            if best.map(|(_, z)| layer.z_depth > z).unwrap_or(true) {
+                best = Some((plate, layer.z_depth));
+            }
+        }
+    }
+    best.map(|(plate, _)| plate)
 }
 
 /// The shot the workstation is editing. Out-of-range indexes fall back to the first.
@@ -422,15 +459,56 @@ fn scale_mask(matte: &CharacterMatte, dw: u32, dh: u32) -> Result<String, String
     Ok(rle_encode_u32(&words))
 }
 
-/// What a delivery frame is built from. Empty projects stay on the meadow.
+/// What a delivery frame is built from. Only a blank project is the placeholder meadow.
 pub fn delivery_source(project: &Project, frame: u32) -> &'static str {
     let has_cel = project.canvases.contains_key(&cel_key(project, frame));
+    if !project.layers.is_empty() {
+        return "layers";
+    }
     match (project.plate.is_some(), has_cel) {
         (true, true) => "plate+cel",
         (true, false) => "plate",
         (false, true) => "cel",
-        (false, false) => "meadow",
+        (false, false) if is_blank(project) => "meadow",
+        (false, false) => "paper",
     }
+}
+
+/// True when the project holds nothing a render could show: no plate, no
+/// layers and no drawings on any frame.
+pub fn is_blank(project: &Project) -> bool {
+    project.plate.is_none() && project.layers.is_empty() && project.canvases.is_empty()
+}
+
+/// What sits under the layers of a delivery frame.
+///
+/// A blank project shows the placeholder meadow animation so a first render is
+/// not an empty file. As soon as the project has content the placeholder is
+/// gone for every frame: black under a plate, paper under bare drawings.
+fn delivery_base(project: &Project, frame: u32, width: u32, height: u32) -> Vec<u8> {
+    if is_blank(project) {
+        let meadow_pal = animation::composition_palette();
+        let total = project.xsheet.total_frames.max(frame).max(1);
+        let meadow =
+            animation::render_frame(frame.saturating_sub(1), total, width, height, &meadow_pal);
+        return animation::composite_rgba(&meadow, &meadow_pal);
+    }
+    let has_plate = project.plate.is_some()
+        || project
+            .layers
+            .iter()
+            .any(|l| matches!(l.source, crate::project::LayerSource::Plate(_)));
+    let px: [u8; 4] = if has_plate {
+        [0, 0, 0, 255]
+    } else {
+        [246, 243, 236, 255]
+    };
+    let count = (width as usize).saturating_mul(height as usize);
+    let mut out = Vec::with_capacity(count.saturating_mul(4));
+    for _ in 0..count {
+        out.extend_from_slice(&px);
+    }
+    out
 }
 
 /// RGBA8 frame for PNG, EXR, and ProRes.
@@ -443,11 +521,7 @@ pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: 
     let width = width.max(1);
     let height = height.max(1);
     let cam = project.camera_at(frame);
-    let meadow_pal = animation::composition_palette();
-    let total = project.xsheet.total_frames.max(frame).max(1);
-    let meadow =
-        animation::render_frame(frame.saturating_sub(1), total, width, height, &meadow_pal);
-    let mut rgba = animation::composite_rgba(&meadow, &meadow_pal);
+    let mut rgba = delivery_base(project, frame, width, height);
 
     if !project.layers.is_empty() {
         let mut ordered: Vec<&crate::project::SceneLayer> =

@@ -69,6 +69,12 @@ pub enum Command {
     CanvasInfo { width: u32, height: u32 },
     /// Load a deterministic demo scene preset ("ghibli", "cyberpunk", "retro80s").
     DemoScene { preset: String },
+    /// Load a bundled studio demo as the active project: a painted plate, an
+    /// animated ink-and-paint cel layer, camera keyframes, post-FX and particles.
+    /// `demo` is `meadow-kite`, `alley-cat` or `cockpit-lock`.
+    LoadDemo { demo: String },
+    /// List the bundled studio demos with their slugs and descriptions.
+    ListDemos,
     /// Run directional autogap detection to bridge line art gaps.
     AutogapBridge {
         max_gap_distance: Option<f32>,
@@ -620,6 +626,64 @@ pub async fn dispatch(cmd: Command) -> Value {
             *lock = Some(proj);
             summary
         }
+        Command::ListDemos => {
+            let demos: Vec<Value> = crate::demos::DemoId::ALL
+                .iter()
+                .map(|d| {
+                    json!({
+                        "demo": d.slug(),
+                        "title": d.title(),
+                        "summary": d.summary(),
+                        "meta": d.meta()
+                    })
+                })
+                .collect();
+            json!({ "status": "ok", "count": demos.len(), "demos": demos })
+        }
+        Command::LoadDemo { demo } => {
+            let Some(id) = crate::demos::DemoId::parse_str(&demo) else {
+                let known: Vec<&str> = crate::demos::DemoId::ALL.iter().map(|d| d.slug()).collect();
+                return json!({
+                    "status": "error",
+                    "error": format!("unknown demo: {demo}"),
+                    "available": known
+                });
+            };
+            match crate::demos::build(id) {
+                Ok(proj) => {
+                    let mut ink_pixels = 0usize;
+                    let mut paint_pixels = 0usize;
+                    for canvas in proj.canvases.values() {
+                        for px in canvas.pixels() {
+                            if px.ink_style() > 0 && px.ink_tone() > 0 {
+                                ink_pixels += 1;
+                            }
+                            if px.paint_style() > 0 {
+                                paint_pixels += 1;
+                            }
+                        }
+                    }
+                    let layers: Vec<&str> = proj.layers.iter().map(|l| l.name.as_str()).collect();
+                    let summary = json!({
+                        "status": "ok",
+                        "demo": id.slug(),
+                        "title": id.title(),
+                        "resolution": format!("{}x{}", proj.width, proj.height),
+                        "frames": proj.xsheet.total_frames,
+                        "drawings": proj.canvases.len(),
+                        "ink_pixels": ink_pixels,
+                        "paint_pixels": paint_pixels,
+                        "layers": layers,
+                        "camera_keyframes": proj.camera_keyframes.len(),
+                        "palette_swatches": proj.palette.len()
+                    });
+                    let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
+                    *lock = Some(proj);
+                    summary
+                }
+                Err(e) => json!({ "status": "error", "error": e }),
+            }
+        }
         Command::AutogapBridge {
             max_gap_distance,
             cone_angle_deg,
@@ -1140,7 +1204,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "first_frame": dir.join("frame_0001.png").display().to_string(),
                 "last_frame": last,
                 "source": source,
-                "engine": "plate + character cel over meadow -> PNG",
+                "engine": "layer stack (plate, cels, particles, post-FX) -> PNG",
                 "composite_device": cel_render::last_composite().0,
                 "composite_detail": cel_render::last_composite().1,
                 "parallax_applied": parallax,
@@ -2471,6 +2535,48 @@ mod tests {
         assert_eq!(res["status"], "ok");
         assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
         assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 10"));
+    }
+
+    #[tokio::test]
+    async fn load_demo_makes_a_real_scene_the_active_project() {
+        let _guard = test_lock().lock().await;
+        let listed = dispatch(Command::ListDemos).await;
+        assert_eq!(listed["count"], 3);
+
+        let unknown = dispatch(Command::LoadDemo {
+            demo: "windmill".into(),
+        })
+        .await;
+        assert_eq!(unknown["status"], "error");
+        assert_eq!(unknown["available"][0], "meadow-kite");
+
+        let loaded = dispatch(Command::LoadDemo {
+            demo: "alley-cat".into(),
+        })
+        .await;
+        assert_eq!(loaded["status"], "ok", "{loaded}");
+        assert_eq!(loaded["drawings"], 12);
+        assert!(loaded["ink_pixels"].as_u64().unwrap_or(0) > 20_000);
+        assert!(loaded["paint_pixels"].as_u64().unwrap_or(0) > 20_000);
+
+        let preview = dispatch(Command::StagePreview {
+            frame: 1,
+            width: 64,
+            height: 36,
+        })
+        .await;
+        assert_eq!(preview["has_plate"], true);
+        assert_eq!(preview["cel_key"], "paint_1");
+
+        let layers = dispatch(Command::ListLayers).await;
+        assert_eq!(layers["count"], 2);
+        assert_eq!(layers["layers"][0]["kind"], "plate");
+
+        // Leave the default project behind for the tests that follow.
+        let _ = dispatch(Command::DemoScene {
+            preset: "ghibli".into(),
+        })
+        .await;
     }
 
     #[tokio::test]

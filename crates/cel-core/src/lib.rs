@@ -3,6 +3,7 @@
 
 pub mod animation;
 pub mod cel_shadow;
+pub mod demos;
 pub mod dispatch;
 pub mod layered_ingest;
 pub mod palette;
