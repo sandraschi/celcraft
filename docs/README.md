@@ -50,7 +50,7 @@ celcraft/
 |   |-- cel-audio/          # L1: LPC formant lip-sync, CPAL playback, WAV I/O
 |   |-- cel-cutout/         # L1: foreground-v1 mask, plus ISNet and ToonOut ONNX from the user cache
 |   |-- cel-ink/            # Windows Ink pressure shim (the only unsafe crate)
-|   |-- cel-mcp/            # L2: CLI (clap + --json) + MCP stdio server (42 tools)
+|   |-- cel-mcp/            # L2: CLI (clap + --json) + MCP stdio server (76 tools)
 |   `-- cel-ui/             # L3: egui workstation (paint, timeline, save/open, render)
 |-- installer/
 |   `-- installer.nsi       # NSIS current-user installer

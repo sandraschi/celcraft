@@ -157,7 +157,7 @@ Requirements above describe the target. This table states what is actually built
 | `cel-render` evaluator DAG + normal maps (FR-RND-01/02) | Partial | The plate/cel over-blend and the multiplane parallax resample run as wgpu compute shaders and match the CPU pixels. Checked on NVIDIA GeForce RTX 4090 / Dx12. No adapter uses the CPU path. Bokeh and normal maps stay on the CPU. |
 | OpenEXR export (FR-RND-03) | Implemented | `export-exr` writes 16F files (verified 3.1 MB frame) |
 | ProRes 4444 (FR-RND-04) | Implemented | `export-pro-res` streams yuva444p10le to FFmpeg (verified 24-frame .mov) |
-| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 42 tools; every command runs engine code. WAV lip-sync tool is named `cel_audio_lipsync_wav` (the older synthetic `cel_audio_lip_sync` still exists). |
+| `cel-mcp` CLI + stdio MCP (FR-MCP-01..03) | Implemented | 76 tools (as of 2026-12-01); every command runs engine code. WAV lip-sync tool is named `cel_audio_lipsync_wav` (the older synthetic `cel_audio_lip_sync` still exists). |
 | Interop `.tlv` / `.tnz` / scan batch / layered ingest | Implemented | Round-trip tests |
 | `cel-ui` menus, Stage render, timeline, Pen paint, undo/redo, save/open, render export | Partial | Pen and Bucket draw. Seed Preset loads Ghibli, Neo-Tokyo, and OVA Mecha Cockpit. X-sheet keys write the engine. Tape, Picker, and Eraser are labels. Several Insert and Commands items run a fixed call. The Window menu does not hide panels. `Ctrl+E` renders PNG/MP4 |
 | `cel-ui` file dialog | Implemented | `rfd` save/open/recent. Panel docking and `egui_kittest` remain 8.7-8.8 |
