@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Four workstation actions still wrote into `demo-output/` in the working directory** after v2.5.0 moved state and exports to per-user folders: Commands, Render Animation (to `demo-output/ui-render`), both Export EXR entries and the ProRes export in the Commands menu. They now use `Documents/CelCraft` like the File menu. A test fails if a workstation source names `demo-output/` for output again.
 
 ### Docs
+- `docs/ROADMAP.md` and a plan set under `docs/plans/` (index, oracle harness, real file interop, levels and columns, X-sheet, drawing and painting, scan cleanup, stage objects and function editor, effect graph, shell, demo characters, deferred items). These are plans, not work done; unverified statements in them are marked.
 - README and HELP describe the per-demo loop length and the ornate kite, HELP gives the real render folder, the README test count is current (117). The welcome and Meadow Kite screenshots are retaken with the new kite and read v2.5.0.
 
 ### Changed

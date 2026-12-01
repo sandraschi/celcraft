@@ -35,4 +35,6 @@ This is a stub. It lists what parity means and where CelCraft stands today; it i
 
 ## 5. Oracle loop
 
+**Update 2026-12-01:** the reference (the Tahoma2D fork) is installed on the development machine with headless render, convert and cleanup tools. The plan for the harness is `docs/plans/00-oracle-harness.md`; the full plan set starts at `docs/plans/README.md` and the overview is `docs/ROADMAP.md`. Also noted then: the reference's source is under the modified BSD licence, so the clean-room rule stated at the top of this file is CelCraft's own choice, not a legal requirement; whether to keep it is an open decision (D1 in the plans).
+
 Not set up. The intended method is the fleet's oracle loop: perform one operation in the target application, save the file, perform it in CelCraft, diff the files and the frames. Start with one level and one palette.
