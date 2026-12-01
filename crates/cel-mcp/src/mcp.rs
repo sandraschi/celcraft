@@ -210,9 +210,9 @@ fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "cel_demo_scene",
-            description: "Seed a complete deterministic animation production preset (ghibli, cyberpunk, retro80s).",
+            description: "Seed a complete deterministic animation production preset (pastoral, cyberpunk, retro80s).",
             schema: || obj(json!({
-                "preset": { "type": "string", "description": "Preset identifier: ghibli, cyberpunk, or retro80s" }
+                "preset": { "type": "string", "description": "Preset identifier: pastoral, cyberpunk, or retro80s" }
             }), &["preset"]),
             build: |a| Ok(Command::DemoScene {
                 preset: req_str(a, "preset")?,
@@ -638,7 +638,7 @@ fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "cel_configure_post_fx",
-            description: "Configure Shinkai delivery post-FX: bloom, radial sun shafts, 2.5D rim light, color-grade preset, and film grain.",
+            description: "Configure delivery post-FX: bloom, radial sun shafts, 2.5D rim light, color-grade preset, and film grain.",
             schema: || obj(json!({
                 "bloom_strength": { "type": "number", "description": "Bloom glow intensity 0.0..2.0" },
                 "bloom_threshold": { "type": "number", "description": "Bright-pass luma threshold 0.0..0.99 (default 0.72)" },
@@ -647,7 +647,7 @@ fn tools() -> &'static [Tool] {
                 "sun_x": { "type": "number", "description": "Normalized sun X 0.0..1.0 (default 0.78)" },
                 "sun_y": { "type": "number", "description": "Normalized sun Y 0.0..1.0 (default 0.18)" },
                 "rim_light": { "type": "number", "description": "2.5D normal-map character rim-light strength 0.0..1.0" },
-                "grade_preset": { "type": "string", "description": "none, shinkai_golden_hour, shinkai_twilight, ghibli_pastoral, cyberpunk_neon" },
+                "grade_preset": { "type": "string", "description": "none, golden_hour, twilight, pastoral, cyberpunk_neon" },
                 "grain": { "type": "number", "description": "Film grain strength 0.0..0.25" }
             }), &[]),
             build: |a| Ok(Command::ConfigurePostFx {
@@ -683,7 +683,7 @@ fn tools() -> &'static [Tool] {
         },
         Tool {
             name: "cel_configure_particles",
-            description: "Configure procedural Shinkai atmospheric particles (none, rain, snow, cherry_blossoms, dust_motes).",
+            description: "Configure procedural atmospheric particles (none, rain, snow, cherry_blossoms, dust_motes).",
             schema: || obj(json!({
                 "kind": { "type": "string", "description": "none, rain, snow, cherry_blossoms, or dust_motes" },
                 "density": { "type": "integer", "description": "Particle count 0..400 (default 90)" },
@@ -1359,6 +1359,29 @@ mod tests {
         for res in &resources {
             let uri = res.get("uri").and_then(|v| v.as_str()).unwrap_or("");
             assert!(cel_core::skills::skill_by_uri(uri).is_some());
+        }
+    }
+
+    /// The tool count is quoted in several documents and drifted three times
+    /// (42, 52, 73 while the server had more). Each document must match the server.
+    #[test]
+    fn documented_tool_counts_match_the_server() {
+        let count = tools().len();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let needle = format!("{count} tools");
+        for doc in [
+            "README.md",
+            "HELP.md",
+            "docs/README.md",
+            "docs/ARCHITECTURE.md",
+            "docs/PRD.md",
+            "mcpb/manifest.json",
+        ] {
+            let text = std::fs::read_to_string(root.join(doc)).unwrap_or_default();
+            assert!(
+                text.contains(&needle),
+                "{doc} does not say \"{needle}\"; update it or the tool list"
+            );
         }
     }
 }

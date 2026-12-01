@@ -574,7 +574,7 @@ fn delivery_base(project: &Project, frame: u32, width: u32, height: u32) -> Vec<
 /// When `project.layers` is populated, composites visible layers back-to-front by `z_depth`
 /// using the interpolated camera at `frame`, per-layer parallax/bokeh, blend mode, and opacity.
 /// Otherwise uses the legacy meadow -> plate -> active cel stack.
-/// Applies 2.5D normal-map rim lighting on cels and Shinkai post-FX when configured.
+/// Applies 2.5D normal-map rim lighting on cels and post-FX when configured.
 pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: u32) -> Vec<u8> {
     let width = width.max(1);
     let height = height.max(1);

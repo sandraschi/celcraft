@@ -67,7 +67,7 @@ pub enum Command {
     PaletteIsolateSwatch { index: Option<u16> },
     /// Query dual-channel 32-bit canvas buffer information.
     CanvasInfo { width: u32, height: u32 },
-    /// Load a deterministic demo scene preset ("ghibli", "cyberpunk", "retro80s").
+    /// Load a deterministic demo scene preset ("pastoral", "cyberpunk", "retro80s").
     DemoScene { preset: String },
     /// Load a bundled studio demo as the active project: a painted plate, an
     /// animated ink-and-paint cel layer, camera keyframes, post-FX and particles.
@@ -237,7 +237,7 @@ pub enum Command {
     },
     /// List all camera keyframes in the active project (Tier 13).
     ListCameraKeyframes,
-    /// Configure Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, film grain) (Tier 13).
+    /// Configure post-FX (bloom, sun shafts, 2.5D rim light, color grade, film grain) (Tier 13).
     ConfigurePostFx {
         bloom_strength: f32,
         bloom_threshold: f32,
@@ -258,7 +258,7 @@ pub enum Command {
         scale: f32,
         angle_deg: f32,
     },
-    /// Configure procedural Shinkai atmospheric particles (rain, snow, cherry_blossoms, dust_motes) (Tier 14).
+    /// Configure procedural atmospheric particles (rain, snow, cherry_blossoms, dust_motes) (Tier 14).
     ConfigureParticles {
         kind: String,
         density: u32,
@@ -440,7 +440,7 @@ where
 {
     let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
     if lock.is_none() {
-        *lock = Some(Project::seed(ProjectPreset::GhibliPastoral));
+        *lock = Some(Project::seed(ProjectPreset::Pastoral));
     }
     match lock.as_mut() {
         Some(proj) => f(proj),
@@ -619,7 +619,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             let p_enum = match preset.to_lowercase().as_str() {
                 "cyberpunk" | "cyber" => ProjectPreset::CyberpunkNeon,
                 "retro80s" | "80s" | "ova" => ProjectPreset::Retro80sOva,
-                _ => ProjectPreset::GhibliPastoral,
+                _ => ProjectPreset::Pastoral,
             };
             let proj = Project::seed(p_enum);
             let summary = json!({
@@ -2686,7 +2686,7 @@ mod tests {
 
         // Leave the default project behind for the tests that follow.
         let _ = dispatch(Command::DemoScene {
-            preset: "ghibli".into(),
+            preset: "pastoral".into(),
         })
         .await;
         let blank = dispatch(Command::ProjectInfo).await;
@@ -2697,7 +2697,7 @@ mod tests {
     async fn test_dispatch_tier4_xsheet_clear_and_isolate_swatch() {
         let _guard = test_lock().lock().await;
         let _ = dispatch(Command::DemoScene {
-            preset: "ghibli".into(),
+            preset: "pastoral".into(),
         })
         .await;
         // Set cell then clear it
@@ -2731,13 +2731,13 @@ mod tests {
     #[tokio::test]
     async fn test_deterministic_presets_snapshot() {
         let _guard = test_lock().lock().await;
-        let ghibli = dispatch(Command::DemoScene {
-            preset: "ghibli".into(),
+        let pastoral = dispatch(Command::DemoScene {
+            preset: "pastoral".into(),
         })
         .await;
-        assert_eq!(ghibli["preset"], "GhibliPastoral");
-        assert_eq!(ghibli["palette_swatches"], 4);
-        assert_eq!(ghibli["resolution"], "1920x1080");
+        assert_eq!(pastoral["preset"], "Pastoral");
+        assert_eq!(pastoral["palette_swatches"], 4);
+        assert_eq!(pastoral["resolution"], "1920x1080");
 
         let cyber = dispatch(Command::DemoScene {
             preset: "cyberpunk".into(),
@@ -2898,7 +2898,7 @@ mod tests {
     async fn test_project_save_open_roundtrip_and_draw_stroke() {
         let _guard = test_lock().lock().await;
         let _ = dispatch(Command::DemoScene {
-            preset: "ghibli".into(),
+            preset: "pastoral".into(),
         })
         .await;
 
@@ -3730,7 +3730,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_tier13_shinkai_layers_camera_postfx_and_transform() {
+    async fn test_tier13_cinematic_layers_camera_postfx_and_transform() {
         let _guard = test_lock().lock().await;
         let dir = std::env::temp_dir();
         let pid = std::process::id();
@@ -3743,7 +3743,7 @@ mod tests {
         img.save(&sky_png).unwrap();
 
         let _ = dispatch(Command::ProjectNew {
-            name: "ShinkaiTest".into(),
+            name: "CinematicTest".into(),
             width: 32,
             height: 24,
             fps: 24.0,
@@ -3831,7 +3831,7 @@ mod tests {
             sun_x: 0.8,
             sun_y: 0.2,
             rim_light: 0.7,
-            grade_preset: "shinkai_golden_hour".into(),
+            grade_preset: "golden_hour".into(),
             grain: 0.02,
         })
         .await;

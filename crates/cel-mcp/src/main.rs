@@ -96,9 +96,9 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Seed a deterministic demo scene preset (ghibli, cyberpunk, retro80s)
+    /// Seed a deterministic demo scene preset (pastoral, cyberpunk, retro80s)
     DemoScene {
-        #[arg(long, default_value = "ghibli")]
+        #[arg(long, default_value = "pastoral")]
         preset: String,
         #[arg(long)]
         json: bool,
@@ -437,7 +437,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Configure Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain)
+    /// Configure post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain)
     ConfigurePostFx {
         #[arg(long, default_value_t = 0.0)]
         bloom_strength: f32,
@@ -475,7 +475,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Configure procedural Shinkai atmospheric particles (rain, snow, cherry_blossoms, dust_motes)
+    /// Configure procedural atmospheric particles (rain, snow, cherry_blossoms, dust_motes)
     ConfigureParticles {
         #[arg(long, default_value = "none")]
         kind: String,

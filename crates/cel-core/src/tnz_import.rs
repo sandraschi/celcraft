@@ -288,7 +288,7 @@ mod tests {
 <generator> "OpenToonz 1.6" </generator>
 <version> 71 0 </version>
 <camera>
-  <cameraName> "Ghibli Shot 04" </cameraName>
+  <cameraName> "Pastoral Shot 04" </cameraName>
   <cameraRes> 1920 1080 </cameraRes>
   <frameRate> 24.0 </frameRate>
 </camera>
@@ -310,7 +310,7 @@ mod tests {
 "#;
 
         let scene = parse_tnz(sample_tnz).unwrap();
-        assert_eq!(scene.name, "Ghibli Shot 04");
+        assert_eq!(scene.name, "Pastoral Shot 04");
         assert_eq!(scene.width, 1920);
         assert_eq!(scene.height, 1080);
         assert_eq!(scene.levels.len(), 1);
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(scene.columns[0].exposures.len(), 2);
 
         let proj = import_tnz_to_project(&scene);
-        assert_eq!(proj.name, "Ghibli Shot 04");
+        assert_eq!(proj.name, "Pastoral Shot 04");
         // Frame 1 is keyframe (is_hold == false)
         let cell_1 = proj.xsheet.get_cell(1, 0).unwrap();
         assert!(!cell_1.is_hold);
@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(cell_2.level_frame, 1);
 
         let exported = export_project_to_tnz(&proj);
-        assert!(exported.contains("<cameraName> \"Ghibli Shot 04\" </cameraName>"));
+        assert!(exported.contains("<cameraName> \"Pastoral Shot 04\" </cameraName>"));
         assert!(exported.contains("<cell frame=\"1\" count=\"3\"/>"));
     }
 }

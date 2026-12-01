@@ -4,7 +4,7 @@
 //! it draws real pixels into a `TlvCanvas` per frame (dual-channel ink + paint),
 //! then composites them to RGBA so the L2 layer can write PNG frames.
 //!
-//! The composition is a hand-drawn-looking Ghibli-ish meadow: banded sky,
+//! The composition is a hand-drawn-looking pastoral meadow: banded sky,
 //! two rolling hills with ink outlines, drifting clouds, a bobbing sun and a
 //! classic bouncing ball with squash/stretch and a contact shadow.
 #![forbid(unsafe_code)]

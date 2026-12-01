@@ -12,7 +12,8 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ProjectPreset {
     /// Soft pencil line rules, multi-tone pastoral watercolor palettes, multiplane parallax
-    GhibliPastoral,
+    #[serde(alias = "GhibliPastoral")] // legacy-alias
+    Pastoral,
     /// High-contrast lines, dark indexed swatches, 2.5D normal map lighting pipelines
     CyberpunkNeon,
     /// Classical film-grain noise nodes, standard Acme 3-peg alignments, saturated primary palettes
@@ -172,7 +173,7 @@ pub struct Project {
     /// Keyframed multiplane camera poses sorted by `frame`.
     #[serde(default)]
     pub camera_keyframes: Vec<CameraKeyframe>,
-    /// Shinkai post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain).
+    /// post-FX (bloom, sun shafts, 2.5D rim light, color grade, grain).
     #[serde(default)]
     pub post_fx: PostFxConfig,
     /// Procedural atmospheric particles (rain, snow, cherry blossoms, sunlit dust motes).
@@ -277,8 +278,8 @@ impl Project {
     /// Seed a project based on production aesthetic presets.
     pub fn seed(preset: ProjectPreset) -> Self {
         match preset {
-            ProjectPreset::GhibliPastoral => {
-                let mut proj = Self::new("Ghibli Pastoral Meadow", 1920, 1080, 24.0);
+            ProjectPreset::Pastoral => {
+                let mut proj = Self::new("Pastoral Meadow", 1920, 1080, 24.0);
                 let _ = proj.palette.set_swatch(
                     1,
                     "Graphite_Line",
