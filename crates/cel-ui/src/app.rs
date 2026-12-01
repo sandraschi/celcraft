@@ -1521,7 +1521,7 @@ impl CelApp {
 
     /// Write the current frame through the delivery composite as OpenEXR.
     fn cmd_export_frame(&mut self) {
-        let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
+        let path = crate::paths::export_path(&format!("exr/frame_{:03}.exr", self.current_frame));
         let res = self.engine(Command::ExportExr {
             frame: self.current_frame,
             total_frames: self.total_frames,
@@ -2401,7 +2401,7 @@ impl eframe::App for CelApp {
                     }
                     ui.separator();
                     if ui.button("Export EXR").clicked() {
-                        let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
+                        let path = crate::paths::export_path(&format!("exr/frame_{:03}.exr", self.current_frame));
                         let _ = self.engine(Command::ExportExr {
                             frame: self.current_frame,
                             total_frames: self.total_frames,
@@ -2417,7 +2417,7 @@ impl eframe::App for CelApp {
                             height: self.project_h,
                             frame_count: self.total_frames,
                             fps: self.fps,
-                            output_path: "demo-output/master.mov".into(),
+                            output_path: crate::paths::export_path("master.mov"),
                         });
                         ui.close();
                     }
@@ -2479,7 +2479,7 @@ impl eframe::App for CelApp {
                             height: self.project_h,
                             frame_count: self.total_frames,
                             fps: self.fps,
-                            output_dir: "demo-output/ui-render".into(),
+                            output_dir: crate::paths::export_folder("render"),
                         });
                         ui.close();
                     }

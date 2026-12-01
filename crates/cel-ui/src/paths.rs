@@ -128,6 +128,32 @@ mod tests {
         assert!(!path.contains("demo-output"));
     }
 
+    /// Found 2026-12-01: Commands, Render Animation still wrote to
+    /// `demo-output/ui-render` in the working directory after v2.5.0 moved
+    /// everything else. No workstation source may name that folder for output.
+    #[test]
+    fn no_workstation_action_writes_into_the_working_directory() {
+        let needle = ["\"demo", "-output/"].concat();
+        for (name, src) in [
+            ("app.rs", include_str!("app.rs")),
+            ("kanban.rs", include_str!("kanban.rs")),
+            ("depot.rs", include_str!("depot.rs")),
+            ("sections.rs", include_str!("sections.rs")),
+            ("chat_dock.rs", include_str!("chat_dock.rs")),
+        ] {
+            let hits: Vec<usize> = src
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| l.contains(&needle))
+                .map(|(i, _)| i + 1)
+                .collect();
+            assert!(
+                hits.is_empty(),
+                "{name}: working-directory output at lines {hits:?}"
+            );
+        }
+    }
+
     #[test]
     fn missing_state_reads_as_none() {
         assert_eq!(read_state("no-such-state-file.json"), None);
