@@ -37,4 +37,6 @@ This is a stub. It lists what parity means and where CelCraft stands today; it i
 
 **Update 2026-12-01:** the reference (the Tahoma2D fork) is installed on the development machine with headless render, convert and cleanup tools. The plan for the harness is `docs/plans/00-oracle-harness.md`; the full plan set starts at `docs/plans/README.md` and the overview is `docs/ROADMAP.md`. Also noted then: the reference's source is under the modified BSD licence, so the clean-room rule stated at the top of this file is CelCraft's own choice, not a legal requirement; whether to keep it is an open decision (D1 in the plans).
 
+**Update 2026-12-02:** Sandra decided D1: the reference's source may be read. From this date CelCraft is no longer a clean-room implementation. As of this note no upstream code has been ported; only file-format facts have been recorded (`docs/plans/01-file-interop.md`, Findings). Any ported code needs the upstream notice in `NOTICE` first.
+
 Not set up. The intended method is the fleet's oracle loop: perform one operation in the target application, save the file, perform it in CelCraft, diff the files and the frames. Start with one level and one palette.

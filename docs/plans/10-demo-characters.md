@@ -2,7 +2,7 @@
 
 **Goal:** a human character in the bundled demos, starting with a girl flying the kite in Meadow Kite. Sandra asked for this on 2026-12-01: young women in a soft, pastoral, hand-painted anime look.
 
-**Depends on:** nothing technical. **Needs decision D2** (route). **Size:** 1 to 2 sessions for route A.
+**Depends on:** nothing technical. **Decision D2 is made (2026-12-02): route A, drawn by code.** **Size:** 1 to 2 sessions for route A.
 
 ## Rules that apply
 

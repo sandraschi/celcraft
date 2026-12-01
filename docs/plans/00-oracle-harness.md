@@ -40,4 +40,14 @@
 
 ## Findings
 
-(Empty. The executing agent fills this in: tool usage text, stuff folder path, sample commit, exact commands, what did not work.)
+### Tool arguments, read from the upstream source on 2026-12-02 (commit `7dc554613a3a`; not yet run)
+
+The installed tools come from the fork, so check each against the binary's own usage output before relying on it.
+
+- **`tcomposer`** (`toonz/sources/tcomposer/tcomposer.cpp` around line 600): `srcName` (the scene), `-o dstName` (target file), a frame range qualifier, `-step n`, a shrink qualifier, `-multimedia n`, `-nthreads n`, `-maxtilesize n`, plus system-path qualifiers and farm options for internal use.
+- **`tconverter`** (`tconverter/tconverter.cpp` around line 477): `srcName dstName`, `-s sceneName`, a frame range, `-w width`.
+- **cleanup tool** (`tcleanupper/tcleanupper.cpp` around line 548): the scene file, `-onlyvisible`, `-overwriteAll`, an overwrite-no-paint option. It works on a scene whose levels carry cleanup settings, not on loose image files.
+
+### From running the tools
+
+(Empty. The executing agent fills this in: usage text, stuff folder path, sample commit, exact commands, what did not work.)

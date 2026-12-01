@@ -36,6 +36,10 @@ A "session" is one sitting of a few hours of agent work ending in green gates, c
 
 ## Decisions that are Sandra's (ask, do not assume)
 
+**Decided by Sandra on 2026-12-02:** D1 yes, the reference's source may be read. D2 route A, the character is drawn by code. D3 yes, sample scenes may be downloaded for local tests (still never committed). D4 is unchanged: releases, paid generation and driving the window need a yes each time. The original wording of each decision is kept below for context.
+
+Consequences of D1: read the upstream repository `opentoonz/opentoonz` (BSD 3-Clause; first read at commit `7dc554613a3a`). File-format facts learned from it are recorded in the plans' Findings sections with file and line references. **Before any code is ported or closely adapted, add the upstream copyright notice and licence text to `NOTICE`** and say in the source file which upstream file it follows. Three things in that repository are not under the BSD licence and must not be copied: the `thirdparty` directory, the bundled brush library, and the portions adapted from the fork (see its own licence file). The LZO compression library is GPL, which is why the reference runs it as a separate executable; see plan 01 Findings.
+
 - **D1. May the reference's source be read?** It is under the modified BSD licence, so reading and porting with attribution is legal. `docs/target-app-parity.md` currently says clean-room. Default until she decides: black box only (run the binaries, read the manual, inspect files). If she allows reading source, add the licence text to `NOTICE` before porting anything.
 - **D2. Character route** for plan 10 (code-drawn, generated, or hand-drawn).
 - **D3. Sample scenes.** The official sample data repository (`opentoonz/opentoonz_sample`) says it is released for trial use, tutorials and bug reports. Using it locally as test input is within that; committing it to this repo is not decided. Default: download to `demo-output/oracle/` (git-ignored), never commit.

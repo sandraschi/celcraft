@@ -50,4 +50,33 @@ Three real scenes open; drawings match exactly; frames match visually; a saved s
 
 ## Findings
 
-(Empty. Real format notes go here.)
+### From the upstream source, read 2026-12-02 (commit `7dc554613a3a`, paths under `toonz/sources/`)
+
+These replace the UNVERIFIED section above where they differ. They are read from code, not yet confirmed against a real file; step 1 still dissects real files.
+
+**Painted raster level `.tlv`** (`image/tzl/tiio_tzl.cpp`). All integers 32-bit little-endian, doubles 64-bit.
+
+1. Magic, 8 bytes: `TLV10` to `TLV15` followed by `B1a` (current writers emit `TLV14B1a` or `TLV15B1a`). Version history from the source comments: 11 added frame ids, 12 incremental writing, 13 thumbnails, 14 a creator string, 15 multi-character frame suffixes.
+2. Creator string, 40 bytes, zero padded (version 14 and later only).
+3. `hdrSize`, `lx`, `ly` (level size in pixels), `frameCount`.
+4. Version 11 and later: `offsetTablePos`, `iconOffsetTablePos` (absolute file offsets).
+5. Codec tag, 4 bytes: `LZO ` (with the trailing space).
+6. Frame table at `offsetTablePos`, `frameCount` entries: frame number; then the suffix (version 15: a length and that many bytes; earlier: one byte, a letter or zero); then the frame's offset; then its length (version 12 and later). Version 10 has no table and frames follow each other.
+7. Icon (thumbnail) table at `iconOffsetTablePos`, same entry shape with thumbnail offset and length. A reader can ignore it; a writer must produce it (see `TLevelWriterTzl`).
+8. Frame record at its offset: savebox `x0, y0, lx, ly`; `actualBuffSize`; `xdpi`, `ydpi`; then `actualBuffSize` bytes.
+9. Those bytes are a 12-byte codec header (`lx`, `ly`, raster type; type 2 is the colour-mapped 32-bit raster; `common/trasterimage/tcodec.cpp`, class `Header`) followed by LZO-compressed pixels that decompress to `4 * lx * ly` bytes. Confirm on a real file that this raster is the savebox, not the full level size, and its row order (the stage is y-up).
+10. Pixel (`include/tpixelcm.h`): bits 31..20 ink style, bits 19..8 paint style, bits 7..0 tone. **Tone 0 is pure ink, tone 255 is pure paint.** CelCraft's `PackedPixel` has the same widths (12, 12, 8), but its demos draw full ink with `ink_tone: 255`, so the tone sense looks inverted. Check `PackedPixel::composite` and convert on import and export; do not change CelCraft's internal sense.
+
+**LZO.** The reference does not link an LZO library: it runs `lzocompress` and `lzodecompress` as child processes (`tcodec.cpp`, `lzoCompress` / `lzoDecompress`), and both executables are in the install folder. The well-known LZO library is GPL, which is incompatible with this repo's licence allowlist. For CelCraft: search crates.io for a permissively licensed pure-Rust LZO1X decoder and encoder and check it with `cargo deny` before adding it (**UNVERIFIED** which crates qualify; do not assume). Which LZO variant the helper uses is not yet read: find the helper's source in the upstream tree or test against a real frame. Shelling out to the reference's helper is acceptable only inside the oracle tests, never in the shipped app.
+
+**Palette `.tpl`** (`common/tvrender/tpalette.cpp`, save and load around lines 630 to 920). XML: `version` (71 0), optional `refImgPath`, `styles` holding `style` elements, `stylepages` holding `page` elements each with `name` and `indices`, optional `animation` (keyframed styles), `shortcuts`, `lock`. Style content is written by the style classes; read those next (`tcolorstyles.cpp`).
+
+**Scene `.tnz`** (`toonzlib/toonzscene.cpp` around line 640): root `tnz` with attributes, then `generator`, `properties`, `levelSet`, `xsheet`, optional `history`. A level column (`toonzlib/txshlevelcolumn.cpp` around lines 180 to 240) writes `status`, `camerastand_opacity`, `filter_color_id`, a `cells` block of `cell` entries each holding start row, row count, a level reference, the first frame id and an increment, and then `fx`. Other column kinds have their own files (`txshsoundcolumn.cpp`, `txshzeraryfxcolumn.cpp`, and so on).
+
+### Not yet read
+
+Scene properties and camera (`sceneproperties.cpp`, `tcamera.cpp`), the stage-object tree and channels (`tstageobject*.cpp`, `tdoubleparam*.cpp`), level set and path resolution (`levelset.cpp`, `toonzscene.cpp` `decodeFilePath`), full-colour and vector levels.
+
+### From real files
+
+(Empty.)
