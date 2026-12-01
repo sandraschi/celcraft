@@ -144,6 +144,16 @@ pub struct CelApp {
     preview_loaded_frame: u32,
     project_w: u32,
     project_h: u32,
+    /// Camera View: the stage shows the engine's delivery composite (layers,
+    /// camera move, blend, particles, post-FX) and is read-only. Off is the
+    /// flat drawing view of the active cel over the plate.
+    camera_view: bool,
+    /// The engine project has no plate, layers or drawings yet.
+    project_blank: bool,
+    /// Camera View composites by frame, valid for one `paint_rev` and size, so
+    /// a playback loop renders each frame once.
+    composite_cache: HashMap<u32, Vec<u8>>,
+    composite_cache_key: (u32, u32, u32),
 
     // Tier 7: audio + master delivery
     waveform: Vec<f32>,
@@ -204,7 +214,7 @@ impl Default for CelApp {
             current_frame: 1,
             selected_column: 0,
             status_text: format!(
-                "CelCraft v{} Ready — Storytold Craft Menu Bar active",
+                "CelCraft v{} Ready - Storytold Craft Menu Bar active",
                 env!("CARGO_PKG_VERSION")
             ),
             selected_tool: "Pen".into(),
@@ -282,6 +292,10 @@ impl Default for CelApp {
             preview_loaded_frame: 0,
             project_w: 1920,
             project_h: 1080,
+            camera_view: false,
+            project_blank: true,
+            composite_cache: HashMap::new(),
+            composite_cache_key: (0, 0, 0),
             clipboard: Vec::new(),
             select_all_scope: false,
             shot_names: vec!["Shot 01".into()],
@@ -361,6 +375,12 @@ impl CelApp {
             erase,
             preview_r,
         } = seg;
+        if self.camera_view {
+            self.status_text =
+                "Camera View is read-only. Turn it off (View menu) to draw on the cel.".into();
+            return;
+        }
+        self.project_blank = false;
         let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
         if self.paint.is_none()
             || self.paint_frame != self.current_frame
@@ -494,52 +514,200 @@ impl CelApp {
 
     fn load_rich_demo(&mut self, demo: crate::sections::RichDemo) {
         // The engine builds the whole scene (plate, drawings, layers, camera,
-        // post-FX, particles). The workstation only mirrors it into its controls.
-        let res = self.engine(Command::LoadDemo {
+        // post-FX, particles); the controls are then read back from it.
+        if !self.replace_project(Command::LoadDemo {
             demo: demo.slug().into(),
-        });
-        let ok = res
-            .as_ref()
-            .and_then(|r| r.get("status"))
-            .and_then(|v| v.as_str())
-            == Some("ok");
-        if !ok {
-            let why = res
-                .as_ref()
-                .and_then(|r| r.get("error"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("engine did not answer");
-            self.status_text = format!("Could not load demo {}: {why}", demo.title());
+        }) {
             return;
         }
+        self.playing = true;
+        self.active_tab = crate::sections::WorkspaceTab::Workstation;
+        self.status_text = format!(
+            "Loaded demo: {} (Camera View on; turn it off in the View menu to draw)",
+            demo.title()
+        );
+    }
 
-        self.project_w = cel_core::demos::DEMO_WIDTH;
-        self.project_h = cel_core::demos::DEMO_HEIGHT;
-        self.resolution = format!("{}x{}", self.project_w, self.project_h);
-        self.fps = 24.0;
-        self.total_frames = cel_core::demos::DEMO_FRAMES;
+    /// Run a command that swaps the whole engine project (new, seed preset,
+    /// demo) and, if it worked, rebuild every mirrored control from the engine.
+    fn replace_project(&mut self, cmd: Command) -> bool {
+        let res = self.engine(cmd);
+        let failed = match &res {
+            None => Some("engine did not answer".to_string()),
+            Some(r) => {
+                let status = r.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                let error = r.get("error").and_then(|v| v.as_str());
+                if status == "error" || error.is_some() {
+                    Some(error.unwrap_or("unknown error").to_string())
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(why) = failed {
+            self.status_text = format!("Could not load project: {why}");
+            return false;
+        }
+        self.after_project_replaced();
+        true
+    }
+
+    /// The engine holds a different project now. Drop everything derived from
+    /// the old one and read the new one back.
+    fn after_project_replaced(&mut self) {
         self.current_frame = 1;
         self.paint = None;
         self.plate_rgba = None;
         self.matte = None;
         self.preview_loaded_frame = 0;
-        self.project_name = demo.title().into();
-
-        let look = demo.look();
-        self.fx_bloom = look.bloom;
-        self.fx_sun_shafts = look.sun_shafts;
-        self.fx_rim_light = look.rim_light;
-        self.fx_grain = look.grain;
-        self.fx_grade = look.grade.into();
-        self.particle_kind = look.particle_kind.into();
-        self.particle_density = look.particle_density;
-
-        self.sync_xsheet_from_engine();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.shots_loaded = false;
+        let layers = self.sync_from_engine();
+        // A layered scene only reads correctly through the camera.
+        self.camera_view = layers > 0;
         self.load_stage_preview();
         self.paint_rev = self.paint_rev.wrapping_add(1);
-        self.playing = true;
-        self.active_tab = crate::sections::WorkspaceTab::Workstation;
-        self.status_text = format!("Loaded demo: {}", demo.title());
+    }
+
+    /// Mirror the engine project into the workstation controls: name, size,
+    /// timeline, look, camera, palette and exposures. Returns the layer count.
+    /// Every path that changes the project as a whole goes through here, so a
+    /// control cannot keep showing the previous project.
+    fn sync_from_engine(&mut self) -> usize {
+        let mut layers = 0usize;
+        if let Some(info) = self.engine(Command::ProjectInfo) {
+            let num = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
+            if let Some(name) = info["name"].as_str() {
+                self.project_name = name.to_string();
+            }
+            self.project_w = (info["width"].as_u64().unwrap_or(1920) as u32).max(1);
+            self.project_h = (info["height"].as_u64().unwrap_or(1080) as u32).max(1);
+            self.resolution = format!("{}x{}", self.project_w, self.project_h);
+            if let Some(fps) = info["fps"].as_f64() {
+                self.fps = (fps as f32).max(1.0);
+            }
+            self.project_blank = info["blank"].as_bool().unwrap_or(false);
+            layers = info["layer_count"].as_u64().unwrap_or(0) as usize;
+
+            let fx = &info["post_fx"];
+            self.fx_bloom = num(&fx["bloom_strength"]);
+            self.fx_sun_shafts = num(&fx["sun_shafts"]);
+            self.fx_rim_light = num(&fx["rim_light"]);
+            self.fx_grain = num(&fx["grain"]);
+            self.fx_grade = fx["grade_preset"].as_str().unwrap_or("none").to_string();
+
+            let particles = &info["particles"];
+            self.particle_kind = particles["kind"].as_str().unwrap_or("none").to_string();
+            self.particle_density = particles["density"].as_u64().unwrap_or(0) as u32;
+
+            let camera = &info["camera"];
+            self.camera_pan_x = num(&camera["pos_x"]);
+            self.camera_pan_y = num(&camera["pos_y"]);
+            self.camera_dolly_z = num(&camera["pos_z"]);
+            self.camera_focal_distance = num(&camera["focal_distance"]).max(10.0);
+            self.camera_aperture = num(&camera["aperture"]);
+        }
+        self.sync_palette_from_engine();
+        self.sync_xsheet_from_engine();
+        layers
+    }
+
+    /// Read the engine palette into the Palette Studio list. A project with an
+    /// empty palette (File, New) gets the swatches currently on screen written
+    /// into it, so what the panel shows is what the engine paints with.
+    fn sync_palette_from_engine(&mut self) {
+        let Some(res) = self.engine(Command::PaletteList) else {
+            return;
+        };
+        let mut swatches = Vec::new();
+        if let Some(list) = res.get("swatches").and_then(|v| v.as_array()) {
+            for s in list {
+                let index = s["index"].as_u64().unwrap_or(0) as u16;
+                if index == 0 {
+                    continue;
+                }
+                let c = &s["color"];
+                let ch =
+                    |k: &str| (c[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+                swatches.push(SwatchData {
+                    index,
+                    name: s["name"].as_str().unwrap_or("").to_string(),
+                    color: Color32::from_rgba_unmultiplied(ch("r"), ch("g"), ch("b"), ch("a")),
+                });
+            }
+        }
+        if swatches.is_empty() {
+            let seed: Vec<(u16, String, [u8; 4])> = self
+                .swatches
+                .iter()
+                .map(|s| (s.index, s.name.clone(), s.color.to_srgba_unmultiplied()))
+                .collect();
+            for (index, name, [r, g, b, a]) in seed {
+                let _ = self.engine(Command::PaletteSetSwatch {
+                    index,
+                    name,
+                    r: r as f32 / 255.0,
+                    g: g as f32 / 255.0,
+                    b: b as f32 / 255.0,
+                    a: a as f32 / 255.0,
+                    tag: Some(if index == 1 { "ink" } else { "paint" }.into()),
+                });
+            }
+            return;
+        }
+        swatches.sort_by_key(|s| s.index);
+        self.swatches = swatches;
+    }
+
+    /// Recolour a swatch in the engine palette, then read the palette back.
+    fn set_swatch_color(&mut self, index: u16, rgb: [u8; 3]) {
+        let Some(swatch) = self.swatches.iter().find(|s| s.index == index) else {
+            return;
+        };
+        let name = swatch.name.clone();
+        let alpha = swatch.color.a() as f32 / 255.0;
+        let tag = self.engine(Command::PaletteList).and_then(|res| {
+            res.get("swatches")?
+                .as_array()?
+                .iter()
+                .find(|s| s["index"] == index)?
+                .get("tag")?
+                .as_str()
+                .map(|t| t.to_string())
+        });
+        let _ = self.engine(Command::PaletteSetSwatch {
+            index,
+            name: name.clone(),
+            r: rgb[0] as f32 / 255.0,
+            g: rgb[1] as f32 / 255.0,
+            b: rgb[2] as f32 / 255.0,
+            a: alpha,
+            tag,
+        });
+        self.sync_palette_from_engine();
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        self.status_text = format!("Recolored swatch #{index}: {name}");
+    }
+
+    /// The palette the drawing view colours the cel with: the project's own.
+    fn stage_palette(&self) -> cel_core::Palette {
+        let mut palette = cel_core::Palette::new("stage");
+        for s in &self.swatches {
+            let [r, g, b, a] = s.color.to_srgba_unmultiplied();
+            let _ = palette.set_swatch(
+                s.index,
+                s.name.clone(),
+                cel_tlv::ColorRgba::new(
+                    r as f32 / 255.0,
+                    g as f32 / 255.0,
+                    b as f32 / 255.0,
+                    a as f32 / 255.0,
+                ),
+                None,
+            );
+        }
+        palette
     }
 
     /// Rebuild the X-sheet grid from the engine project. The grid keeps its own
@@ -600,6 +768,9 @@ impl CelApp {
         if res.get("status").and_then(|v| v.as_str()) != Some("ok") {
             return;
         }
+        if let Some(blank) = res.get("blank").and_then(|v| v.as_bool()) {
+            self.project_blank = blank;
+        }
         if let Some(rle) = res.get("paint_rle").and_then(|v| v.as_str()) {
             if let Ok(canvas) = cel_tlv::canvas_from_rle(sw, sh, rle) {
                 self.paint = Some(canvas);
@@ -658,12 +829,7 @@ impl CelApp {
         {
             self.project_name = name.to_string();
         }
-        self.current_frame = 1;
-        self.plate_rgba = None;
-        self.matte = None;
-        self.preview_loaded_frame = 0;
-        self.sync_xsheet_from_engine();
-        self.load_stage_preview();
+        self.after_project_replaced();
     }
 
     fn pick_open(&mut self) {
@@ -762,7 +928,10 @@ impl CelApp {
     }
 
     fn pick_plate(&mut self) {
-        let dialog = rfd::FileDialog::new().add_filter("PNG plate", &["png"]);
+        let dialog = rfd::FileDialog::new().add_filter(
+            "Background plate",
+            &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp"],
+        );
         if let Some(path) = dialog.pick_file() {
             let path = path.display().to_string();
             let res = self.engine(Command::ImportPlate { path });
@@ -788,10 +957,75 @@ impl CelApp {
             return;
         }
         let (w, h) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
-        let palette = animation::composition_palette();
-        let idx = self.current_frame.saturating_sub(1);
-        let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &palette);
-        let mut rgba = animation::composite_rgba(&canvas, &palette);
+        let (rgba, tw, th) = self.stage_pixels(w, h);
+        let image = egui::ColorImage::from_rgba_unmultiplied([tw as usize, th as usize], &rgba);
+        self.texture =
+            Some(ctx.load_texture("celcraft-stage", image, egui::TextureOptions::LINEAR));
+        self.tex_frame = self.current_frame;
+        self.tex_total = self.total_frames;
+        self.tex_rev = self.paint_rev;
+        self.refresh_onion(ctx, w, h);
+    }
+
+    /// The engine's delivery composite of the current frame, at preview size.
+    fn engine_composite(&mut self, w: u32, h: u32) -> Option<Vec<u8>> {
+        let res = self.engine(Command::StageComposite {
+            frame: self.current_frame,
+            width: w,
+            height: h,
+        })?;
+        let rle = res.get("rgba_rle").and_then(|v| v.as_str())?;
+        let words = cel_tlv::rle_decode_u32(rle, (w as usize).saturating_mul(h as usize)).ok()?;
+        Some(words.iter().flat_map(|word| word.to_le_bytes()).collect())
+    }
+
+    /// Pixels the stage shows for the current frame, with their size.
+    ///
+    /// Camera View returns the engine composite untouched (long edge capped at
+    /// 960 so playback stays responsive). The drawing view is the active cel in
+    /// the project palette over the plate, on the same base a render uses:
+    /// black under a plate, paper under bare drawings, and the placeholder
+    /// meadow only while the project is blank.
+    fn stage_pixels(&mut self, w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+        if self.camera_view {
+            let long = w.max(h).max(1);
+            let (cw, ch) = if long > 960 {
+                let k = 960.0 / long as f32;
+                (
+                    ((w as f32 * k).round() as u32).max(1),
+                    ((h as f32 * k).round() as u32).max(1),
+                )
+            } else {
+                (w.max(1), h.max(1))
+            };
+            let key = (self.paint_rev, cw, ch);
+            if self.composite_cache_key != key || self.composite_cache.len() > 240 {
+                self.composite_cache.clear();
+                self.composite_cache_key = key;
+            }
+            if let Some(rgba) = self.composite_cache.get(&self.current_frame) {
+                return (rgba.clone(), cw, ch);
+            }
+            if let Some(rgba) = self.engine_composite(cw, ch) {
+                self.composite_cache
+                    .insert(self.current_frame, rgba.clone());
+                return (rgba, cw, ch);
+            }
+        }
+        let palette = self.stage_palette();
+        let mut rgba = if self.project_blank {
+            let meadow = animation::composition_palette();
+            let idx = self.current_frame.saturating_sub(1);
+            let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &meadow);
+            animation::composite_rgba(&canvas, &meadow)
+        } else {
+            let base: [u8; 4] = if self.plate_rgba.is_some() {
+                [0, 0, 0, 255]
+            } else {
+                [246, 243, 236, 255]
+            };
+            base.repeat((w as usize).saturating_mul(h as usize))
+        };
 
         // Tier 8: an imported plate replaces the meadow where it is opaque.
         if let Some(plate) = &self.plate_rgba {
@@ -868,15 +1102,13 @@ impl CelApp {
             }
         }
 
-        let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-        self.texture =
-            Some(ctx.load_texture("celcraft-stage", image, egui::TextureOptions::LINEAR));
-        self.tex_frame = self.current_frame;
-        self.tex_total = self.total_frames;
-        self.tex_rev = self.paint_rev;
+        (rgba, w, h)
+    }
 
-        // Tier 17: Real tinted character-cel onion skinning (red past, cyan future).
-        self.onion_texture = if self.onion_skin_enabled {
+    /// Tier 17: tinted character-cel onion skin (red past, cyan future). Off in
+    /// Camera View, where the cel has been moved by the camera.
+    fn refresh_onion(&mut self, ctx: &egui::Context, w: u32, h: u32) {
+        self.onion_texture = if self.onion_skin_enabled && !self.camera_view {
             let res = self.engine(Command::OnionSkinPreview {
                 frame: self.current_frame,
                 backward: self.onion_backward_frames,
@@ -1013,52 +1245,16 @@ impl CelApp {
                     output_path: "demo-output/master.mov".into(),
                 });
             }
-            "Shader: Synthesize 2.5D Normal Map" => {
-                self.normal_map_enabled = true;
-                let _ = self.engine(Command::NormalMapSynthesize {
-                    width: 200,
-                    height: 200,
-                    light_dir: [0.577, 0.577, 0.577],
-                    ambient: Some(0.35),
-                });
-            }
+            // These six used to fire a fixed engine call on synthetic input and
+            // throw the answer away. Each now acts on the project or says it cannot.
+            "Shader: Synthesize 2.5D Normal Map" => self.cmd_rim_light(),
             "DSP: Block Optical Flow Seed Propagation" => {
-                let _ = self.engine(Command::OpticalFlowPropagate {
-                    seed_x: 10,
-                    seed_y: 10,
-                    shift_x: 2,
-                    shift_y: 1,
-                });
+                self.not_built("Optical-flow paint seed propagation")
             }
-            "Audio: Levinson-Durbin LPC Lip-Sync" => {
-                self.lip_sync_active = true;
-                let _ = self.engine(Command::AudioLipSync {
-                    sample_rate: Some(16000),
-                    fps: Some(self.fps),
-                    duration_sec: Some(1.0),
-                });
-            }
-            "DSP: Align Acme/Oxberry Peg Holes" => {
-                let _ = self.engine(Command::PegAlign {
-                    center_x: 960.0,
-                    center_y: 540.0,
-                    angle_deg: 0.5,
-                });
-            }
-            "DSP: Sauvola Adaptive Binarization" => {
-                let _ = self.engine(Command::BinarizeScan {
-                    width: 200,
-                    height: 200,
-                    window_radius: None,
-                    k: None,
-                });
-            }
-            "Geometry: Directional Autogap Bridge" => {
-                let _ = self.engine(Command::AutogapBridge {
-                    max_gap_distance: None,
-                    cone_angle_deg: None,
-                });
-            }
+            "Audio: Levinson-Durbin LPC Lip-Sync" => self.cmd_lip_sync(),
+            "DSP: Align Acme/Oxberry Peg Holes" => self.not_built("Peg-hole registration"),
+            "DSP: Sauvola Adaptive Binarization" => self.pick_peg_scan(),
+            "Geometry: Directional Autogap Bridge" => self.cmd_toggle_autogap(),
             "Tool: Select Pen" => {
                 self.selected_tool = "Pen".into();
                 self.status_text =
@@ -1072,57 +1268,21 @@ impl CelApp {
             }
             "Tool: Select Vector Tape" => {
                 self.selected_tool = "Tape".into();
-                let _ = self.engine(Command::VectorTapeAdd {
-                    p0: (10.0, 70.0),
-                    p1: (35.0, 90.0),
-                    p2: (60.0, 70.0),
-                });
+                self.status_text =
+                    "Active Tool: Tape (drag on the Stage draws a hard ink guide)".into();
             }
             "Preset: Seed Ghibli Pastoral" => {
-                self.project_name = "Ghibli Pastoral Meadow".into();
-                self.resolution = "1920x1080".into();
-                self.total_frames = 24;
-                self.current_frame = 1;
-                self.project_w = 1920;
-                self.project_h = 1080;
-                self.paint = None;
-                self.plate_rgba = None;
-                self.matte = None;
-                self.preview_loaded_frame = 0;
-                self.paint_rev = self.paint_rev.wrapping_add(1);
-                let _ = self.engine(Command::DemoScene {
+                let _ = self.replace_project(Command::DemoScene {
                     preset: "ghibli".into(),
                 });
             }
             "Preset: Seed Cyberpunk Neon" => {
-                self.project_name = "Neo-Tokyo Alley".into();
-                self.resolution = "3840x2160".into();
-                self.total_frames = 24;
-                self.current_frame = 1;
-                self.project_w = 3840;
-                self.project_h = 2160;
-                self.paint = None;
-                self.plate_rgba = None;
-                self.matte = None;
-                self.preview_loaded_frame = 0;
-                self.paint_rev = self.paint_rev.wrapping_add(1);
-                let _ = self.engine(Command::DemoScene {
+                let _ = self.replace_project(Command::DemoScene {
                     preset: "cyberpunk".into(),
                 });
             }
             "Preset: Seed Retro 80s OVA" => {
-                self.project_name = "OVA Mecha Cockpit".into();
-                self.resolution = "1920x1080".into();
-                self.total_frames = 24;
-                self.current_frame = 1;
-                self.project_w = 1920;
-                self.project_h = 1080;
-                self.paint = None;
-                self.plate_rgba = None;
-                self.matte = None;
-                self.preview_loaded_frame = 0;
-                self.paint_rev = self.paint_rev.wrapping_add(1);
-                let _ = self.engine(Command::DemoScene {
+                let _ = self.replace_project(Command::DemoScene {
                     preset: "retro80s".into(),
                 });
             }
@@ -1202,6 +1362,7 @@ impl CelApp {
             .and_then(|v| v.as_array())
             .map(|rows| rows.len())
             .unwrap_or(0);
+        self.sync_xsheet_from_engine();
         self.status_text = format!("Dialogue {path}: {exposures} mouth exposures");
     }
 
@@ -1295,27 +1456,131 @@ impl CelApp {
         );
     }
 
+    /// Lip-sync the loaded dialogue WAV onto the Dialogue column, or ask for a
+    /// WAV when none is loaded.
+    fn cmd_lip_sync(&mut self) {
+        if !std::path::Path::new(&self.audio_path).is_file() {
+            self.import_dialogue_file();
+            return;
+        }
+        let path = self.audio_path.clone();
+        let res = self.engine(Command::AudioLipSyncWav {
+            path: path.clone(),
+            fps: self.fps,
+            column: "Dialogue".into(),
+        });
+        let exposures = res
+            .as_ref()
+            .and_then(|v| v.get("exposures"))
+            .and_then(|v| v.as_array())
+            .map(|rows| rows.len())
+            .unwrap_or(0);
+        self.lip_sync_active = true;
+        self.sync_xsheet_from_engine();
+        self.status_text =
+            format!("Lip-sync from {path}: {exposures} mouth exposures on the Dialogue column");
+    }
+
+    fn cmd_toggle_autogap(&mut self) {
+        self.autogap_enabled = !self.autogap_enabled;
+        self.status_text = if self.autogap_enabled {
+            "Autogap on: a bucket fill first bridges gaps in the cel's linework".into()
+        } else {
+            "Autogap off: a bucket fill stops only at drawn ink".into()
+        };
+    }
+
+    fn push_post_fx(&mut self) {
+        self.paint_rev = self.paint_rev.wrapping_add(1);
+        let _ = self.engine(Command::ConfigurePostFx {
+            bloom_strength: self.fx_bloom,
+            bloom_threshold: 0.72,
+            bloom_radius: 8,
+            sun_shafts: self.fx_sun_shafts,
+            sun_x: 0.78,
+            sun_y: 0.18,
+            rim_light: self.fx_rim_light,
+            grade_preset: self.fx_grade.clone(),
+            grain: self.fx_grain,
+        });
+    }
+
+    /// Toggle normal-map rim lighting on the cel layers of the render.
+    fn cmd_rim_light(&mut self) {
+        self.fx_rim_light = if self.fx_rim_light > 0.05 { 0.0 } else { 0.5 };
+        self.normal_map_enabled = self.fx_rim_light > 0.05;
+        self.push_post_fx();
+        self.status_text = if self.normal_map_enabled {
+            "Rim light 0.5 on cel layers (normal-map lighting). It shows in Camera View and renders."
+                .into()
+        } else {
+            "Rim light off".into()
+        };
+    }
+
+    /// Write the current frame through the delivery composite as OpenEXR.
+    fn cmd_export_frame(&mut self) {
+        let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
+        let res = self.engine(Command::ExportExr {
+            frame: self.current_frame,
+            total_frames: self.total_frames,
+            width: self.project_w,
+            height: self.project_h,
+            path: path.clone(),
+        });
+        let ok = res
+            .as_ref()
+            .and_then(|r| r.get("status"))
+            .and_then(|v| v.as_str())
+            == Some("ok");
+        self.status_text = if ok {
+            format!("Wrote {path}")
+        } else {
+            format!("Could not write {path}")
+        };
+    }
+
+    fn not_built(&mut self, what: &str) {
+        self.status_text = format!("{what} is not built for project cels yet");
+    }
+
+    /// Bucket fill at a stage position (0..1 in both axes). The engine fills
+    /// the project cel, with autogap when it is switched on, and the stage is
+    /// rebuilt from the result so the preview cannot disagree with the cel.
     fn fill_at(&mut self, u: f32, v: f32) {
-        let lx = (u * 559.0) as u32;
-        let ly = (v * 314.0) as u32;
-        if self.paint.is_none() || self.paint_frame != self.current_frame {
-            self.paint = Some(cel_tlv::TlvCanvas::new(560, 315));
-            self.paint_frame = self.current_frame;
+        if self.camera_view {
+            self.status_text =
+                "Camera View is read-only. Turn it off (View menu) to paint the cel.".into();
+            return;
         }
         self.push_undo_snapshot();
-        if let Some(pc) = self.paint.as_mut() {
-            let _ = cel_tlv::flood_fill(pc, lx, ly, self.paint_style, None);
-        }
-        self.paint_rev = self.paint_rev.wrapping_add(1);
         let x = (u * self.project_w.saturating_sub(1) as f32) as u32;
         let y = (v * self.project_h.saturating_sub(1) as f32) as u32;
-        let _ = self.engine(Command::PaintFill {
+        let autogap = self.autogap_enabled;
+        let res = self.engine(Command::PaintFill {
             frame: self.current_frame,
             x,
             y,
             paint_style: self.paint_style,
+            use_autogap: autogap,
         });
-        self.status_text = format!("Fill at {x},{y} on frame {}", self.current_frame);
+        let filled = res
+            .as_ref()
+            .and_then(|r| r.get("pixels_filled"))
+            .and_then(|v| v.as_u64());
+        self.preview_loaded_frame = 0;
+        self.load_stage_preview();
+        self.status_text = match filled {
+            Some(0) => {
+                format!("Nothing to fill at {x},{y}: it is on an ink line or already this colour")
+            }
+            Some(n) => format!(
+                "Filled {n} px at {x},{y} on frame {}{}",
+                self.current_frame,
+                if autogap { " (autogap on)" } else { "" }
+            ),
+            None => format!("Fill at {x},{y} failed"),
+        };
     }
 
     fn push_camera(&mut self) {
@@ -1375,6 +1640,7 @@ impl CelApp {
             self.redo_stack.push((current, self.paint.clone()));
         }
         let _ = self.engine(Command::LoadProjectJson { project_json: json });
+        let _ = self.sync_from_engine();
         self.paint = paint;
         self.paint_frame = self.current_frame;
         self.paint_rev = self.paint_rev.wrapping_add(1);
@@ -2040,17 +2306,7 @@ impl eframe::App for CelApp {
             }
             // File shortcuts: New / Save / Export / Fit
             if i.modifiers.command && i.key_pressed(egui::Key::N) {
-                self.project_name = "Untitled".into();
-                self.total_frames = 24;
-                self.current_frame = 1;
-                self.project_w = 1920;
-                self.project_h = 1080;
-                self.paint = None;
-                self.plate_rgba = None;
-                self.matte = None;
-                self.preview_loaded_frame = 0;
-                self.paint_rev = self.paint_rev.wrapping_add(1);
-                let _ = self.engine(Command::ProjectNew {
+                let _ = self.replace_project(Command::ProjectNew {
                     name: "Untitled".into(),
                     width: 1920,
                     height: 1080,
@@ -2101,22 +2357,12 @@ impl eframe::App for CelApp {
                 // 1. File Menu
                 ui.menu_button("File", |ui| {
                     if ui.button("New Project...").clicked() {
-                        self.project_name = "Untitled".into();
-                        self.total_frames = 24;
-                        self.current_frame = 1;
-                        self.project_w = 1920;
-                        self.project_h = 1080;
-                        self.paint = None;
-                        self.plate_rgba = None;
-                        self.matte = None;
-                        self.preview_loaded_frame = 0;
-                        self.paint_rev = self.paint_rev.wrapping_add(1);
-                        let _ = self.engine(Command::ProjectNew {
-                            name: "Untitled".into(),
-                            width: 1920,
-                            height: 1080,
-                            fps: 24.0,
-                        });
+                        let _ = self.replace_project(Command::ProjectNew {
+                    name: "Untitled".into(),
+                    width: 1920,
+                    height: 1080,
+                    fps: 24.0,
+                });
                         ui.close();
                     }
                     if ui.button("Open Project... (Ctrl+O)").clicked() {
@@ -2171,54 +2417,21 @@ impl eframe::App for CelApp {
                     }
                     ui.menu_button("Seed Preset", |ui| {
                         if ui.button("Ghibli Pastoral Meadow").clicked() {
-                            self.project_name = "Ghibli Pastoral Meadow".into();
-                            self.resolution = "1920x1080".into();
-                            self.total_frames = 24;
-                            self.current_frame = 1;
-                            self.project_w = 1920;
-                            self.project_h = 1080;
-                            self.paint = None;
-                            self.plate_rgba = None;
-                            self.matte = None;
-                            self.preview_loaded_frame = 0;
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-                            let _ = self.engine(Command::DemoScene {
-                                preset: "ghibli".into(),
-                            });
+                            let _ = self.replace_project(Command::DemoScene {
+                    preset: "ghibli".into(),
+                });
                             ui.close();
                         }
                         if ui.button("Neo-Tokyo Alley (Cyberpunk)").clicked() {
-                            self.project_name = "Neo-Tokyo Alley".into();
-                            self.resolution = "3840x2160".into();
-                            self.total_frames = 24;
-                            self.current_frame = 1;
-                            self.project_w = 3840;
-                            self.project_h = 2160;
-                            self.paint = None;
-                            self.plate_rgba = None;
-                            self.matte = None;
-                            self.preview_loaded_frame = 0;
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-                            let _ = self.engine(Command::DemoScene {
-                                preset: "cyberpunk".into(),
-                            });
+                            let _ = self.replace_project(Command::DemoScene {
+                    preset: "cyberpunk".into(),
+                });
                             ui.close();
                         }
                         if ui.button("OVA Mecha Cockpit (80s)").clicked() {
-                            self.project_name = "OVA Mecha Cockpit".into();
-                            self.resolution = "1920x1080".into();
-                            self.total_frames = 24;
-                            self.current_frame = 1;
-                            self.project_w = 1920;
-                            self.project_h = 1080;
-                            self.paint = None;
-                            self.plate_rgba = None;
-                            self.matte = None;
-                            self.preview_loaded_frame = 0;
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-                            let _ = self.engine(Command::DemoScene {
-                                preset: "retro80s".into(),
-                            });
+                            let _ = self.replace_project(Command::DemoScene {
+                    preset: "retro80s".into(),
+                });
                             ui.close();
                         }
                     });
@@ -2434,6 +2647,19 @@ impl eframe::App for CelApp {
                 // 3. View Menu
                 ui.menu_button("View", |ui| {
                     if ui
+                        .checkbox(&mut self.camera_view, "Camera View (final composite, read-only)")
+                        .on_hover_text("On: the stage shows the engine render of this frame with layers, camera move, particles and post-FX. Off: the flat drawing view of the active cel.")
+                        .clicked()
+                    {
+                        self.paint_rev = self.paint_rev.wrapping_add(1);
+                        self.status_text = if self.camera_view {
+                            "Camera View on: stage shows the final composite".into()
+                        } else {
+                            "Camera View off: drawing view".into()
+                        };
+                        ui.close();
+                    }
+                    if ui
                         .checkbox(&mut self.left_sidebar_open, "Show Left Sidebar")
                         .clicked()
                     {
@@ -2561,13 +2787,10 @@ impl eframe::App for CelApp {
                         });
                         ui.close();
                     }
-                    if ui.button("Insert Vector Tape Guide (T)").clicked() {
+                    if ui.button("Select Tape Tool").clicked() {
                         self.selected_tool = "Tape".into();
-                        let _ = self.engine(Command::VectorTapeAdd {
-                            p0: (10.0, 70.0),
-                            p1: (35.0, 90.0),
-                            p2: (60.0, 70.0),
-                        });
+                        self.status_text =
+                            "Active Tool: Tape (drag on the Stage draws a hard ink guide)".into();
                         ui.close();
                     }
                     ui.separator();
@@ -2664,11 +2887,17 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Bridge Linework (Autogap)").clicked() {
-                        let _ = self.engine(Command::AutogapBridge {
-                            max_gap_distance: None,
-                            cone_angle_deg: None,
-                        });
+                    if ui
+                        .checkbox(&mut self.autogap_enabled, "Autogap on Bucket Fills")
+                        .on_hover_text("Bridge gaps in the cel's linework before a bucket fill, so paint cannot escape through them.")
+                        .clicked()
+                    {
+                        self.status_text = if self.autogap_enabled {
+                            "Autogap on: a bucket fill first bridges gaps in the cel's linework"
+                                .into()
+                        } else {
+                            "Autogap off: a bucket fill stops only at drawn ink".into()
+                        };
                         ui.close();
                     }
                     if ui.button("Flood Fill Region Under Ink").clicked() {
@@ -2694,63 +2923,38 @@ impl eframe::App for CelApp {
 
                 // 6. Commands Menu (Algorithmic / Compute Passes)
                 ui.menu_button("Commands", |ui| {
-                    if ui.button("Synthesize 2.5D Surface Normal Map").clicked() {
-                        self.normal_map_enabled = true;
-                        let _ = self.engine(Command::NormalMapSynthesize {
-                            width: 200,
-                            height: 200,
-                            light_dir: [0.577, 0.577, 0.577],
-                            ambient: Some(0.35),
-                        });
+                    if ui
+                        .button("Toggle Rim Light on Cels (2.5D Normal Map)")
+                        .clicked()
+                    {
+                        self.cmd_rim_light();
                         ui.close();
                     }
                     if ui
-                        .button("Propagate Paint Seeds (Block Optical Flow)")
+                        .button("Lip-Sync Dialogue WAV to X-Sheet (LPC)...")
                         .clicked()
                     {
-                        let _ = self.engine(Command::OpticalFlowPropagate {
-                            seed_x: 10,
-                            seed_y: 10,
-                            shift_x: 2,
-                            shift_y: 1,
-                        });
+                        self.cmd_lip_sync();
                         ui.close();
                     }
                     if ui
-                        .button("Extract Anime Mouth Shapes (LPC Lip-Sync)")
+                        .button("Import Scan as Ink (Sauvola Binarization)...")
                         .clicked()
                     {
-                        self.lip_sync_active = true;
-                        let _ = self.engine(Command::AudioLipSync {
-                            sample_rate: Some(16000),
-                            fps: Some(self.fps),
-                            duration_sec: Some(1.0),
-                        });
+                        self.pick_peg_scan();
                         ui.close();
                     }
-                    if ui
-                        .button("Align Peg Holes (Bilinear Affine Warp)")
-                        .clicked()
-                    {
-                        let _ = self.engine(Command::PegAlign {
-                            center_x: 960.0,
-                            center_y: 540.0,
-                            angle_deg: 0.5,
-                        });
-                        ui.close();
-                    }
-                    if ui
-                        .button("Adaptive Scan Binarization (Sauvola SAT)")
-                        .clicked()
-                    {
-                        let _ = self.engine(Command::BinarizeScan {
-                            width: 200,
-                            height: 200,
-                            window_radius: None,
-                            k: None,
-                        });
-                        ui.close();
-                    }
+                    // Honest placeholders: the engine routines behind these only
+                    // run on a synthetic test canvas, not on project cels.
+                    ui.add_enabled(
+                        false,
+                        egui::Button::new("Propagate Paint Seeds (Optical Flow)"),
+                    )
+                    .on_disabled_hover_text("Not built for project cels yet.");
+                    ui.add_enabled(false, egui::Button::new("Align Peg Holes"))
+                        .on_disabled_hover_text(
+                            "Not built yet. Scans import without peg registration.",
+                        );
                     if ui
                         .button("Ingest Scanner Batch (Auto-Peg + Sauvola)...")
                         .clicked()
@@ -2770,15 +2974,8 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     ui.separator();
-                    if ui
-                        .button("Render Frame Composite (Evaluator DAG)")
-                        .clicked()
-                    {
-                        let _ = self.engine(Command::RenderFrame {
-                            frame_number: self.current_frame,
-                            format: "exr".into(),
-                            enable_normal_map: self.normal_map_enabled,
-                        });
+                    if ui.button("Render Current Frame to OpenEXR").clicked() {
+                        self.cmd_export_frame();
                         ui.close();
                     }
                     if ui.button("Index Project (BLAKE3 CAS)").clicked() {
@@ -3128,15 +3325,16 @@ impl eframe::App for CelApp {
                         });
                         ui.separator();
 
+                        let mut pending_recolor: Option<(u16, [u8; 3])> = None;
                         for s in &mut self.swatches {
                             let is_isolated = self.isolated_swatch == Some(s.index);
                             ui.group(|ui| {
                                 ui.horizontal(|ui| {
                                     let mut rgb = [s.color.r(), s.color.g(), s.color.b()];
                                     if ui.color_edit_button_srgb(&mut rgb).changed() {
+                                        // Applied to the engine palette after the loop.
                                         s.color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                                        self.status_text =
-                                            format!("Recolored swatch #{}: {}", s.index, s.name);
+                                        pending_recolor = Some((s.index, rgb));
                                     }
                                     ui.label(
                                         RichText::new(format!("{}: {}", s.index, s.name)).strong(),
@@ -3156,6 +3354,9 @@ impl eframe::App for CelApp {
                                     }
                                 });
                             });
+                        }
+                        if let Some((index, rgb)) = pending_recolor {
+                            self.set_swatch_color(index, rgb);
                         }
                     }
                 });
@@ -4008,8 +4209,125 @@ impl eframe::App for CelApp {
 mod ui_tests {
     use super::*;
 
+    /// The engine project is process-global, so tests that load one take turns.
+    fn engine_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn px(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * w + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    }
+
+    #[test]
+    fn camera_view_shows_exactly_what_the_engine_would_render() {
+        let _guard = engine_lock();
+        let mut app = CelApp::default();
+        app.load_rich_demo(cel_core::demos::DemoId::AlleyCat);
+        assert!(app.camera_view, "a layered demo should open in Camera View");
+        app.current_frame = 7;
+        let (rgba, w, h) = app.stage_pixels(1280, 720);
+        assert!(w <= 960 && h <= 960, "composite preview is {w}x{h}");
+        let res = app
+            .engine(Command::StageComposite {
+                frame: 7,
+                width: w,
+                height: h,
+            })
+            .unwrap_or_default();
+        let words =
+            cel_tlv::rle_decode_u32(res["rgba_rle"].as_str().unwrap_or(""), (w * h) as usize)
+                .unwrap_or_default();
+        let expected: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        assert_eq!(rgba.len(), expected.len());
+        assert!(rgba == expected, "stage differs from the engine composite");
+    }
+
+    #[test]
+    fn drawing_view_uses_the_project_palette_on_paper() {
+        let _guard = engine_lock();
+        let mut app = CelApp::default();
+        assert!(app.replace_project(Command::ProjectNew {
+            name: "Flat".into(),
+            width: 64,
+            height: 36,
+            fps: 24.0,
+        }));
+        assert_eq!((app.project_w, app.project_h), (64, 36));
+        assert_eq!(app.project_name, "Flat");
+        assert!(app.project_blank);
+
+        // An ink line along the top; everything else is bare paper.
+        let _ = app.engine(Command::DrawStroke {
+            frame: 1,
+            x0: 0,
+            y0: 2,
+            x1: 63,
+            y1: 2,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 0,
+        });
+        app.preview_loaded_frame = 0;
+        app.load_stage_preview();
+        assert!(!app.project_blank);
+        let (rgba, w, _) = app.stage_pixels(64, 36);
+        assert_eq!(px(&rgba, w, 5, 30), [246, 243, 236], "expected paper");
+
+        // Recolour swatch 2 and fill below the line: the stage shows that colour,
+        // and the engine palette holds it too.
+        app.set_swatch_color(2, [255, 0, 0]);
+        app.autogap_enabled = false;
+        app.fill_at(0.5, 0.8);
+        let (rgba, w, _) = app.stage_pixels(64, 36);
+        assert_eq!(
+            px(&rgba, w, 32, 30),
+            [255, 0, 0],
+            "fill should use swatch 2"
+        );
+        let listed = app.engine(Command::PaletteList).unwrap_or_default();
+        let red = listed["swatches"]
+            .as_array()
+            .and_then(|s| s.iter().find(|s| s["index"] == 2))
+            .map(|s| s["color"]["r"].as_f64().unwrap_or(0.0))
+            .unwrap_or(0.0);
+        assert!(red > 0.99, "engine palette was not updated: r={red}");
+    }
+
+    #[test]
+    fn opening_a_project_reads_its_size_look_and_palette() {
+        let _guard = engine_lock();
+        let mut app = CelApp::default();
+        app.load_rich_demo(cel_core::demos::DemoId::MeadowKite);
+        let path = std::env::temp_dir()
+            .join(format!("celcraft-open-{}.celcraft", std::process::id()))
+            .display()
+            .to_string();
+        let _ = app.engine(Command::SaveProject { path: path.clone() });
+        assert!(app.replace_project(Command::ProjectNew {
+            name: "Other".into(),
+            width: 320,
+            height: 180,
+            fps: 12.0,
+        }));
+        assert_eq!(app.fx_grade, "none");
+        assert!(app.exposures.is_empty());
+
+        app.open_project_at(path.clone());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!((app.project_w, app.project_h), (1280, 720));
+        assert_eq!(app.resolution, "1280x720");
+        assert_eq!(app.fx_grade, "ghibli_pastoral");
+        assert_eq!(app.particle_kind, "dust_motes");
+        assert_eq!(app.exposures.len(), 24);
+        assert!(app.swatches.iter().any(|s| s.name == "Kite_Red"));
+        assert!(app.plate_rgba.is_some());
+    }
+
     #[test]
     fn loading_a_demo_puts_its_plate_cel_and_exposures_on_screen() {
+        let _guard = engine_lock();
         let mut app = CelApp::default();
         app.load_rich_demo(cel_core::demos::DemoId::MeadowKite);
         assert_eq!((app.project_w, app.project_h), (1280, 720));

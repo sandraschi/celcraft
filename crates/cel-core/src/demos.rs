@@ -13,9 +13,9 @@ use cel_render::{BlendMode, GradePreset, ParticleKind};
 use cel_tlv::{draw_bezier_ink, flood_fill, BezierInk, ColorRgba, TlvCanvas};
 use std::f32::consts::{PI, TAU};
 
-const MEADOW_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ghibli-meadow.png");
-const ALLEY_PLATE: &[u8] = include_bytes!("../assets/demo-plates/neotokyo-alley.png");
-const COCKPIT_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ova-cockpit.png");
+const MEADOW_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ghibli-meadow.jpg");
+const ALLEY_PLATE: &[u8] = include_bytes!("../assets/demo-plates/neotokyo-alley.jpg");
+const COCKPIT_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ova-cockpit.jpg");
 
 /// Project width every demo is authored at.
 pub const DEMO_WIDTH: u32 = 1280;
@@ -663,7 +663,7 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
             BlendMode::Normal,
             1000.0,
             0.0,
-            (8.0, -3.0, 70.0),
+            (16.0, -6.0, 70.0),
         ),
         DemoId::AlleyCat => (
             "demo:neotokyo-alley",
@@ -673,7 +673,7 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
             BlendMode::Normal,
             700.0,
             2.0,
-            (-6.0, 0.0, 90.0),
+            (-12.0, 0.0, 90.0),
         ),
         DemoId::CockpitLock => (
             "demo:ova-cockpit",
@@ -683,7 +683,7 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
             BlendMode::Normal,
             1000.0,
             0.0,
-            (0.0, 2.0, 40.0),
+            (0.0, 4.0, 40.0),
         ),
     };
 
@@ -788,9 +788,104 @@ mod tests {
     fn bundled_plates_import_by_name_without_a_file_on_disk() {
         for name in ["ghibli-meadow", "neotokyo-alley", "ova-cockpit"] {
             let plate = scene::import_plate_file(&format!("demo:{name}")).unwrap();
-            assert_eq!((plate.width, plate.height), (640, 360), "{name}");
+            assert_eq!((plate.width, plate.height), (1280, 720), "{name}");
         }
         assert!(scene::import_plate_file("demo:windmill").is_err());
+    }
+
+    fn png_bytes(img: &image::RgbaImage) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn preview_rgba(p: &Project, w: u32, h: u32) -> Vec<u8> {
+        let preview = scene::stage_preview(p, 1, w, h).unwrap();
+        let words = cel_tlv::rle_decode_u32(&preview.plate_rle.unwrap(), (w * h) as usize).unwrap();
+        words
+            .iter()
+            .flat_map(|w| [(w & 0xff) as u8, ((w >> 8) & 0xff) as u8])
+            .collect()
+    }
+
+    #[test]
+    fn plates_keep_1280_pixels_and_scale_with_filtering() {
+        let wide = image::RgbaImage::from_pixel(2000, 100, image::Rgba([9, 9, 9, 255]));
+        let plate = scene::plate_from_bytes("wide", &png_bytes(&wide)).unwrap();
+        assert_eq!((plate.width, plate.height), (1280, 64));
+
+        // A hard black|white edge enlarged 8x must pass through greys, not
+        // jump from 0 to 255 between two neighbouring pixels.
+        let mut edge = image::RgbaImage::from_pixel(8, 2, image::Rgba([0, 0, 0, 255]));
+        for y in 0..2 {
+            for x in 4..8 {
+                edge.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        let mut p = Project::new("Edge", 64, 16, 24.0);
+        p.plate = Some(scene::plate_from_bytes("edge", &png_bytes(&edge)).unwrap());
+        let rg = preview_rgba(&p, 64, 16);
+        let row: Vec<u8> = rg.chunks(2).take(64).map(|px| px[0]).collect();
+        assert_eq!((row[0], row[63]), (0, 255));
+        let greys = row.iter().filter(|v| **v > 20 && **v < 235).count();
+        assert!(greys >= 3, "edge is unfiltered: {row:?}");
+    }
+
+    #[test]
+    fn camera_pan_is_measured_in_project_pixels_at_any_render_size() {
+        // One bright column on a dark plate, panned by 8 project pixels.
+        let mut img = image::RgbaImage::from_pixel(64, 36, image::Rgba([10, 10, 10, 255]));
+        for y in 0..36 {
+            img.put_pixel(40, y, image::Rgba([250, 250, 250, 255]));
+        }
+        let mut p = Project::new("Pan", 64, 36, 24.0);
+        p.plate = Some(scene::plate_from_bytes("pan", &png_bytes(&img)).unwrap());
+        p.camera.focal_distance = 1000.0;
+        p.camera.aperture = 0.0;
+        let column = |p: &Project, w: u32, h: u32| -> f32 {
+            let rgba = scene::compose_delivery_rgba(p, 1, w, h);
+            let row = &rgba[..(w as usize) * 4];
+            let (mut sum, mut weight) = (0.0f32, 0.0f32);
+            for (x, px) in row.chunks(4).enumerate() {
+                let v = (px[0] as f32 - 10.0).max(0.0);
+                sum += v * x as f32;
+                weight += v;
+            }
+            sum / weight.max(1.0)
+        };
+        let parked_small = column(&p, 64, 36);
+        let parked_big = column(&p, 256, 144);
+        p.camera.pos_x = 16.0;
+        // The legacy plate sits at twice the focal distance, so it slides 8 px.
+        let small = parked_small - column(&p, 64, 36);
+        let big = parked_big - column(&p, 256, 144);
+        assert!((small - 8.0).abs() < 1.5, "64 wide render moved {small}");
+        assert!((big - 32.0).abs() < 3.0, "256 wide render moved {big}");
+    }
+
+    #[test]
+    fn paint_fill_with_autogap_stays_inside_an_outline_that_has_a_gap() {
+        let build = || {
+            let mut p = Project::new("Gap", 100, 100, 24.0);
+            let mut c = TlvCanvas::new(100, 100);
+            c.draw_line(10, 10, 30, 10, 1, 255);
+            c.draw_line(35, 10, 60, 10, 1, 255);
+            c.draw_line(60, 10, 60, 60, 1, 255);
+            c.draw_line(10, 60, 60, 60, 1, 255);
+            c.draw_line(10, 10, 10, 60, 1, 255);
+            p.canvases.insert("paint_1".into(), c);
+            p
+        };
+        let mut leaky = build();
+        let leaked = scene::paint_fill(&mut leaky, 1, 20, 20, 2, false).unwrap();
+        assert!(leaked > 5000, "expected the fill to escape, got {leaked}");
+
+        let mut sealed = build();
+        let filled = scene::paint_fill(&mut sealed, 1, 20, 20, 2, true).unwrap();
+        assert!(
+            (2000..2600).contains(&filled),
+            "autogap fill should cover the 49x49 box, got {filled}"
+        );
     }
 
     #[test]

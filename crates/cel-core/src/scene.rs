@@ -7,7 +7,11 @@ use cel_tlv::fill::flood_fill;
 use cel_tlv::{rle_decode_u32, rle_encode_packed, rle_encode_u32, PackedPixel, TlvCanvas};
 
 /// Longest edge used when a plate is stored in the project.
-pub const PLATE_MAX_EDGE: u32 = 640;
+///
+/// 1280 keeps a 720p plate at full size and a 1080p render at 1.5x. The plate
+/// travels inside every project JSON (save and undo snapshot), which is what
+/// stops this from being the source resolution.
+pub const PLATE_MAX_EDGE: u32 = 1280;
 
 /// Which canvas a timeline frame should show for the given X-sheet column.
 pub fn cel_key_for_column(project: &Project, column: &str, frame: u32) -> String {
@@ -82,6 +86,7 @@ pub fn paint_fill(
     x: u32,
     y: u32,
     paint_style: u16,
+    use_autogap: bool,
 ) -> Result<usize, String> {
     let key = cel_key(project, frame);
     let (w, h) = (project.width.max(1), project.height.max(1));
@@ -89,6 +94,16 @@ pub fn paint_fill(
         .canvases
         .entry(key)
         .or_insert_with(|| TlvCanvas::new(w, h));
+    if use_autogap {
+        // Bridge open line ends on this cel first, then fill against the bridges.
+        let mut mask = cel_tlv::BarrierMask::new(canvas.width(), canvas.height());
+        let _ = cel_tlv::generate_autogap_barriers(
+            canvas,
+            &cel_tlv::AutogapConfig::default(),
+            &mut mask,
+        );
+        return flood_fill(canvas, x, y, paint_style, Some(&mask)).map_err(|e| e.to_string());
+    }
     flood_fill(canvas, x, y, paint_style, None).map_err(|e| e.to_string())
 }
 
@@ -352,6 +367,19 @@ pub fn active_shot(project: &Project) -> Option<&crate::project::Shot> {
         .or_else(|| project.shots.first())
 }
 
+/// True when the camera leaves its rest pose on any frame of the timeline,
+/// whether through the static rig or through keyframes.
+pub fn camera_moves(project: &Project) -> bool {
+    let last = project
+        .camera_keyframes
+        .iter()
+        .map(|k| k.frame)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    (1..=last).any(|frame| camera_displaces(&project.camera_at(frame)))
+}
+
 /// True when pan or dolly should resample the plate and the cel.
 pub fn camera_displaces(camera: &cel_render::MultiplaneCamera) -> bool {
     camera.pos_x.abs() > 0.01 || camera.pos_y.abs() > 0.01 || camera.pos_z.abs() > 0.01
@@ -407,17 +435,47 @@ fn scale_plate(plate: &Plate, dw: u32, dh: u32) -> Result<String, String> {
     let sh = plate.height.max(1);
     let dw = dw.max(1);
     let dh = dh.max(1);
+    if sw == dw && sh == dh {
+        return Ok(plate.rle.clone());
+    }
+    // Bilinear, sampled at pixel centres. Nearest-neighbour made every
+    // enlarged plate blocky and every reduced one shimmer.
+    let texel = |x: u32, y: u32| -> [f32; 4] {
+        let idx = (y as usize)
+            .saturating_mul(sw as usize)
+            .saturating_add(x as usize);
+        let w = src.get(idx).copied().unwrap_or(0);
+        [
+            (w & 0xff) as f32,
+            ((w >> 8) & 0xff) as f32,
+            ((w >> 16) & 0xff) as f32,
+            ((w >> 24) & 0xff) as f32,
+        ]
+    };
+    let x_ratio = sw as f32 / dw as f32;
+    let y_ratio = sh as f32 / dh as f32;
+    let max_x = sw.saturating_sub(1);
+    let max_y = sh.saturating_sub(1);
     let mut words = Vec::with_capacity((dw as usize).saturating_mul(dh as usize));
     for y in 0..dh {
+        let fy = ((y as f32 + 0.5) * y_ratio - 0.5).clamp(0.0, max_y as f32);
+        let y0 = fy.floor() as u32;
+        let y1 = y0.saturating_add(1).min(max_y);
+        let ty = fy - y0 as f32;
         for x in 0..dw {
-            let sx = ((x as u64).saturating_mul(sw as u64) / dw as u64) as u32;
-            let sy = ((y as u64).saturating_mul(sh as u64) / dh as u64) as u32;
-            let sx = sx.min(sw.saturating_sub(1));
-            let sy = sy.min(sh.saturating_sub(1));
-            let idx = (sy as usize)
-                .saturating_mul(sw as usize)
-                .saturating_add(sx as usize);
-            words.push(src.get(idx).copied().unwrap_or(0));
+            let fx = ((x as f32 + 0.5) * x_ratio - 0.5).clamp(0.0, max_x as f32);
+            let x0 = fx.floor() as u32;
+            let x1 = x0.saturating_add(1).min(max_x);
+            let tx = fx - x0 as f32;
+            let (a, b, c, d) = (texel(x0, y0), texel(x1, y0), texel(x0, y1), texel(x1, y1));
+            let mut word = 0u32;
+            for ch in 0..4 {
+                let top = a[ch] + (b[ch] - a[ch]) * tx;
+                let bottom = c[ch] + (d[ch] - c[ch]) * tx;
+                let v = (top + (bottom - top) * ty).round().clamp(0.0, 255.0) as u32;
+                word |= v << (8 * ch as u32);
+            }
+            words.push(word);
         }
     }
     Ok(rle_encode_u32(&words))
@@ -520,7 +578,11 @@ fn delivery_base(project: &Project, frame: u32, width: u32, height: u32) -> Vec<
 pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: u32) -> Vec<u8> {
     let width = width.max(1);
     let height = height.max(1);
-    let cam = project.camera_at(frame);
+    // Camera pan is authored in project pixels; convert it to this render's
+    // pixels so a move covers the same share of the frame at any output size.
+    let mut cam = project.camera_at(frame);
+    cam.pos_x *= width as f32 / project.width.max(1) as f32;
+    cam.pos_y *= height as f32 / project.height.max(1) as f32;
     let mut rgba = delivery_base(project, frame, width, height);
 
     if !project.layers.is_empty() {

@@ -680,10 +680,18 @@ enum Cmd {
         y: u32,
         #[arg(long, default_value_t = 2)]
         paint_style: u16,
+        /// Bridge gaps in the linework first so the fill cannot escape
+        #[arg(long)]
+        use_autogap: bool,
         #[arg(long)]
         json: bool,
     },
-    /// Import a PNG as the shot background plate
+    /// Summarise the active project (size, timeline, camera, post-FX, layers)
+    ProjectInfo {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import an image (PNG, JPEG, BMP, TIFF, WebP) as the shot background plate
     ImportPlate {
         #[arg(long)]
         path: String,
@@ -1694,6 +1702,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             x,
             y,
             paint_style,
+            use_autogap,
             json,
         } => {
             let res = rt().block_on(dispatch(Command::PaintFill {
@@ -1701,7 +1710,12 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 x,
                 y,
                 paint_style,
+                use_autogap,
             }));
+            print_output(&res, json);
+        }
+        Cmd::ProjectInfo { json } => {
+            let res = rt().block_on(dispatch(Command::ProjectInfo));
             print_output(&res, json);
         }
         Cmd::ImportPlate { path, json } => {

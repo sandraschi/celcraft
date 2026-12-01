@@ -232,7 +232,7 @@ fn tools() -> &'static [Tool] {
             name: "cel_list_demos",
             description: "List the bundled studio demos with slug, title and what each one contains.",
             schema: || obj(json!({}), &[]),
-            build: |_a| Ok(Command::ListDemos),
+            build: |_| Ok(Command::ListDemos),
         },
         Tool {
             name: "cel_autogap_bridge",
@@ -1106,14 +1106,22 @@ fn tools() -> &'static [Tool] {
                 "frame": { "type": "integer", "description": "Timeline frame to fill" },
                 "x": { "type": "integer", "description": "Seed X in project pixels" },
                 "y": { "type": "integer", "description": "Seed Y in project pixels" },
-                "paint_style": { "type": "integer", "description": "Palette paint index (default 2)" }
+                "paint_style": { "type": "integer", "description": "Palette paint index (default 2)" },
+                "use_autogap": { "type": "boolean", "description": "Bridge gaps in the linework first so the fill cannot escape (default false)" }
             }), &["frame", "x", "y"]),
             build: |a| Ok(Command::PaintFill {
                 frame: req_u32(a, "frame")?,
                 x: req_u32(a, "x")?,
                 y: req_u32(a, "y")?,
                 paint_style: req_u32(a, "paint_style").unwrap_or(2) as u16,
+                use_autogap: a.get("use_autogap").and_then(|v| v.as_bool()).unwrap_or(false),
             }),
+        },
+        Tool {
+            name: "cel_project_info",
+            description: "Summarise the active project without its pixels: name, size, fps, timeline length, columns, camera, post-FX, particles, layer count and whether it is blank.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::ProjectInfo),
         },
         Tool {
             name: "cel_import_plate",

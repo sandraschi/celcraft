@@ -75,6 +75,12 @@ pub enum Command {
     LoadDemo { demo: String },
     /// List the bundled studio demos with their slugs and descriptions.
     ListDemos,
+    /// Summarise the active project without its pixels: name, size, timeline,
+    /// columns, camera, post-FX, particles, layer count and whether it is blank.
+    ProjectInfo,
+    /// Composite `frame` exactly as delivery does (layers, camera, particles,
+    /// post-FX) at `width` x `height` and return it as RLE `u32` RGBA words.
+    StageComposite { frame: u32, width: u32, height: u32 },
     /// Run directional autogap detection to bridge line art gaps.
     AutogapBridge {
         max_gap_distance: Option<f32>,
@@ -402,6 +408,9 @@ pub enum Command {
         x: u32,
         y: u32,
         paint_style: u16,
+        /// Bridge gaps in the linework first so the fill cannot escape through them.
+        #[serde(default)]
+        use_autogap: bool,
     },
     /// Import a PNG plate as the shot background. Resampled to a 640px long edge.
     ImportPlate { path: String },
@@ -472,7 +481,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             "status": "ok",
             "app": "celcraft",
             "version": env!("CARGO_PKG_VERSION"),
-            "tier": "Tier 10: Drawing room and timeline composite (brush/eraser/picker, parallax/bokeh, audio seek, multi-shot)",
+            "tier": "Tier 17: ink and paint, X-sheet, layered multiplane composite with camera keyframes, post-FX and particles, storyboard and batch render",
             "engine": "cel-tlv (dual-channel 32-bit packed raster)",
             "crates": [
                 "cel-core",
@@ -1158,7 +1167,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             let (source, parallax, bokeh, dialogue) = with_project(|project| {
                 (
                     scene::delivery_source(project, 1),
-                    scene::camera_displaces(&project.camera),
+                    scene::camera_moves(project),
                     if project.camera.aperture > 0.5 {
                         "cpu"
                     } else {
@@ -2388,15 +2397,71 @@ pub async fn dispatch(cmd: Command) -> Value {
             x,
             y,
             paint_style,
-        } => with_project(|p| match scene::paint_fill(p, frame, x, y, paint_style) {
-            Ok(filled) => json!({
+            use_autogap,
+        } => with_project(
+            |p| match scene::paint_fill(p, frame, x, y, paint_style, use_autogap) {
+                Ok(filled) => json!({
+                    "status": "ok",
+                    "frame": frame,
+                    "canvas_key": scene::cel_key(p, frame),
+                    "pixels_filled": filled,
+                    "paint_style": paint_style,
+                    "autogap": use_autogap
+                }),
+                Err(e) => json!({ "status": "error", "error": e }),
+            },
+        ),
+        Command::ProjectInfo => with_project(|p| {
+            scene::ensure_shot(p);
+            let columns: Vec<&str> = p.xsheet.columns.iter().map(|c| c.name.as_str()).collect();
+            let layers: Vec<&str> = p.layers.iter().map(|l| l.name.as_str()).collect();
+            json!({
                 "status": "ok",
-                "frame": frame,
-                "canvas_key": format!("paint_{frame}"),
-                "pixels_filled": filled,
-                "paint_style": paint_style
-            }),
-            Err(e) => json!({ "status": "error", "error": e }),
+                "name": p.name,
+                "width": p.width,
+                "height": p.height,
+                "fps": p.fps,
+                "total_frames": p.xsheet.total_frames,
+                "columns": columns,
+                "drawings": p.canvases.len(),
+                "blank": scene::is_blank(p),
+                "has_plate": scene::background_plate(p).is_some(),
+                "layer_count": p.layers.len(),
+                "layers": layers,
+                "camera": p.camera,
+                "camera_keyframes": p.camera_keyframes.len(),
+                "camera_moves": scene::camera_moves(p),
+                "post_fx": p.post_fx,
+                "particles": p.particles,
+                "palette_swatches": p.palette.len(),
+                "shots": p.shots.len(),
+                "active_shot": p.active_shot,
+                "dialogue_path": p.dialogue_path
+            })
+        }),
+        Command::StageComposite {
+            frame,
+            width,
+            height,
+        } => with_project(|p| {
+            let width = width.clamp(1, 4096);
+            let height = height.clamp(1, 4096);
+            let rgba = scene::compose_delivery_rgba(p, frame.max(1), width, height);
+            let words: Vec<u32> = rgba
+                .chunks(4)
+                .map(|px| {
+                    let byte = |i: usize| px.get(i).copied().unwrap_or(0);
+                    u32::from_le_bytes([byte(0), byte(1), byte(2), byte(3)])
+                })
+                .collect();
+            json!({
+                "status": "ok",
+                "frame": frame.max(1),
+                "width": width,
+                "height": height,
+                "source": scene::delivery_source(p, frame.max(1)),
+                "rgba_rle": cel_tlv::rle_encode_u32(&words)
+            })
         }),
         Command::ImportPlate { path } => match scene::import_plate_file(&path) {
             Ok(plate) => with_project(|p| {
@@ -2426,6 +2491,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "width": width.max(1),
                 "height": height.max(1),
                 "cel_key": preview.cel_key,
+                "blank": scene::is_blank(p),
                 "shot": preview.shot,
                 "paint_rle": preview.paint_rle,
                 "plate_rle": preview.plate_rle,
@@ -2534,7 +2600,7 @@ mod tests {
         let res = dispatch(Command::Status).await;
         assert_eq!(res["status"], "ok");
         assert_eq!(res["version"], env!("CARGO_PKG_VERSION"));
-        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 10"));
+        assert!(res["tier"].as_str().unwrap_or("").starts_with("Tier 17"));
     }
 
     #[tokio::test]
@@ -2572,11 +2638,59 @@ mod tests {
         assert_eq!(layers["count"], 2);
         assert_eq!(layers["layers"][0]["kind"], "plate");
 
+        // What the workstation mirrors into its controls.
+        let info = dispatch(Command::ProjectInfo).await;
+        assert_eq!(info["status"], "ok", "{info}");
+        assert_eq!(info["name"], "Neon Alley Cat");
+        assert_eq!(info["width"], 1280);
+        assert_eq!(info["height"], 720);
+        assert_eq!(info["total_frames"], 24);
+        assert_eq!(info["blank"], false);
+        assert_eq!(info["layer_count"], 2);
+        assert_eq!(info["post_fx"]["grade_preset"], "cyberpunk_neon");
+        assert_eq!(info["particles"]["kind"], "rain");
+        assert_eq!(info["camera_keyframes"], 3);
+        assert!(info["columns"]
+            .as_array()
+            .map(|c| c.iter().any(|n| n == "Col_A"))
+            .unwrap_or(false));
+
+        // The stage composite is the delivery frame, not a simplified stand-in.
+        let composite = dispatch(Command::StageComposite {
+            frame: 5,
+            width: 64,
+            height: 36,
+        })
+        .await;
+        assert_eq!(composite["status"], "ok", "{composite}");
+        let words =
+            cel_tlv::rle_decode_u32(composite["rgba_rle"].as_str().unwrap_or(""), 64 * 36).unwrap();
+        let expected = with_project(|p| scene::compose_delivery_rgba(p, 5, 64, 36));
+        let got: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        assert_eq!(got, expected);
+
+        // A keyframed camera move is reported as parallax.
+        let dir = std::env::temp_dir().join(format!("celcraft-demo-report-{}", std::process::id()));
+        let rendered = dispatch(Command::RenderAnimation {
+            width: 32,
+            height: 18,
+            frame_count: 2,
+            fps: 24.0,
+            output_dir: dir.display().to_string(),
+        })
+        .await;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(rendered["status"], "ok", "{rendered}");
+        assert_eq!(rendered["parallax_applied"], true);
+        assert_eq!(rendered["source"], "layers");
+
         // Leave the default project behind for the tests that follow.
         let _ = dispatch(Command::DemoScene {
             preset: "ghibli".into(),
         })
         .await;
+        let blank = dispatch(Command::ProjectInfo).await;
+        assert_eq!(blank["blank"], true);
     }
 
     #[tokio::test]
@@ -2949,6 +3063,7 @@ mod tests {
             x: 4,
             y: 8,
             paint_style: 2,
+            use_autogap: false,
         })
         .await;
         assert_eq!(filled["status"], "ok");
@@ -3450,6 +3565,7 @@ mod tests {
             x: 24,
             y: 24,
             paint_style: 3,
+            use_autogap: false,
         })
         .await;
         let shadow = dispatch(Command::AutoCelShadow {
