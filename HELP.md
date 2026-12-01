@@ -17,13 +17,13 @@ CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** contai
 
 ## 2. Get Started (5-Step First-Run Tour)
 
-**Fastest look:** open the **Demos** tab and press **Load & Play Demo** on Meadow Kite, Neon Alley Cat or Cockpit Target Lock. Each loads a complete project you can scrub, repaint and render: a background plate, a 12-drawing cel on twos on its own layer, camera keyframes, post-FX and particles.
+**Fastest look:** open the **Demos** tab and press **Load & Play Demo** on Meadow Kite, Neon Alley Cat or Cockpit Target Lock. Each loads a complete project you can scrub, repaint and render: a background plate, a cel on twos on its own layer (24 drawings, two seconds for Meadow Kite; 12 drawings, one second for the other two), camera keyframes, post-FX and particles.
 
 1. **Launch with Demo State**: Open `cel-ui` (or run `cargo run -p cel-ui`). CelCraft boots in ~72 ms with a 24-frame, 1920x1080 @ 24 fps workspace, default ink/paint palette, and pastoral meadow background.
 2. **Create or Seed a Project**: Use **File -> New... (`Ctrl+N`)** for a blank project, or **File -> Seed Preset** (`Pastoral`, `Neo-Tokyo Alley`, `OVA Mecha Cockpit`) to load a deterministic production scene.
 3. **Ink & Paint on the Stage**: Select **Pen** (or right-click / stylus button for the Radial HUD) to draw 1-pixel ink contours onto the stage. Switch to **Bucket** to flood-fill enclosed regions with the active Palette Studio swatch.
 4. **Time Exposures in the X-Sheet**: Click any cell in the Exposure Sheet (`Col_A`, `Dialogue`, etc.) and press **`K`** (Keyframe), **`H`** (Toggle Hold), **`+`/`-`** (Extend/Reduce hold), or **`Delete`** (Clear). Press **Play** to scrub at project fps.
-5. **Render & Export**: Use **File -> Export OpenEXR 16F** or **File -> Export ProRes 4444**, or press **`Ctrl+E`** to render a full PNG/MP4/GIF animation sequence to `demo-output/ui-render`.
+5. **Render & Export**: Use **File -> Export OpenEXR 16F** or **File -> Export ProRes 4444**, or press **`Ctrl+E`** to render a full PNG/MP4/GIF animation sequence to `Documents\CelCraft\render` (EXR frames and the ProRes master also go under `Documents\CelCraft`). The CLI writes wherever `--out` / `--path` points.
 
 ---
 
@@ -56,7 +56,7 @@ cel-mcp status --json
 # Seed a preset, draw ink, fill paint, and save
 cel-mcp demo-scene --preset pastoral --json
 
-# Bundled demos: a painted plate + a 12-drawing cel on twos, with camera and post-FX
+# Bundled demos: a painted plate + an ink-and-paint cel on twos, with camera and post-FX
 cel-mcp list-demos --json
 cel-mcp load-demo --demo alley-cat --save demo-output/alley-cat.celcraft --json
 cel-mcp render-animation --demo cockpit-lock --out demo-output/demos/cockpit-lock --json

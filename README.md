@@ -29,7 +29,7 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 
 | Area | State |
 | :--- | :--- |
-| Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (86 workspace tests), zero unsafe |
+| Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (117 workspace tests on 2026-12-01), zero unsafe |
 | CLI (`cel-mcp <cmd> --json`) and MCP stdio server (76 tools) | **Implemented**; commands run engine code and return JSON |
 | `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
 | Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
@@ -42,7 +42,7 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 
 ### See a real animation now
 
-Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 1280x720 background plate, a 12-drawing ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
+Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 1280x720 background plate, an ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. Meadow Kite is a two-second loop (24 drawings): an ornate kite with a sunburst medallion, studded border, finials, streamers and a bowed tail climbs on a gust, stalls, drops and is hauled back up. Neon Alley Cat and Cockpit Target Lock are one-second loops (12 drawings). In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
 
 ```powershell
 just demos       # all three -> demo-output/demos/<name>/frame_*.png + animation.mp4 + animation.gif
@@ -206,7 +206,7 @@ Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github
 
 ## Screenshots
 
-Window captures from 2026-12-01 (the v2.5.0 code; the welcome screen was captured just before the version bump and still reads 2.4.0), Meadow Kite and Neon Alley Cat demos loaded.
+Window captures from 2026-12-01. The welcome screen and both Meadow Kite shots are from the build after v2.5.0 (ornate kite, two-second loop); the Neon Alley Cat shot is from v2.5.0.
 
 ![Workstation, dark skin, Meadow Kite demo](docs/images/workstation-dark-meadow-kite.png)
 

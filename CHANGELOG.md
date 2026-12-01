@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Four workstation actions still wrote into `demo-output/` in the working directory** after v2.5.0 moved state and exports to per-user folders: Commands, Render Animation (to `demo-output/ui-render`), both Export EXR entries and the ProRes export in the Commands menu. They now use `Documents/CelCraft` like the File menu. A test fails if a workstation source names `demo-output/` for output again.
+
+### Docs
+- README and HELP describe the per-demo loop length and the ornate kite, HELP gives the real render folder, the README test count is current (117). The welcome and Meadow Kite screenshots are retaken with the new kite and read v2.5.0.
+
 ### Changed
 - **Meadow Kite: an ornate kite.** The sail was four flat red and gold triangles. It now has bowed edges, a deep teal border band with gold studs, a teal halo round an ivory sunburst medallion (eight red petals, gold heart), alternating red and gold panels, gold finials on the three upper corners with red streamers blown clear of the sail, and a longer tail with five painted bow-ties in red, gold and teal. Teal, teal shade and ivory are added to the demo palette (10 swatches). Everything is still inked and flood-filled through the same `cel-tlv` calls the workstation uses; a test checks the four colours and that the kite has at least 30 separately painted regions.
 - **Meadow Kite: the kite flies instead of bobbing.** It moved 44 px up and down on a plain sine with a 0.24 rad roll. It now climbs on a gust, hangs, drops about 200 px toward the meadow and is hauled back up, drifts 170 px sideways and rolls 0.7 rad; the tail whips harder and the line swings with the kite. `kite_pose` is split out and a test pins the travel, the roll, the uneven steps and that the kite stays in frame. The loop is now 24 drawings on twos, two seconds (48 frames), so the flight reads as wind rather than a twitch; the camera push-in turns round at the halfway mark. Neon Alley Cat and Cockpit Target Lock stay at 12 drawings, one second, because their blink, ear flick and target lock are keyed to drawing numbers. Loop length is per demo now (`DemoId::drawings()` / `frames()`); the global `DEMO_DRAWINGS` and `DEMO_FRAMES` constants are gone.
