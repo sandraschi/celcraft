@@ -292,6 +292,15 @@ impl SkinPalette {
         vis.widgets.noninteractive.bg_stroke = Stroke::new(1.0, pal.card_border);
         vis.widgets.inactive.bg_stroke = Stroke::new(1.0, pal.card_border);
         vis.override_text_color = Some(pal.text_primary);
+        if skin.is_light() {
+            // egui's light slider rail and checkbox fill are near white: invisible on
+            // a white panel. Give them a visible mid grey and a dark outline.
+            let rail = Color32::from_rgb(168, 178, 194);
+            vis.widgets.inactive.bg_fill = rail;
+            vis.widgets.hovered.bg_fill = Color32::from_rgb(140, 152, 170);
+            vis.widgets.active.bg_fill = Color32::from_rgb(120, 132, 152);
+            vis.widgets.inactive.fg_stroke = Stroke::new(1.2, Color32::from_rgb(30, 34, 42));
+        }
         vis.selection.bg_fill = pal.accent.linear_multiply(0.35);
         ctx.set_visuals(vis);
 
@@ -656,9 +665,101 @@ pub fn paint_backdrop(
     }
 }
 
+fn channel_luminance(c: u8) -> f32 {
+    let v = f32::from(c) / 255.0;
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn luminance(c: Color32) -> f32 {
+    0.2126 * channel_luminance(c.r())
+        + 0.7152 * channel_luminance(c.g())
+        + 0.0722 * channel_luminance(c.b())
+}
+
+/// WCAG contrast ratio between two opaque colours (1.0 to 21.0).
+pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Text needs at least this contrast against its panel (WCAG AAA for body text).
+/// 4.5 was tried first and still looked washed out in the light skin.
+pub const MIN_TEXT_CONTRAST: f32 = 7.0;
+
+/// `fg` unchanged when it already reads on `bg`; otherwise the same hue pushed
+/// toward black (light panel) or white (dark panel) until it does.
+pub fn legible_on(bg: Color32, fg: Color32) -> Color32 {
+    if contrast_ratio(bg, fg) >= MIN_TEXT_CONTRAST {
+        return fg;
+    }
+    let target: f32 = if luminance(bg) > 0.4 { 0.0 } else { 255.0 };
+    let mut out = fg;
+    for step in 1..=20_u8 {
+        let t = f32::from(step) / 20.0;
+        let mix = |c: u8| -> u8 {
+            let v = f32::from(c) + (target - f32::from(c)) * t;
+            v.round().clamp(0.0, 255.0) as u8
+        };
+        out = Color32::from_rgb(mix(fg.r()), mix(fg.g()), mix(fg.b()));
+        if contrast_ratio(bg, out) >= MIN_TEXT_CONTRAST {
+            break;
+        }
+    }
+    out
+}
+
+/// Accent text colour made readable on the current skin's panel.
+pub fn legible(ui: &egui::Ui, fg: Color32) -> Color32 {
+    let panel = ui.visuals().panel_fill;
+    // A light panel is judged as pure white: cards and backdrops on it are lighter
+    // than the panel fill itself.
+    let bg = if luminance(panel) > 0.4 {
+        Color32::WHITE
+    } else {
+        panel
+    };
+    legible_on(bg, fg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pale_accents_are_darkened_until_they_read_on_the_light_panel() {
+        let bg = SkinPalette::for_skin(SkinId::DaylightStudio).panel_bg;
+        for (r, g, b) in [
+            (0, 215, 235),
+            (255, 200, 110),
+            (255, 185, 210),
+            (170, 180, 195),
+            (100, 220, 255),
+            (255, 215, 0),
+        ] {
+            let raw = Color32::from_rgb(r, g, b);
+            assert!(
+                contrast_ratio(bg, raw) < MIN_TEXT_CONTRAST,
+                "{raw:?} is not a pale case"
+            );
+            let fixed = legible_on(bg, raw);
+            assert!(
+                contrast_ratio(bg, fixed) >= MIN_TEXT_CONTRAST,
+                "{raw:?} became {fixed:?}, contrast {}",
+                contrast_ratio(bg, fixed)
+            );
+        }
+    }
+
+    #[test]
+    fn accents_that_already_read_on_a_dark_panel_are_left_alone() {
+        let bg = SkinPalette::for_skin(SkinId::BaroqueGold).panel_bg;
+        let cyan = Color32::from_rgb(0, 215, 235);
+        assert_eq!(legible_on(bg, cyan), cyan);
+    }
 
     #[test]
     fn canonical_nine_skins_and_seven_backdrops_are_valid() {
@@ -670,5 +771,25 @@ mod tests {
         );
         let day = SkinPalette::for_skin(SkinId::DaylightStudio);
         assert_eq!(day.text_primary, Color32::BLACK);
+    }
+
+    /// Seen in the window on 2026-12-01: pale cyan, orange and pink labels on the
+    /// white Daylight panel. Text colours must go through `legible` so the light
+    /// skin darkens them.
+    #[test]
+    fn workstation_text_colours_go_through_the_contrast_helper() {
+        for (name, src) in [
+            ("app.rs", include_str!("app.rs")),
+            ("chat_dock.rs", include_str!("chat_dock.rs")),
+        ] {
+            let needle = [".color(", "Color32::from_rgb("].concat();
+            let raw: Vec<usize> = src
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| l.contains(&needle))
+                .map(|(i, _)| i + 1)
+                .collect();
+            assert!(raw.is_empty(), "{name}: raw text colour at lines {raw:?}");
+        }
     }
 }

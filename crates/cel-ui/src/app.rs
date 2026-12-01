@@ -1837,11 +1837,12 @@ impl CelApp {
                                                 self.run_palette(cmd_name);
                                                 self.active_dialog = None;
                                             }
-                                            ui.label(
-                                                RichText::new(*cmd_desc)
-                                                    .small()
-                                                    .color(Color32::from_rgb(160, 165, 175)),
-                                            );
+                                            ui.label(RichText::new(*cmd_desc).small().color(
+                                                crate::skins::legible(
+                                                    ui,
+                                                    Color32::from_rgb(160, 165, 175),
+                                                ),
+                                            ));
                                             ui.separator();
                                         }
                                     }
@@ -1905,7 +1906,10 @@ impl CelApp {
                                     for (sc, name, cat) in &shortcuts {
                                         ui.label(
                                             RichText::new(*sc)
-                                                .color(Color32::from_rgb(0, 215, 235))
+                                                .color(crate::skins::legible(
+                                                    ui,
+                                                    Color32::from_rgb(0, 215, 235),
+                                                ))
                                                 .strong(),
                                         );
                                         ui.label(*name);
@@ -1961,7 +1965,7 @@ impl CelApp {
                                             ("5. Render & Export", "Use File -> Export OpenEXR 16F, Export ProRes 4444, or Ctrl+E to render PNG/MP4/GIF frames."),
                                         ] {
                                             ui.group(|ui| {
-                                                ui.label(RichText::new(step).strong().color(Color32::from_rgb(0, 215, 235)));
+                                                ui.label(RichText::new(step).strong().color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))));
                                                 ui.label(desc);
                                             });
                                         }
@@ -2031,7 +2035,7 @@ impl CelApp {
                                         });
                                         ui.separator();
                                         if let Some(skill) = cel_core::skills::SKILLS.get(self.selected_skill_idx) {
-                                            ui.label(RichText::new(format!("URI: {}", skill.uri)).small().color(Color32::from_rgb(0, 215, 235)));
+                                            ui.label(RichText::new(format!("URI: {}", skill.uri)).small().color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))));
                                             ui.label(RichText::new(skill.description).italics());
                                             ui.add_space(6.0);
                                             ui.code(skill.content);
@@ -2052,7 +2056,7 @@ impl CelApp {
                                         ];
                                         for (doc_name, doc_desc) in &docs {
                                             ui.group(|ui| {
-                                                ui.label(RichText::new(*doc_name).strong().color(Color32::from_rgb(0, 215, 235)));
+                                                ui.label(RichText::new(*doc_name).strong().color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))));
                                                 ui.label(RichText::new(*doc_desc).small());
                                             });
                                         }
@@ -2074,7 +2078,7 @@ impl CelApp {
                                             ("assetcraft", "Asset & texture manager. Catalogs .celcraft projects, .tlv/.tnz levels, and rendered masters."),
                                         ] {
                                             ui.group(|ui| {
-                                                ui.label(RichText::new(craft).strong().color(Color32::from_rgb(0, 215, 235)));
+                                                ui.label(RichText::new(craft).strong().color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))));
                                                 ui.label(handoff);
                                             });
                                         }
@@ -2125,7 +2129,7 @@ impl CelApp {
                                     "CelCraft v{}",
                                     env!("CARGO_PKG_VERSION")
                                 ))
-                                .color(Color32::from_rgb(0, 215, 235)),
+                                .color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))),
                             );
                             ui.label("Digital Ink-and-Paint Classical Animation Workstation in Pure Safe Rust");
                             ui.separator();
@@ -3806,7 +3810,7 @@ impl eframe::App for CelApp {
             if self.multiplane_enabled {
                 ui.group(|ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("3D Multiplane Camera:").strong().color(Color32::from_rgb(0, 215, 235)));
+                        ui.label(RichText::new("3D Multiplane Camera:").strong().color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))));
                         let mut cam_changed = false;
                         cam_changed |= ui.add(egui::Slider::new(&mut self.camera_focal_distance, 200.0..=3000.0).text("Focal Plane")).changed();
                         cam_changed |= ui.add(egui::Slider::new(&mut self.camera_aperture, 0.0..=32.0).text("Bokeh DoF")).changed();
@@ -3829,7 +3833,7 @@ impl eframe::App for CelApp {
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Post-FX:").strong().color(Color32::from_rgb(255, 200, 110)));
+                        ui.label(RichText::new("Post-FX:").strong().color(crate::skins::legible(ui, Color32::from_rgb(255, 200, 110))));
                         let mut fx_changed = false;
                         fx_changed |= ui.add(egui::Slider::new(&mut self.fx_bloom, 0.0..=1.5).text("Bloom")).changed();
                         fx_changed |= ui.add(egui::Slider::new(&mut self.fx_sun_shafts, 0.0..=1.0).text("Sun Shafts")).changed();
@@ -3860,7 +3864,7 @@ impl eframe::App for CelApp {
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Atmosphere:").strong().color(Color32::from_rgb(255, 185, 210)));
+                        ui.label(RichText::new("Atmosphere:").strong().color(crate::skins::legible(ui, Color32::from_rgb(255, 185, 210))));
                         let mut p_changed = false;
                         egui::ComboBox::from_id_salt("particle_kind_combo")
                             .selected_text(&self.particle_kind)
@@ -4031,7 +4035,7 @@ impl eframe::App for CelApp {
             if self.show_xsheet {
             ui.horizontal(|ui| {
                 ui.heading("X-Sheet (Spreadsheet Workstation)");
-                ui.label(RichText::new("Hotkeys: [↑/↓] Frame • [K] Keyframe • [H] Hold • [+] Extend • [-] Reduce • [Del] Clear").color(Color32::from_rgb(170, 180, 195)));
+                ui.label(RichText::new("Hotkeys: [↑/↓] Frame • [K] Keyframe • [H] Hold • [+] Extend • [-] Reduce • [Del] Clear").color(crate::skins::legible(ui, Color32::from_rgb(170, 180, 195))));
             });
 
             egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
@@ -4041,7 +4045,7 @@ impl eframe::App for CelApp {
                     for (c_idx, col) in self.columns.iter().enumerate() {
                         let is_active_col = c_idx == self.selected_column;
                         let text = if is_active_col {
-                            RichText::new(format!("[ {col} ]")).color(Color32::from_rgb(0, 215, 235)).strong()
+                            RichText::new(format!("[ {col} ]")).color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))).strong()
                         } else {
                             RichText::new(col).strong()
                         };
@@ -4058,7 +4062,7 @@ impl eframe::App for CelApp {
                         let is_active_frame = f == self.current_frame;
 
                         let f_text = if is_active_frame {
-                            RichText::new(format!("▶ {f:03}")).color(Color32::from_rgb(255, 215, 0)).strong()
+                            RichText::new(format!("▶ {f:03}")).color(crate::skins::legible(ui, Color32::from_rgb(255, 215, 0))).strong()
                         } else {
                             RichText::new(format!("  {f:03}"))
                         };
@@ -4079,7 +4083,7 @@ impl eframe::App for CelApp {
                                 None => ("-".into(), Color32::from_rgb(80, 85, 95)),
                             };
 
-                            let btn = ui.button(RichText::new(label).color(color));
+                            let btn = ui.button(RichText::new(label).color(crate::skins::legible(ui, color)));
                             if btn.clicked() {
                                 self.current_frame = f;
                                 self.selected_column = c_idx;
@@ -4110,7 +4114,7 @@ impl eframe::App for CelApp {
                         let ph_idx = ((f - 1) as usize) % phonemes.len();
                         let ph = phonemes[ph_idx];
                         ui.label(format!("[{ph}]"));
-                        ui.label(RichText::new(format!("Shape: {ph}")).color(Color32::from_rgb(255, 200, 100)));
+                        ui.label(RichText::new(format!("Shape: {ph}")).color(crate::skins::legible(ui, Color32::from_rgb(255, 200, 100))));
 
                         ui.end_row();
                     }

@@ -68,7 +68,8 @@ impl ChatDockState {
     pub fn ui(&mut self, ui: &mut Ui, rt: Option<&Runtime>, ctx_info: &ChatContext<'_>) {
         ui.horizontal(|ui| {
             ui.heading(
-                RichText::new("CelCraft AI Chat (Ctrl+J)").color(Color32::from_rgb(0, 215, 235)),
+                RichText::new("CelCraft AI Chat (Ctrl+J)")
+                    .color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
@@ -133,7 +134,7 @@ impl ChatDockState {
                 ctx_info.selected_tool,
             ))
             .small()
-            .color(Color32::from_rgb(160, 170, 180)),
+            .color(crate::skins::legible(ui, Color32::from_rgb(160, 170, 180))),
         );
         ui.separator();
 

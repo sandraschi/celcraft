@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Light skin: pale accent text and invisible sliders.** Seen in the window on 2026-12-01: the "3D Multiplane Camera", "Post-FX" and "Atmosphere" labels, the X-sheet hotkey line, the exposure cells and the "Shape" column used colours picked for the dark skins (pale cyan, orange, pink, light grey) and were close to unreadable on the white Daylight panel; slider rails were near white. Text colours now go through `skins::legible`, which keeps the colour on dark panels and darkens it to a 7:1 contrast on light ones. The light skin gets visible slider rails. A test fails if a raw text colour is added to `app.rs` or `chat_dock.rs`.
+
 ### Changed
 - **Preset and skin names no longer use studio, director or franchise names.** Grades are `golden_hour`, `twilight`, `pastoral`; the skin is `StarshipConsole`; the meadow plate is `pastoral-meadow`; `demo-ghibli.ps1` is `demo-pipeline.ps1`. Projects, depots and skins saved under the old names still load (serde aliases and `from_str` arms marked `// legacy-alias`). `docs/feature-names.md` has the mapping. History files are not rewritten.
 - **The workstation stopped writing into `demo-output/` in the working directory.** State goes to the per-user data folder and exports to `Documents/CelCraft` (`crates/cel-ui/src/paths.rs`, `CELCRAFT_HOME` overrides). State from older versions is still read from `demo-output/`.
