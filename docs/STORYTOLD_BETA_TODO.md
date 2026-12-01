@@ -27,7 +27,7 @@
 
 ## P0 - Hard submission blockers
 
-- [ ] **CI green on all three platforms.** See the dated handover for the result of the first runs. Until macOS and Linux are green, "cross-platform" is a claim, not a fact.
+- [x] **CI green on all three platforms.** Run 46651967092 (commit `07bc246`, 2026-12-01): `cargo xtask ci` passed all 7 steps on ubuntu-latest, macos-latest and windows-latest, 110 tests each. This proves build and headless tests; nobody has opened the window on macOS or Linux, and CI runners have no GPU, so the wgpu path is untested there.
 - [ ] **Generated background plates.** The three plates under `assets/reference/` and their three demo copies are machine-generated (fal.ai), with unrecorded prompts. `ATTRIBUTION.md` says so. If the licence standard requires original or openly licensed work, replace them with hand-painted or CC0/CC-BY plates. Not checked against the source text.
 - [ ] **Release artifacts for macOS and Linux.** `scripts/release.ps1` builds Windows only. giscraft has a `release.yml` that publishes all three; celcraft has none.
 - [ ] **AGENTS.md against RFC-0072 (`standards/app-agents.md`).** Not checked against the source text.
