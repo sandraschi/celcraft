@@ -59,7 +59,7 @@
     },
     {
       "name": "cel_demo_scene",
-      "description": "Seed a complete deterministic animation production preset (ghibli, cyberpunk, retro80s)."
+      "description": "Seed a complete deterministic animation production preset (pastoral, cyberpunk, retro80s)."
     },
     {
       "name": "cel_autogap_bridge",

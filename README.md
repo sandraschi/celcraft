@@ -19,7 +19,7 @@ Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH)
 
 **Version 2.3.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
-Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
+Designed as a modern, clean-room replacement for OpenToonz and the legacy a well-known Japanese feature studio / Toonz Harlequin toolchain.
 
 ---
 
@@ -29,7 +29,7 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 
 | Area | State |
 | :--- | :--- |
-| Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu Shinkai post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (86 workspace tests), zero unsafe |
+| Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (86 workspace tests), zero unsafe |
 | CLI (`cel-mcp <cmd> --json`) and MCP stdio server (76 tools) | **Implemented**; commands run engine code and return JSON |
 | `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
 | Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
@@ -37,8 +37,8 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 | Project files & drawing room | **Implemented (Tier 8 + Tier 9).** `.celcraft` save/open with base64 RLE canvases (legacy `pixels` arrays still open). `draw-stroke` (with brush radius), `erase-stroke`, `sample-cel`, `paint-fill`, `new-drawing`, and `import-scan` (Sauvola). |
 | Background plate, character cel & multi-shot | **Implemented (Tier 8.5 + Tier 10.5).** Plate import (`import-plate`: PNG, JPEG, BMP, TIFF, WebP) stores a plate at up to 1280px on its long edge and scales it with bilinear filtering. X-sheet hold on the active shot's character column (`Col_A` default) selects the level frame. Shots can be added, renamed, and selected (`Shot 01` default). |
 | Character cutout | **Partial.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses corner color; `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`); `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`, DirectML first). `trace-contour` writes 1-pixel ink. Click-prompted SAM is **Planned** (Tier 12). |
-| Desktop UI (`cel-ui`) | **Implemented (wired workstation).** Native-res stage (1:1 up to 1920x1080) with middle-mouse pan, `Ctrl + wheel` zoom (0.25x..8.0x), canvas rotation, `Select` marquee transform (`TransformCel`), live Shinkai Post-FX & Camera Keyframe controls, File Open / Save As / Open Recent, `.tlv` Export/Import dialogs, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, hardness, opacity, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer), Picker, Bucket, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, multi-shot controls, and real `Window` menu panel show/hide + Reset Layout. `egui_kittest` golden PNG snapshots and click-prompted SAM are **Planned**. |
-| Delivery | **Implemented (Tier 8.6 + Tier 10 + Tier 13).** PNG, EXR, and ProRes composite either the depth-sorted multi-layer Z-stack (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`) or legacy plate+cel at project resolution (black under a plate, paper under bare drawings; only a blank project renders the placeholder meadow), with keyframed camera parallax + bokeh, live GPU 2.5D normal-map character rim lighting, and wgpu Shinkai post-FX (bloom, sun shafts, color-grade presets, film grain). |
+| Desktop UI (`cel-ui`) | **Implemented (wired workstation).** Native-res stage (1:1 up to 1920x1080) with middle-mouse pan, `Ctrl + wheel` zoom (0.25x..8.0x), canvas rotation, `Select` marquee transform (`TransformCel`), live Post-FX & Camera Keyframe controls, File Open / Save As / Open Recent, `.tlv` Export/Import dialogs, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, hardness, opacity, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer), Picker, Bucket, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, multi-shot controls, and real `Window` menu panel show/hide + Reset Layout. `egui_kittest` golden PNG snapshots and click-prompted SAM are **Planned**. |
+| Delivery | **Implemented (Tier 8.6 + Tier 10 + Tier 13).** PNG, EXR, and ProRes composite either the depth-sorted multi-layer Z-stack (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`) or legacy plate+cel at project resolution (black under a plate, paper under bare drawings; only a blank project renders the placeholder meadow), with keyframed camera parallax + bokeh, live GPU 2.5D normal-map character rim lighting, and wgpu post-FX (bloom, sun shafts, color-grade presets, film grain). |
 
 ### See a real animation now
 
@@ -59,7 +59,7 @@ A blank project still renders a placeholder (a bouncing ball on a flat meadow) s
 ### See the engine run the whole pipeline
 
 ```powershell
-pwsh -NoProfile -File demo-ghibli.ps1   # 19 steps, one JSON receipt per step in demo-output/ghibli/
+pwsh -NoProfile -File demo-pipeline.ps1   # 19 steps, one JSON receipt per step in demo-output/pastoral/
 ```
 
 ---
@@ -143,7 +143,7 @@ installer/
 - **Camera View** (`View -> Camera View`): the stage shows the engine's delivery composite of the frame (layers, camera move, blend modes, particles, post-FX) at up to 960 px, read-only. Off is the flat drawing view: the active cel in the project palette over the plate. Layered projects, including the demos, open in Camera View.
 - **Pressure**: changes how solid that pixel is, not its width. Width stays 1 pixel. On Windows this applies to any tablet whose active digitizer shows up as a Windows Ink pen (`WM_POINTER` via `cel-ink`). A Pocket 3 MPP pen is one of those. A mouse, a finger, or a capacitive screen such as the Pocket 4 draws the same curve in solid ink. Tilt, barrel buttons, and hover are unread.
 - **Cutout**: File, Cut Character from Still uses the local mask. Cut Character (ISNet) uses the cached SkyTNT ONNX. Cut Character (ToonOut) uses the cached BiRefNet ONNX. The field drops back and the figure stays. Trace Character Outline writes that boundary as 1-pixel ink.
-- **Seed presets:** File, Seed Preset loads Ghibli Pastoral Meadow (`ghibli`), Neo-Tokyo Alley (`cyberpunk`), or OVA Mecha Cockpit (`retro80s`).
+- **Seed presets:** File, Seed Preset loads Pastoral Meadow (`pastoral`), Neo-Tokyo Alley (`cyberpunk`), or OVA Mecha Cockpit (`retro80s`).
 - **Menu actions and what they touch (checked against the code 2026-12-01):** Import Dialogue Audio Track, Import Scanned Peg Sheet, Ingest Scanner Batch and Lip-Sync Dialogue WAV open a file dialog and work on the project. Flood Fill Region Under Ink repeats the last bucket click. The Commands menu items that used to fire a fixed engine call on synthetic input are rewired: rim light toggles real rim lighting on cel layers, Import Scan as Ink is the Sauvola scan import, Render Current Frame writes an EXR. Two are shown disabled because the engine routines behind them only run on a test canvas, not on project cels: Propagate Paint Seeds (optical flow) and Align Peg Holes. Vector tape guides are likewise not wired to project cels; the Tape tool draws a hard ink guide. File, ProRes pipe config is metadata. File, Export EXR and Export ProRes 4444 write a preview-resolution frame or movie. `Ctrl+E` runs Render Animation into `demo-output/ui-render`. The shortcuts sheet still labels that key as an EXR/ProRes export.
 - **Play / Pause and the frame slider** drive the timeline at the project fps.
 - **Right-Click / Stylus Secondary Button**: Open Stylus Radial HUD directly under pointer for instant tool selection (Pen, Bucket, Tape, Picker, Eraser).
@@ -204,6 +204,14 @@ CelCraft implements the **Pure-Rust ArtCraft** 3-tier containment harness:
 
 Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github.com/storytold/artcraft)): one workspace, one command bus, headless-first CLI + MCP + native GUI.
 
+## Where the workstation keeps files
+
+The desktop app no longer writes into `demo-output/` next to wherever it was started. Projects, the recent list, the kanban board and the asset depot live in the per-user data folder (`%LOCALAPPDATA%\CelCraft` on Windows, `~/Library/Application Support/CelCraft` on macOS, `~/.local/share/CelCraft` on Linux; override with `CELCRAFT_HOME`). Exports (EXR, ProRes, render folders) go to `Documents/CelCraft`. State saved by older versions under `demo-output/` is still read. The CLI is unchanged: it writes where `--out` / `--path` says.
+
+## Platforms
+
+Developed and released on Windows. Linux and macOS are built and tested by CI (`.github/workflows/ci.yml`); there are no release downloads for them yet. See `docs/STORYTOLD_BETA_TODO.md` for the open items and `docs/gaps.md` for what is thin or missing.
+
 ## License
 
-MIT OR Apache-2.0
+MIT OR Apache-2.0, at your option: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE). Third-party notices are in [NOTICE](NOTICE); every bundled asset and its origin is listed in [ATTRIBUTION.md](ATTRIBUTION.md), including the three demo background plates, which are machine-generated. Names of old presets and how they map to the current ones: [docs/feature-names.md](docs/feature-names.md).

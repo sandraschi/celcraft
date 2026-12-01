@@ -11,7 +11,7 @@ Use this skill when driving CelCraft via MCP (`cel-mcp mcp`) or CLI (`cel-mcp <c
 
 - Check engine health: `cel_status`
 - Create a blank project: `cel_project_new` (`name`, `width`, `height`, `fps`)
-- Or seed a deterministic preset: `cel_demo_scene` (`preset`: `ghibli`, `cyberpunk`, or `retro80s`)
+- Or seed a deterministic preset: `cel_demo_scene` (`preset`: `pastoral`, `cyberpunk`, or `retro80s`)
 - Open an existing `.celcraft` file: `cel_open_project` (`path`)
 - Save changes at any checkpoint: `cel_save_project` (`path`)
 

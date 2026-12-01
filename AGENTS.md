@@ -17,7 +17,7 @@ Pure-Rust workspace (`crates/cel-core` L1, `crates/cel-tlv` L1, `crates/cel-dsp`
 3. No panics: workspace clippy denies unwrap/expect/panic/todo/unimplemented. Tests may `#[allow]` them locally where needed.
 4. UI actions only spawn `Command`s; desktop UI calls `cel_core::dispatch` in-process with zero network ports.
 5. Zero unsafe code: `#![forbid(unsafe_code)]` in all crates.
-6. Deterministic demo oracles: Every controller and scene provides clean offline demo presets (Ghibli, Cyberpunk, 80s OVA).
+6. Deterministic demo oracles: Every controller and scene provides clean offline demo presets (Pastoral, Cyberpunk, 80s OVA).
 7. Every bug fix ships with a regression test; update `CHANGELOG.md`.
 8. UI follows Fleet Viewport-Centric Craft Workstation pattern (Pattern 2) per `mcp-central-docs/standards/rust-artcraft/CRAFT_MENU_BAR_STANDARD.md`: Universal 8-menu top bar (`File`, `Edit`, `View`, `Insert`, `Modify`, `Commands`, `Window`, `Help`) with the standard 5-dialog Help suite. Any new view/tool requires an entry under `View` menu + representation in the sidebar/HUD + routing via `Command::dispatch`.
 
@@ -93,3 +93,16 @@ status sections and user warnings in nine repos. Full rules:
   (15 or more) or removes 3 or more headings. A removal Sandra asked for passes with
   `Docs-Removal-Approved: <who and why>` in the message. Enable once per clone:
   `git config core.hooksPath .githooks`. Never use `--no-verify`; if a hook blocks you, stop and ask.
+
+## Repo hygiene (Sandra's standing rules)
+
+- **LF line endings only.** Never write CRLF, in any file type. A CRLF/LF mismatch trips the commit hooks.
+- **Single trunk.** Work on `master`. No agent branches, no leftover WIP branches, no worktrees left behind. If you must branch for a risky change, merge or delete it in the same session.
+- **No em dash character** in anything you write (code, docs, commit messages). Use a hyphen or restructure.
+
+## Gate and CI
+
+- `cargo xtask ci` is the gate: fmt, clippy, test, assets (every asset file listed in `ATTRIBUTION.md`), layers, wasm, deny. `.github/workflows/ci.yml` runs the same command on Linux, macOS and Windows.
+- Names: `crates/cel-core/tests/naming.rs` fails the build if a studio, director or franchise name appears in code or current docs. A retired name that must keep loading sits on one line ending in `// legacy-alias`. See `docs/feature-names.md`.
+- Workstation files: never write under the working directory from `cel-ui`. Use `crates/cel-ui/src/paths.rs` (`data_dir`, `export_dir`).
+- Platform code: DirectML and the pen shim are Windows-only and must stay behind `cfg(windows)`; wgpu takes one backend per platform in `crates/cel-render/Cargo.toml`.

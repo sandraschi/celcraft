@@ -66,7 +66,7 @@ cd D:\Dev\repos\celcraft
 
 just gates                                  # tests (serialized) + clippy + fmt
 cargo run -p cel-mcp -- status --json       # engine status
-cargo run -p cel-mcp -- demo-scene --preset ghibli --json
+cargo run -p cel-mcp -- demo-scene --preset pastoral --json
 just demo                                   # 48 PNG frames + animation.mp4/gif
 cargo run --release -p cel-ui               # desktop workstation
 ```

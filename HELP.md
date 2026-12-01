@@ -1,7 +1,7 @@
 # CelCraft Help & Workstation Manual
 
 **Version 1.6.0** — Digital ink-and-paint and classical 2D animation workstation in pure, safe Rust.
-Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio Ghibli / Toonz Harlequin toolchain.
+Designed as a modern, clean-room replacement for OpenToonz and the legacy a well-known Japanese feature studio / Toonz Harlequin toolchain.
 
 ---
 
@@ -20,7 +20,7 @@ CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** contai
 **Fastest look:** open the **Demos** tab and press **Load & Play Demo** on Meadow Kite, Neon Alley Cat or Cockpit Target Lock. Each loads a complete project you can scrub, repaint and render: a background plate, a 12-drawing cel on twos on its own layer, camera keyframes, post-FX and particles.
 
 1. **Launch with Demo State**: Open `cel-ui` (or run `cargo run -p cel-ui`). CelCraft boots in ~72 ms with a 24-frame, 1920x1080 @ 24 fps workspace, default ink/paint palette, and pastoral meadow background.
-2. **Create or Seed a Project**: Use **File -> New... (`Ctrl+N`)** for a blank project, or **File -> Seed Preset** (`Ghibli Pastoral`, `Neo-Tokyo Alley`, `OVA Mecha Cockpit`) to load a deterministic production scene.
+2. **Create or Seed a Project**: Use **File -> New... (`Ctrl+N`)** for a blank project, or **File -> Seed Preset** (`Pastoral`, `Neo-Tokyo Alley`, `OVA Mecha Cockpit`) to load a deterministic production scene.
 3. **Ink & Paint on the Stage**: Select **Pen** (or right-click / stylus button for the Radial HUD) to draw 1-pixel ink contours onto the stage. Switch to **Bucket** to flood-fill enclosed regions with the active Palette Studio swatch.
 4. **Time Exposures in the X-Sheet**: Click any cell in the Exposure Sheet (`Col_A`, `Dialogue`, etc.) and press **`K`** (Keyframe), **`H`** (Toggle Hold), **`+`/`-`** (Extend/Reduce hold), or **`Delete`** (Clear). Press **Play** to scrub at project fps.
 5. **Render & Export**: Use **File -> Export OpenEXR 16F** or **File -> Export ProRes 4444**, or press **`Ctrl+E`** to render a full PNG/MP4/GIF animation sequence to `demo-output/ui-render`.
@@ -54,7 +54,7 @@ CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** contai
 cel-mcp status --json
 
 # Seed a preset, draw ink, fill paint, and save
-cel-mcp demo-scene --preset ghibli --json
+cel-mcp demo-scene --preset pastoral --json
 
 # Bundled demos: a painted plate + a 12-drawing cel on twos, with camera and post-FX
 cel-mcp list-demos --json
@@ -86,7 +86,7 @@ Launch `cel-mcp mcp` over stdio (JSON-RPC `2026-07-28`). Key tool groups:
 - **Audit Leaks with Isolate Swatch**: Use `Modify -> Isolate Active Swatch (Audit Mode)` or `cel_palette_isolate_swatch` to highlight a single paint index (`1..4095`) and spot pinholes or unclosed ink gaps before rendering.
 - **Non-Destructive Fill Containment**: Place quadratic Bézier guides with `cel_vector_tape_add` to close open garment/hair silhouettes without polluting the permanent ink channel.
 - **Content-Addressed Deduplication**: Run `cel_cas_index` to compute BLAKE3 hashes across all project canvases and identify identical held cels.
-- **Fast Demo Verification**: Run `just demo` or `pwsh -NoProfile -File demo-ghibli.ps1` to exercise the full 19-step pipeline with JSON receipts.
+- **Fast Demo Verification**: Run `just demo` or `pwsh -NoProfile -File demo-pipeline.ps1` to exercise the full 19-step pipeline with JSON receipts.
 - **Preview vs. Delivery Resolution**: The stage preview renders at `560x315`, while `draw-stroke` and `paint-fill` operate at full project resolution (e.g. `1920x1080`).
 
 ---

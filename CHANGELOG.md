@@ -5,6 +5,20 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Changed
+- **Preset and skin names no longer use studio, director or franchise names.** Grades are `golden_hour`, `twilight`, `pastoral`; the skin is `StarshipConsole`; the meadow plate is `pastoral-meadow`; `demo-ghibli.ps1` is `demo-pipeline.ps1`. Projects, depots and skins saved under the old names still load (serde aliases and `from_str` arms marked `// legacy-alias`). `docs/feature-names.md` has the mapping. History files are not rewritten.
+- **The workstation stopped writing into `demo-output/` in the working directory.** State goes to the per-user data folder and exports to `Documents/CelCraft` (`crates/cel-ui/src/paths.rs`, `CELCRAFT_HOME` overrides). State from older versions is still read from `demo-output/`.
+- **Platform-specific dependencies.** ONNX Runtime's DirectML provider is only requested on Windows (CPU elsewhere); wgpu takes DX12 on Windows, Metal on macOS, Vulkan on Linux.
+- `url` 2.5.8 -> 2.5.9 (RUSTSEC-2026-0592).
+
+### Added
+- `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, `ATTRIBUTION.md` (every asset file, with the generated plates named as such).
+- `xtask` (`cargo xtask ci`: fmt, clippy, test, assets, layers, wasm, deny), `deny.toml`, `rust-toolchain.toml`, `packaging/env.sh`.
+- `.github/workflows/ci.yml`: the same gate on Linux, macOS and Windows.
+- Tests: `tests/naming.rs` (banned names stay out), `grade_presets_saved_under_their_old_names_still_load`, `documented_tool_counts_match_the_server`, three `paths` tests.
+- Docs: `docs/STORYTOLD_BETA_TODO.md`, `docs/gaps.md`, `docs/target-app-parity.md`, `docs/feature-names.md`.
+
 ## [2.4.0] - 2026-12-01
 ### Fixed
 - **The five "Playable Studio Demos" were not scenes.** Each one seeded a 4-swatch palette, drew the same single Bezier arch at fixed coordinates and set a few post-FX sliders; the cards described rooftops, a train crossing, painted hills and a mecha launch that did not exist. They are replaced by three demos the engine actually builds (see Added). Rooftop and Train Crossing are gone because there is no plate for them.

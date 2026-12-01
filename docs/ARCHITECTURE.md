@@ -135,7 +135,7 @@ All capabilities execute through the `Command` enum:
 - `Command::XSheetGet` $\to$ Returns exposure matrix slice.
 - `Command::XSheetSetCell` $\to$ Modifies a cell's level and frame index.
 - `Command::CanvasInfo` $\to$ Inspects dual-channel buffer dimensions and active styles.
-- `Command::DemoScene` $\to$ Seeds deterministic production presets (Ghibli, Cyberpunk, 80s OVA).
+- `Command::DemoScene` $\to$ Seeds deterministic production presets (Pastoral, Cyberpunk, 80s OVA).
 
 Dispatched via:
 ```rust
