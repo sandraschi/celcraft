@@ -30,7 +30,7 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 | Area | State |
 | :--- | :--- |
 | Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu Shinkai post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (86 workspace tests), zero unsafe |
-| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (73 tools) | **Implemented**; commands run engine code and return JSON |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (75 tools) | **Implemented**; commands run engine code and return JSON |
 | `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
 | Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
 | `render-frame` | **Partial (metadata only).** Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
@@ -38,16 +38,23 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 | Background plate, character cel & multi-shot | **Implemented (Tier 8.5 + Tier 10.5).** PNG import (`import-plate`) stores a plate at 640px long edge. X-sheet hold on the active shot's character column (`Col_A` default) selects the level frame. Shots can be added, renamed, and selected (`Shot 01` default). |
 | Character cutout | **Partial.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses corner color; `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`); `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`, DirectML first). `trace-contour` writes 1-pixel ink. Click-prompted SAM is **Planned** (Tier 12). |
 | Desktop UI (`cel-ui`) | **Implemented (wired workstation).** Native-res stage (1:1 up to 1920x1080) with middle-mouse pan, `Ctrl + wheel` zoom (0.25x..8.0x), canvas rotation, `Select` marquee transform (`TransformCel`), live Shinkai Post-FX & Camera Keyframe controls, File Open / Save As / Open Recent, `.tlv` Export/Import dialogs, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, hardness, opacity, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer), Picker, Bucket, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, multi-shot controls, and real `Window` menu panel show/hide + Reset Layout. `egui_kittest` golden PNG snapshots and click-prompted SAM are **Planned**. |
-| Delivery | **Implemented (Tier 8.6 + Tier 10 + Tier 13).** PNG, EXR, and ProRes composite either the depth-sorted multi-layer Z-stack (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`) or legacy plate+cel over meadow at project resolution, with keyframed camera parallax + bokeh, live GPU 2.5D normal-map character rim lighting, and wgpu Shinkai post-FX (bloom, sun shafts, color-grade presets, film grain). |
+| Delivery | **Implemented (Tier 8.6 + Tier 10 + Tier 13).** PNG, EXR, and ProRes composite either the depth-sorted multi-layer Z-stack (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`) or legacy plate+cel at project resolution (black under a plate, paper under bare drawings; only a blank project renders the placeholder meadow), with keyframed camera parallax + bokeh, live GPU 2.5D normal-map character rim lighting, and wgpu Shinkai post-FX (bloom, sun shafts, color-grade presets, film grain). |
 
 ### See a real animation now
 
-No external art assets required. Needs `ffmpeg` on `PATH`:
+Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 640x360 background plate, a 12-drawing ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
 
 ```powershell
-just demo        # 48 frames -> demo-output/ghibli-animation/*.png + animation.mp4 + animation.gif
-just demo-open   # plays the MP4
+just demos       # all three -> demo-output/demos/<name>/frame_*.png + animation.mp4 + animation.gif
+just demo        # meadow-kite only
+just demo-open   # plays the meadow-kite MP4
+cargo run -p cel-mcp -- list-demos --json
+cargo run -p cel-mcp -- load-demo --demo alley-cat --save demo-output/alley-cat.celcraft --json
 ```
+
+What the demos are not: the plates are fal.ai generated stills, the cels are drawn by code in `crates/cel-core/src/demos.rs` (kite, cat, HUD), and the plates are stored at 640 px, so a 1080p render of a demo upscales the background.
+
+A blank project still renders a placeholder (a bouncing ball on a flat meadow) so a first render is not an empty file: `just demo-placeholder`.
 
 ### See the engine run the whole pipeline
 
@@ -109,7 +116,7 @@ crates/
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
 |-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (73 tools)
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (75 tools)
 |-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/
@@ -161,8 +168,8 @@ CelCraft implements **Pattern 2: Viewport-Centric Craft Workstation** from the f
 ## Quick Start
 
 ```powershell
-# Re-render the anime demo animation (PNG + MP4/GIF)
-just demo
+# Render the three bundled demos (PNG + MP4/GIF)
+just demos
 
 # Run workspace tests (serialized: these tests share process-global state)
 cargo test --workspace -- --test-threads=1

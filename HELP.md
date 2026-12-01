@@ -10,12 +10,14 @@ Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio
 CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** containment architecture:
 
 - **L1 Core Engines (`cel-core`, `cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-cutout`, `cel-ink`)**: Immutable, deterministic domain engines with `#![forbid(unsafe_code)]` everywhere except `cel-ink` (the Windows Ink `WM_POINTER` pressure shim). Zero network sockets.
-- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2026-07-28` JSON-RPC server (`cel-mcp mcp`) with 52 tools and bundled skill resources.
+- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2026-07-28` JSON-RPC server (`cel-mcp mcp`) with 75 tools and bundled skill resources.
 - **L3 Desktop Workstation (`cel-ui`)**: Native `eframe`/`egui` 0.37 studio featuring a Stage Viewport, Palette Studio, virtualized Spreadsheet X-Sheet, Stylus Radial HUD, and local-first AI Chat Dock (`Ctrl+J`).
 
 ---
 
 ## 2. Get Started (5-Step First-Run Tour)
+
+**Fastest look:** open the **Demos** tab and press **Load & Play Demo** on Meadow Kite, Neon Alley Cat or Cockpit Target Lock. Each loads a complete project you can scrub, repaint and render: a background plate, a 12-drawing cel on twos on its own layer, camera keyframes, post-FX and particles.
 
 1. **Launch with Demo State**: Open `cel-ui` (or run `cargo run -p cel-ui`). CelCraft boots in ~72 ms with a 24-frame, 1920x1080 @ 24 fps workspace, default ink/paint palette, and pastoral meadow background.
 2. **Create or Seed a Project**: Use **File -> New... (`Ctrl+N`)** for a blank project, or **File -> Seed Preset** (`Ghibli Pastoral`, `Neo-Tokyo Alley`, `OVA Mecha Cockpit`) to load a deterministic production scene.
@@ -53,6 +55,11 @@ cel-mcp status --json
 
 # Seed a preset, draw ink, fill paint, and save
 cel-mcp demo-scene --preset ghibli --json
+
+# Bundled demos: a painted plate + a 12-drawing cel on twos, with camera and post-FX
+cel-mcp list-demos --json
+cel-mcp load-demo --demo alley-cat --save demo-output/alley-cat.celcraft --json
+cel-mcp render-animation --demo cockpit-lock --out demo-output/demos/cockpit-lock --json
 cel-mcp draw-stroke --frame 1 --x0 100 --y0 100 --x1 240 --y1 100 --ink-style 1 --save shot01.celcraft --json
 cel-mcp paint-fill --frame 1 --x 150 --y 120 --paint-style 2 --json
 

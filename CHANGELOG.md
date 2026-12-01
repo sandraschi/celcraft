@@ -5,6 +5,26 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Fixed
+- **The five "Playable Studio Demos" were not scenes.** Each one seeded a 4-swatch palette, drew the same single Bezier arch at fixed coordinates and set a few post-FX sliders; the cards described rooftops, a train crossing, painted hills and a mecha launch that did not exist. They are replaced by three demos the engine actually builds (see Added). Rooftop and Train Crossing are gone because there is no plate for them.
+- **Every render sat on the placeholder meadow.** `compose_delivery_rgba` drew the bouncing-ball meadow under every project, so an alley scene exported with a green field behind it. The placeholder now appears only for a blank project (no plate, no layers, no drawings). A plate renders over black and bare drawings over paper. `delivery_source` reports `layers` and `paper` as well.
+- **A one pixel camera move rescaled layers (`cel-render::multiplane`).** Parallax used the absolute `focal / z` scale, but only once the camera was off its rest pose, so a plate at twice the focal distance jumped to half size on the first frame of a pan. Pan and dolly are now relative to the parked camera: dolly magnifies by `z / (z - pos_z)`, pan slides by `pos * focal / z`. The parked camera is the identity at every depth. CPU and GPU share the change through `parallax_fix`.
+- **Asset Depot pointed at files that never existed** (`ghibli_meadow.png`, `neo_tokyo_alley.png`, `ova_cockpit.png`) and "Load into Stage" reported success when the import failed. The seeded plates now use bundled `demo:` paths, saved depots are migrated on load, and a failed import says why.
+- **The X-sheet grid kept the previous project's cells** after a demo load or File, Open, because the workstation holds its own copy of the exposures. It is rebuilt from the engine in both cases.
+- The Welcome card "Load Demo Scene" seeded a palette and said it loaded a scene. It now loads Meadow Kite.
+
+### Added
+- **`cel_core::demos`: Meadow Kite, Neon Alley Cat, Cockpit Target Lock.** Each is a 1280x720 project with a painted background plate on a layer at z 1600, a 12-drawing cel held on twos (24 frames) on its own layer, out-and-back camera keyframes, post-FX and particles. The cels are drawn through `draw_bezier_ink`, `flood_fill` and `apply_auto_cel_shadow`. The gallery cards read their title and description from this module.
+- **Bundled plates.** 640x360 copies of the three reference plates are embedded in `cel-mcp` and `cel-ui` (about 2 MB), so the demos and the depot plates work from an installed exe. `ImportPlate` accepts `demo:ghibli-meadow`, `demo:neotokyo-alley`, `demo:ova-cockpit`.
+- **Commands `LoadDemo` and `ListDemos`**, CLI `load-demo [--save]`, `list-demos` and `render-animation --demo <name>`, MCP tools `cel_load_demo` and `cel_list_demos` (75 tools).
+- `just demos` renders all three; `just demo-placeholder` renders what a blank project shows.
+
+### Known limits
+- Plates are stored at a 640 px long edge (`PLATE_MAX_EDGE`), so a 1080p render of a demo upscales the background with nearest-neighbour sampling.
+- The stage preview shows the plate and the active cel. It does not apply the camera move or the layer blend; those show in a render.
+- `RenderAnimation` reports `parallax_applied` from the static camera, so it says `false` for a keyframed move.
+
 ## [2.3.1] - 2026-11-27
 ### Changed
 - **Canonical Craft Fleet Trade-Dress Skinning (`cel-ui::skins`):** Replaced the custom 5-skin palette with the canonical Craft Fleet 9-skin trade-dress engine (`Battle Console`, `Cockpit Dark`, `Club Midnight`, `Carbon Deck`, `Shocking Pink`, `Synthwave Outrun`, `LCARS Starfleet`, `Baroque Velvet & Gold`, `Daylight Studio`) plus readable font floor (`12.5`-`20.0` px) and `decorated_card` ornament framing (brass filigree corners for Baroque, neon ticks for Synthwave, LCARS pill bars, bevel screws for Battle Console).

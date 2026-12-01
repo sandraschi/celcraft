@@ -12,8 +12,14 @@ keychain (Settings -> AI -> Game assets) and is never stored in this repo.
 | `ova-cockpit.png` | Retro 80s OVA mecha cockpit, wide | $0.15 |
 
 Total spend so far: $0.60 of a $5.00 budget ($4.40 left). These are style
-references for scan-batch ingest demos and palette inspiration; they are not
-shipped inside the installer.
+references for scan-batch ingest demos and palette inspiration; these
+full-size originals are not shipped inside the installer.
+
+Since 2026-12-01 a 640x360 copy of each (centre-cropped to 16:9) lives in
+`crates/cel-core/assets/demo-plates/` and is embedded in `cel-mcp` and `cel-ui`
+as the background of the three bundled demos (`meadow-kite`, `alley-cat`,
+`cockpit-lock`). `ImportPlate` and the Asset Depot reach them by the paths
+`demo:ghibli-meadow`, `demo:neotokyo-alley` and `demo:ova-cockpit`.
 
 ## fixtures/ - OpenToonz import fixtures (hand-written, deterministic)
 

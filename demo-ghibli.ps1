@@ -55,8 +55,10 @@ Invoke-Cel '16-scan-batch' 'scan-batch --level-name GhibliDemo --width 100 --hei
 # 17. Exposure: read the sheet, hold frame 5 on Col_A, read it back.
 Invoke-Cel '17-xsheet-get' 'xsheet-get'
 Invoke-Cel '18-xsheet-set-cell' 'xsheet-set-cell --column Col_A --frame 5 --level-frame 2'
-# 19. REAL PIXELS: render 48 anime frames + MP4/GIF. This is the one you can watch.
-Invoke-Cel '19-render-animation' 'render-animation --width 640 --height 360 --frames 48 --fps 24 --out demo-output\ghibli-animation'
+# 19. REAL PIXELS: render the bundled meadow-kite demo (plate + 12-drawing kite cel on twos,
+#     camera, post-FX) as 24 frames + MP4/GIF. This is the one you can watch.
+#     Steps 1-18 are per-subsystem receipts on synthetic input; they do not feed this render.
+Invoke-Cel '19-render-animation' 'render-animation --demo meadow-kite --out demo-output\demos\meadow-kite'
 
-Write-Host "`nDemo complete: 18 JSON receipts in $OutDir" -ForegroundColor Green
+Write-Host "`nDemo complete: 19 JSON receipts in $OutDir, frames in demo-output\demos\meadow-kite" -ForegroundColor Green
 Write-Host 'To SEE it: cargo run --release -p cel-ui  (Stage viewport + Palette Studio + X-sheet)' -ForegroundColor Yellow

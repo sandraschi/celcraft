@@ -26,13 +26,23 @@ mcp:
 cli *ARGS:
     cargo run -p cel-mcp -- {{ARGS}}
 
-# Render the anime demo animation: real PNG frames + MP4/GIF (needs ffmpeg on PATH)
+# Render the bundled meadow-kite demo: PNG frames + MP4/GIF (needs ffmpeg on PATH)
 demo:
+    cargo run -q --release -p cel-mcp -- render-animation --demo meadow-kite --out demo-output\demos\meadow-kite --json
+
+# Render all three bundled demos
+demos:
+    cargo run -q --release -p cel-mcp -- render-animation --demo meadow-kite --out demo-output\demos\meadow-kite --json
+    cargo run -q --release -p cel-mcp -- render-animation --demo alley-cat --out demo-output\demos\alley-cat --json
+    cargo run -q --release -p cel-mcp -- render-animation --demo cockpit-lock --out demo-output\demos\cockpit-lock --json
+
+# Render what a blank project shows: the placeholder bouncing ball on a flat meadow
+demo-placeholder:
     cargo run -q -p cel-mcp -- render-animation --width 640 --height 360 --frames 48 --fps 24 --out demo-output\ghibli-animation --json
 
 # Open the rendered demo video in the default player
 demo-open:
-    Invoke-Item demo-output\ghibli-animation\animation.mp4
+    Invoke-Item demo-output\demos\meadow-kite\animation.mp4
 
 # Build and stage dist/ (plain exes, installer, launcher zip, SHA256SUMS). Nothing is published.
 release-dry:
