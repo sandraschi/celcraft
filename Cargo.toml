@@ -9,6 +9,7 @@ members = [
     "crates/cel-ui",
     "crates/cel-ink",
     "crates/cel-cutout",
+    "xtask",
 ]
 resolver = "2"
 

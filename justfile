@@ -38,7 +38,7 @@ demos:
 
 # Render what a blank project shows: the placeholder bouncing ball on a flat meadow
 demo-placeholder:
-    cargo run -q -p cel-mcp -- render-animation --width 640 --height 360 --frames 48 --fps 24 --out demo-output\ghibli-animation --json
+    cargo run -q -p cel-mcp -- render-animation --width 640 --height 360 --frames 48 --fps 24 --out demo-output\pastoral-animation --json
 
 # Open the rendered demo video in the default player
 demo-open:
