@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
-- **Meadow Kite: the kite flies instead of bobbing.** It moved 44 px up and down on a plain sine with a 0.24 rad roll. It now climbs on a gust, hangs, drops about 200 px toward the meadow and is hauled back up, drifts 170 px sideways and rolls 0.7 rad; the tail whips harder and the line swings with the kite. `kite_pose` is split out and a test pins the travel, the roll, the uneven steps and that the kite stays in frame. The loop is still 12 drawings in one second, so the flight is brisk.
+- **Meadow Kite: the kite flies instead of bobbing.** It moved 44 px up and down on a plain sine with a 0.24 rad roll. It now climbs on a gust, hangs, drops about 200 px toward the meadow and is hauled back up, drifts 170 px sideways and rolls 0.7 rad; the tail whips harder and the line swings with the kite. `kite_pose` is split out and a test pins the travel, the roll, the uneven steps and that the kite stays in frame. The loop is now 24 drawings on twos, two seconds (48 frames), so the flight reads as wind rather than a twitch; the camera push-in turns round at the halfway mark. Neon Alley Cat and Cockpit Target Lock stay at 12 drawings, one second, because their blink, ear flick and target lock are keyed to drawing numbers. Loop length is per demo now (`DemoId::drawings()` / `frames()`); the global `DEMO_DRAWINGS` and `DEMO_FRAMES` constants are gone.
 
 ## [2.5.0] - 2026-12-01
 ### Fixed

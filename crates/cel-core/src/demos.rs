@@ -21,10 +21,6 @@ const COCKPIT_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ova-cockpit.j
 pub const DEMO_WIDTH: u32 = 1280;
 /// Project height every demo is authored at.
 pub const DEMO_HEIGHT: u32 = 720;
-/// Timeline length of every demo, in frames.
-pub const DEMO_FRAMES: u32 = 24;
-/// Drawings per demo. Each is held for two frames.
-pub const DEMO_DRAWINGS: u32 = 12;
 
 /// The bundled demos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +67,20 @@ impl DemoId {
         }
     }
 
+    /// Drawings in the loop. Each is held for two frames.
+    pub fn drawings(self) -> u32 {
+        match self {
+            // A kite's climb and drop needs two seconds; in one it looked frantic.
+            DemoId::MeadowKite => 24,
+            DemoId::AlleyCat | DemoId::CockpitLock => 12,
+        }
+    }
+
+    /// Timeline length in frames (drawings on twos).
+    pub fn frames(self) -> u32 {
+        2 * self.drawings()
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             DemoId::MeadowKite => "Meadow Kite",
@@ -83,7 +93,7 @@ impl DemoId {
     /// setting the builder writes into the project.
     pub fn summary(self) -> &'static str {
         match self {
-            DemoId::MeadowKite => "Watercolor meadow plate with a red and gold kite and two swallows, inked and flood-filled on 12 drawings held on twos. Pastoral grade, sun shafts, dust motes, a slow push-in.",
+            DemoId::MeadowKite => "Watercolor meadow plate with a red and gold kite and two swallows, inked and flood-filled on 24 drawings held on twos: it climbs on a gust, stalls, drops and is hauled back up. Pastoral grade, sun shafts, dust motes, a slow push-in.",
             DemoId::AlleyCat => "Rainy neon alley plate with a white cat: swishing tail, ear twitch and a blink across 12 drawings. Cel shadow and pink rim paint, neon grade, bloom, rain, shallow focus on the cat.",
             DemoId::CockpitLock => "1980s cockpit plate with a green targeting HUD drawn as a cel: the reticle hunts, closes on the target and locks with cyan brackets. Golden-hour grade, bloom and film grain.",
         }
@@ -91,7 +101,7 @@ impl DemoId {
 
     pub fn meta(self) -> &'static str {
         match self {
-            DemoId::MeadowKite => "1280x720 @ 24 fps | plate + cel layer | 12 drawings on twos",
+            DemoId::MeadowKite => "1280x720 @ 24 fps | plate + cel layer | 24 drawings on twos",
             DemoId::AlleyCat => "1280x720 @ 24 fps | plate + cel layer | 12 drawings on twos",
             DemoId::CockpitLock => {
                 "1280x720 @ 24 fps | plate + HUD cel layer | 12 drawings on twos"
@@ -257,8 +267,18 @@ impl Cel {
     }
 }
 
+/// Position of `drawing` round a loop of `count` drawings, in radians.
+fn phase_of(drawing: u32, count: u32) -> f32 {
+    TAU * drawing as f32 / count as f32
+}
+
+/// Phase for the 12-drawing demos (cat, HUD), whose timing is keyed to drawing numbers.
 fn phase(drawing: u32) -> f32 {
-    TAU * drawing as f32 / DEMO_DRAWINGS as f32
+    phase_of(drawing, 12)
+}
+
+fn kite_phase(drawing: u32) -> f32 {
+    phase_of(drawing, DemoId::MeadowKite.drawings())
 }
 
 // ---- Meadow Kite -----------------------------------------------------------
@@ -310,8 +330,8 @@ fn kite_pose(drawing: u32) -> (Pt, f32) {
     // A kite does not bob on a sine. It climbs on a gust, hangs, stalls and drops
     // about 200 px, then is hauled back up, and the sail rolls as the wind shifts.
     // Three harmonics per axis give that uneven loop; all of them close after the
-    // 12 drawings.
-    let phi = phase(drawing);
+    // loop's drawings.
+    let phi = kite_phase(drawing);
     let centre = (
         640.0 + 70.0 * (phi + 0.9).sin() + 28.0 * (2.0 * phi + 2.2).sin(),
         255.0 - 85.0 * phi.sin() - 35.0 * (2.0 * phi + 0.8).sin() + 12.0 * (3.0 * phi + 2.0).sin(),
@@ -321,7 +341,7 @@ fn kite_pose(drawing: u32) -> (Pt, f32) {
 }
 
 fn draw_kite(cel: &mut Cel, drawing: u32) {
-    let phi = phase(drawing);
+    let phi = kite_phase(drawing);
     let (centre, tilt) = kite_pose(drawing);
     let at = |p: Pt| add(centre, rot(p, tilt));
     let top = at((0.0, -84.0));
@@ -661,7 +681,7 @@ const PLATE_Z: f32 = 1600.0;
 /// Build the demo as a complete project.
 pub fn build(demo: DemoId) -> Result<Project, String> {
     let mut p = Project::new(demo.title(), DEMO_WIDTH, DEMO_HEIGHT, 24.0);
-    for frame in 1..=DEMO_FRAMES {
+    for frame in 1..=demo.frames() {
         let step = frame - 1;
         p.xsheet
             .set_exposure("Col_A", frame, step / 2 + 1, step % 2 == 1);
@@ -705,7 +725,7 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
         DemoId::AlleyCat => cat_palette(&mut p),
         DemoId::CockpitLock => hud_palette(&mut p),
     }
-    for drawing in 0..DEMO_DRAWINGS {
+    for drawing in 0..demo.drawings() {
         let mut cel = Cel::new();
         match demo {
             DemoId::MeadowKite => draw_kite(&mut cel, drawing),
@@ -736,13 +756,13 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
         },
     });
 
-    // Out and back, so the 24-frame loop has no jump cut.
+    // Out and back, turning round halfway, so the loop has no jump cut.
     p.camera.focal_distance = focal;
     p.camera.aperture = aperture;
     p.camera_keyframes = vec![
         keyframe(1, (0.0, 0.0, 0.0), focal, aperture),
-        keyframe(13, peak, focal, aperture),
-        keyframe(DEMO_FRAMES, (0.0, 0.0, 0.0), focal, aperture),
+        keyframe(demo.drawings() + 1, peak, focal, aperture),
+        keyframe(demo.frames(), (0.0, 0.0, 0.0), focal, aperture),
     ];
 
     let look = demo.look();
@@ -941,8 +961,8 @@ mod tests {
         let canvas_px = (DEMO_WIDTH as usize) * (DEMO_HEIGHT as usize);
         for demo in DemoId::ALL {
             let p = build(demo).unwrap();
-            assert_eq!(p.canvases.len(), DEMO_DRAWINGS as usize, "{demo:?}");
-            for drawing in 1..=DEMO_DRAWINGS {
+            assert_eq!(p.canvases.len(), demo.drawings() as usize, "{demo:?}");
+            for drawing in 1..=demo.drawings() {
                 let canvas = p
                     .canvases
                     .get(&format!("paint_{drawing}"))
@@ -963,17 +983,40 @@ mod tests {
     fn demo_timeline_exposes_each_drawing_on_twos() {
         for demo in DemoId::ALL {
             let p = build(demo).unwrap();
-            assert_eq!(p.xsheet.total_frames, DEMO_FRAMES, "{demo:?}");
+            let n = demo.drawings();
+            assert_eq!(p.xsheet.total_frames, 2 * n, "{demo:?}");
+            assert_eq!(demo.frames(), 2 * n, "{demo:?}");
             assert_eq!(scene::cel_key(&p, 1), "paint_1");
             assert_eq!(scene::cel_key(&p, 2), "paint_1");
             assert_eq!(scene::cel_key(&p, 3), "paint_2");
-            assert_eq!(scene::cel_key(&p, 24), "paint_12");
+            assert_eq!(scene::cel_key(&p, 2 * n), format!("paint_{n}"));
+            // The camera turns round halfway, so the loop has no jump cut.
+            let frames: Vec<u32> = p.camera_keyframes.iter().map(|k| k.frame).collect();
+            assert_eq!(frames, vec![1, n + 1, 2 * n], "{demo:?}");
         }
     }
 
     #[test]
+    fn the_kite_loop_lasts_two_seconds_and_the_others_one() {
+        // One second made the kite's climb and drop frantic.
+        assert_eq!(DemoId::MeadowKite.drawings(), 24);
+        assert_eq!(DemoId::MeadowKite.frames(), 48);
+        assert_eq!(DemoId::AlleyCat.frames(), 24);
+        assert_eq!(DemoId::CockpitLock.frames(), 24);
+        for demo in DemoId::ALL {
+            let n = demo.drawings();
+            let meta = demo.meta();
+            assert!(
+                meta.contains(&format!("{n} drawings on twos")),
+                "{demo:?}: {meta}"
+            );
+        }
+        assert!(DemoId::MeadowKite.summary().contains("24 drawings"));
+    }
+
+    #[test]
     fn the_kite_climbs_drops_and_is_knocked_about_by_gusts() {
-        let poses: Vec<(Pt, f32)> = (1..=DEMO_DRAWINGS).map(kite_pose).collect();
+        let poses: Vec<(Pt, f32)> = (1..=DemoId::MeadowKite.drawings()).map(kite_pose).collect();
         let span = |f: fn(&(Pt, f32)) -> f32| {
             let v: Vec<f32> = poses.iter().map(f).collect();
             let lo = v.iter().copied().fold(f32::MAX, f32::min);

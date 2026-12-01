@@ -4327,7 +4327,10 @@ mod ui_tests {
         assert_eq!(app.resolution, "1280x720");
         assert_eq!(app.fx_grade, "pastoral");
         assert_eq!(app.particle_kind, "dust_motes");
-        assert_eq!(app.exposures.len(), 24);
+        assert_eq!(
+            app.exposures.len(),
+            cel_core::demos::DemoId::MeadowKite.frames() as usize
+        );
         assert!(app.swatches.iter().any(|s| s.name == "Kite_Red"));
         assert!(app.plate_rgba.is_some());
     }
@@ -4336,9 +4339,11 @@ mod ui_tests {
     fn loading_a_demo_puts_its_plate_cel_and_exposures_on_screen() {
         let _guard = engine_lock();
         let mut app = CelApp::default();
-        app.load_rich_demo(cel_core::demos::DemoId::MeadowKite);
+        let demo = cel_core::demos::DemoId::MeadowKite;
+        let (n, frames) = (demo.drawings(), demo.frames());
+        app.load_rich_demo(demo);
         assert_eq!((app.project_w, app.project_h), (1280, 720));
-        assert_eq!(app.total_frames, 24);
+        assert_eq!(app.total_frames, frames);
         assert!(app.plate_rgba.is_some(), "stage has no background plate");
         let cel = app.paint.as_ref().map(|c| {
             c.pixels()
@@ -4347,16 +4352,16 @@ mod ui_tests {
                 .count()
         });
         assert!(cel.unwrap_or(0) > 500, "stage cel is empty: {cel:?}");
-        // The X-sheet grid shows the demo's exposures (12 drawings on twos),
+        // The X-sheet grid shows the demo's exposures (its drawings on twos),
         // not whatever the previous project left behind.
         let col_a = app.columns.iter().position(|c| c == "Col_A").unwrap_or(99);
         assert_eq!(app.exposures.get(&(1, col_a)), Some(&(1, false)));
         assert_eq!(app.exposures.get(&(2, col_a)), Some(&(1, true)));
         assert_eq!(app.exposures.get(&(3, col_a)), Some(&(2, false)));
-        assert_eq!(app.exposures.get(&(24, col_a)), Some(&(12, true)));
+        assert_eq!(app.exposures.get(&(frames, col_a)), Some(&(n, true)));
         assert_eq!(
             app.exposures.len(),
-            24,
+            frames as usize,
             "stale cells from the old project survived"
         );
     }
