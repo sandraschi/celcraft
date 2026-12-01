@@ -93,7 +93,7 @@ impl DemoId {
     /// setting the builder writes into the project.
     pub fn summary(self) -> &'static str {
         match self {
-            DemoId::MeadowKite => "Watercolor meadow plate with a red and gold kite and two swallows, inked and flood-filled on 24 drawings held on twos: it climbs on a gust, stalls, drops and is hauled back up. Pastoral grade, sun shafts, dust motes, a slow push-in.",
+            DemoId::MeadowKite => "Watercolor meadow plate with an ornate red, gold and teal kite (sunburst medallion, studded border, finials, streamers, five bows on the tail) and two swallows, inked and flood-filled on 24 drawings held on twos: it climbs on a gust, stalls, drops and is hauled back up. Pastoral grade, sun shafts, dust motes, a slow push-in.",
             DemoId::AlleyCat => "Rainy neon alley plate with a white cat: swishing tail, ear twitch and a blink across 12 drawings. Cel shadow and pink rim paint, neon grade, bloom, rain, shallow focus on the cat.",
             DemoId::CockpitLock => "1980s cockpit plate with a green targeting HUD drawn as a cel: the reticle hunts, closes on the target and locks with cyan brackets. Golden-hour grade, bloom and film grain.",
         }
@@ -290,6 +290,9 @@ const K_RED_SHADE: u16 = 4;
 const K_GOLD_SHADE: u16 = 5;
 const K_RIBBON: u16 = 6;
 const K_STRING: u16 = 7;
+const K_TEAL: u16 = 8;
+const K_TEAL_SHADE: u16 = 9;
+const K_IVORY: u16 = 10;
 
 fn kite_palette(p: &mut Project) {
     swatch(p, K_INK, "Ink", [0.17, 0.13, 0.12, 1.0], "ink");
@@ -311,6 +314,15 @@ fn kite_palette(p: &mut Project) {
     );
     swatch(p, K_RIBBON, "Ribbon", [0.87, 0.23, 0.18, 1.0], "ink");
     swatch(p, K_STRING, "Kite_String", [0.96, 0.94, 0.88, 1.0], "ink");
+    swatch(p, K_TEAL, "Kite_Teal", [0.05, 0.45, 0.50, 1.0], "paint");
+    swatch(
+        p,
+        K_TEAL_SHADE,
+        "Kite_Teal_Shade",
+        [0.03, 0.30, 0.36, 1.0],
+        "paint",
+    );
+    swatch(p, K_IVORY, "Kite_Ivory", [0.99, 0.96, 0.87, 1.0], "paint");
 }
 
 fn draw_bird(cel: &mut Cel, at: Pt, size: f32, flap: f32) {
@@ -340,49 +352,185 @@ fn kite_pose(drawing: u32) -> (Pt, f32) {
     (centre, tilt)
 }
 
+fn unit(v: Pt) -> Pt {
+    let len = (v.0 * v.0 + v.1 * v.1).sqrt().max(1e-3);
+    (v.0 / len, v.1 / len)
+}
+
+/// A sail edge from `a` to `b` bowed outward (away from `hub`) by `bow` px.
+fn bowed_edge(a: Pt, b: Pt, hub: Pt, bow: f32) -> [Pt; 4] {
+    let n = unit((0.5 * (a.0 + b.0) - hub.0, 0.5 * (a.1 + b.1) - hub.1));
+    let push = |p: Pt| add(p, (n.0 * bow, n.1 * bow));
+    [a, push(mix(a, b, 1.0 / 3.0)), push(mix(a, b, 2.0 / 3.0)), b]
+}
+
+/// A bow tied across the tail: two inked triangles meeting at the knot, painted.
+fn draw_tail_bow(cel: &mut Cel, knot: Pt, across: Pt, paint: u16) {
+    let along = (-across.1, across.0);
+    let at = |u: f32, v: f32| {
+        add(
+            knot,
+            (across.0 * u + along.0 * v, across.1 * u + along.1 * v),
+        )
+    };
+    let mut seeds = Vec::new();
+    for side in [-1.0f32, 1.0] {
+        let tip_a = at(side * 17.0, -8.0);
+        let tip_b = at(side * 17.0, 8.0);
+        cel.line(knot, tip_a, K_INK, 1.0, 1.0);
+        cel.line(tip_a, tip_b, K_INK, 1.0, 1.0);
+        cel.line(tip_b, knot, K_INK, 1.0, 1.0);
+        seeds.push(centroid(knot, tip_a, tip_b));
+    }
+    cel.ellipse(knot, 2.5, 2.5, K_INK, 1.5);
+    for s in seeds {
+        cel.fill(s, paint);
+    }
+}
+
 fn draw_kite(cel: &mut Cel, drawing: u32) {
     let phi = kite_phase(drawing);
     let (centre, tilt) = kite_pose(drawing);
     let at = |p: Pt| add(centre, rot(p, tilt));
-    let top = at((0.0, -84.0));
-    let right = at((52.0, -18.0));
-    let bottom = at((0.0, 96.0));
-    let left = at((-52.0, -18.0));
-    let cross = at((0.0, -18.0));
 
-    // Sail outline and the two spars, which split it into four panels.
-    for (a, b) in [(top, right), (right, bottom), (bottom, left), (left, top)] {
-        cel.line(a, b, K_INK, 2.0, 2.0);
+    // Sail geometry in the kite's own frame (y down), hub where the spars cross.
+    let hub: Pt = (0.0, -20.0);
+    let corners: [Pt; 4] = [(0.0, -104.0), (64.0, -20.0), (0.0, 118.0), (-64.0, -20.0)];
+    let inset = |p: Pt| mix(hub, p, 0.75);
+    let polar = |r: f32, a: f32| add(hub, (r * a.cos(), r * a.sin()));
+    let (medallion_r, halo_r) = (20.0f32, 30.0f32);
+    let curve = |cel: &mut Cel, p: [Pt; 4], style: u16, r0: f32, r1: f32| {
+        cel.curve([at(p[0]), at(p[1]), at(p[2]), at(p[3])], style, r0, r1);
+    };
+
+    // Ink: bowed outline, an inner border that makes a band all round, the
+    // spars, a halo ring and the medallion with eight petals.
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        curve(cel, bowed_edge(a, b, hub, 6.0), K_INK, 2.2, 2.2);
+        curve(
+            cel,
+            bowed_edge(inset(a), inset(b), hub, 4.5),
+            K_INK,
+            1.2,
+            1.2,
+        );
+        // Spar from the corner in to the medallion rim.
+        let dir = unit((a.0 - hub.0, a.1 - hub.1));
+        let rim = add(hub, (dir.0 * medallion_r, dir.1 * medallion_r));
+        cel.line(at(a), at(rim), K_INK, 1.4, 1.0);
+        // Two gold studs riding in the band.
+        for t in [0.3f32, 0.7] {
+            let mid = mix(mix(a, b, t), mix(inset(a), inset(b), t), 0.5);
+            cel.ellipse(at(mid), 3.8, 3.8, K_INK, 0.8);
+        }
     }
-    cel.line(top, bottom, K_INK, 1.0, 1.0);
-    cel.line(left, right, K_INK, 1.0, 1.0);
-    cel.fill(centroid(cross, top, left), K_RED);
-    cel.fill(centroid(cross, top, right), K_GOLD);
-    cel.fill(centroid(cross, bottom, right), K_RED);
-    cel.fill(centroid(cross, bottom, left), K_GOLD);
-    cel.shade(K_RED, K_RED_SHADE, -5, -5);
-    cel.shade(K_GOLD, K_GOLD_SHADE, -5, -5);
+    cel.ellipse(at(hub), halo_r, halo_r, K_INK, 1.2);
+    cel.ellipse(at(hub), medallion_r, medallion_r, K_INK, 1.4);
+    cel.ellipse(at(hub), 6.0, 6.0, K_INK, 1.0);
+    let petals: Vec<f32> = (0..8).map(|i| PI / 8.0 + i as f32 * PI / 4.0).collect();
+    for &a in &petals {
+        for side in [-1.0f32, 1.0] {
+            curve(
+                cel,
+                [
+                    polar(6.0, a + side * 0.34),
+                    polar(10.5, a + side * 0.46),
+                    polar(15.0, a + side * 0.20),
+                    polar(17.0, a),
+                ],
+                K_INK,
+                0.9,
+                0.9,
+            );
+        }
+    }
+    // Gold finials on the three upper corners.
+    let mut finials = Vec::new();
+    for corner in [corners[0], corners[1], corners[3]] {
+        let out = unit((corner.0 - hub.0, corner.1 - hub.1));
+        let ball = at(add(corner, (out.0 * 9.0, out.1 * 9.0)));
+        cel.ellipse(ball, 6.0, 6.0, K_INK, 1.4);
+        finials.push(ball);
+    }
 
-    // Tail with three ribbon bows, whipping behind the sail.
+    // Paint. Panels alternate red and gold; band and halo teal; the medallion
+    // is ivory with red petals round a gold heart.
+    for i in 0..4 {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        // The longer arm of each quadrant is the vertical spar.
+        let (long, short) = if a.0 == 0.0 { (a, b) } else { (b, a) };
+        let rel = |p: Pt| (p.0 - hub.0, p.1 - hub.1);
+        let seed = mix(rel(inset(long)), rel(inset(short)), 0.25);
+        let panel = add(hub, (seed.0 * 0.85, seed.1 * 0.85));
+        cel.fill(at(panel), if i % 2 == 0 { K_GOLD } else { K_RED });
+        for t in [0.12f32, 0.5, 0.88] {
+            cel.fill(
+                at(mix(mix(a, b, t), mix(inset(a), inset(b), t), 0.5)),
+                K_TEAL,
+            );
+        }
+        for t in [0.3f32, 0.7] {
+            cel.fill(
+                at(mix(mix(a, b, t), mix(inset(a), inset(b), t), 0.5)),
+                K_GOLD,
+            );
+        }
+        let quarter = -PI / 4.0 + i as f32 * PI / 2.0 - PI / 2.0;
+        cel.fill(at(polar(0.5 * (medallion_r + halo_r), quarter)), K_TEAL);
+    }
+    cel.fill(at(hub), K_GOLD);
+    for &a in &petals {
+        cel.fill(at(polar(11.0, a)), K_RED);
+        cel.fill(at(polar(14.0, a + PI / 8.0)), K_IVORY);
+    }
+    for ball in &finials {
+        cel.fill(*ball, K_GOLD);
+    }
+
+    // Streamers from the side finials, blown outward and down, clear of the sail.
     let sway = |offset: f32| 30.0 * (phi + offset).sin() + 16.0 * (2.0 * phi + offset).sin();
-    let tail = [
-        bottom,
-        add(bottom, (-22.0 + sway(0.0), 62.0)),
-        add(bottom, (30.0 + sway(1.3), 124.0)),
-        add(bottom, (-12.0 + sway(2.6), 190.0)),
-    ];
-    cel.curve(tail, K_INK, 1.0, 1.0);
-    for t in [0.4f32, 0.7, 1.0] {
-        let knot = cubic(tail, t);
-        for corner in [(-12.0f32, -6.0f32), (12.0, 6.0), (-12.0, 6.0), (12.0, -6.0)] {
-            cel.line(knot, add(knot, corner), K_RIBBON, 1.0, 4.0);
+    for (k, ball) in finials.iter().skip(1).enumerate() {
+        let side = if k == 0 { 1.0f32 } else { -1.0 };
+        for (lane, len) in [(0.0f32, 1.0f32), (9.0, 0.8)] {
+            let base = add(*ball, (side * 5.0, 4.0));
+            let w = |x: f32, s: f32, k: f32| side * (x + lane) + k * sway(s + lane);
+            let streamer = [
+                base,
+                add(base, (w(26.0, 0.7, 0.3), 30.0 * len)),
+                add(base, (w(50.0, 1.9, 0.5), 72.0 * len)),
+                add(base, (w(42.0, 3.1, 0.7), 112.0 * len)),
+            ];
+            cel.curve(streamer, K_RIBBON, 4.0, 1.0);
         }
     }
 
-    // Flying line down to a hand below the frame.
+    // Long tail with five painted bows, whipping behind the sail.
+    let bottom = at(corners[2]);
+    let tail = [
+        bottom,
+        add(bottom, (-26.0 + sway(0.0), 78.0)),
+        add(bottom, (34.0 + sway(1.3), 158.0)),
+        add(bottom, (-14.0 + sway(2.6), 236.0)),
+    ];
+    cel.curve(tail, K_INK, 1.2, 0.9);
+    for (n, t) in [0.22f32, 0.42, 0.62, 0.81, 1.0].into_iter().enumerate() {
+        let ahead = cubic(tail, (t + 0.02).min(1.0));
+        let behind = cubic(tail, (t - 0.02).max(0.0));
+        let along = unit((ahead.0 - behind.0, ahead.1 - behind.1));
+        let paint = [K_RED, K_GOLD, K_TEAL][n % 3];
+        draw_tail_bow(cel, cubic(tail, t), (along.1, -along.0), paint);
+    }
+
+    cel.shade(K_RED, K_RED_SHADE, -5, -5);
+    cel.shade(K_GOLD, K_GOLD_SHADE, -5, -5);
+    cel.shade(K_TEAL, K_TEAL_SHADE, -4, -4);
+
+    // Flying line from the bridle on the lower spar to a hand below the frame.
+    let cross = at((0.0, 18.0));
     let string = [
         cross,
-        add(cross, (-6.0, 170.0)),
+        add(cross, (-6.0, 150.0)),
         // The line bellies toward the kite, so it swings with it.
         (0.5 * (cross.0 + 540.0) - 30.0, 600.0),
         (540.0, 760.0),
@@ -1012,6 +1160,72 @@ mod tests {
             );
         }
         assert!(DemoId::MeadowKite.summary().contains("24 drawings"));
+    }
+
+    #[test]
+    fn the_kite_is_ornate_not_four_flat_triangles() {
+        // Asked for on 2026-12-01: the plain red and gold diamond was dull. The
+        // sail now carries a teal border band and halo, an ivory medallion with
+        // red petals, gold studs and finials, and painted bows on the tail.
+        let mut cel = Cel::new();
+        draw_kite(&mut cel, 0);
+        // Each colour is counted together with its cel-shadow tone.
+        let count = |styles: &[u16]| {
+            cel.canvas
+                .pixels()
+                .iter()
+                .filter(|px| px.ink_style() == 0 && styles.contains(&px.paint_style()))
+                .count()
+        };
+        for (name, styles, min) in [
+            ("red", &[K_RED, K_RED_SHADE][..], 1500),
+            ("gold", &[K_GOLD, K_GOLD_SHADE][..], 1000),
+            ("teal", &[K_TEAL, K_TEAL_SHADE][..], 800),
+            // Eight pockets of about 35 px each round the petals: one missed
+            // pocket drops this below 250.
+            ("ivory", &[K_IVORY][..], 250),
+        ] {
+            let n = count(styles);
+            assert!(n >= min, "{name}: {n} px (want {min})");
+        }
+        // Bows and finials are separate small fills: count distinct painted
+        // regions by flood labelling the paint channel.
+        let (w, h) = (DEMO_WIDTH as usize, DEMO_HEIGHT as usize);
+        let px = cel.canvas.pixels();
+        let painted = |i: usize| px[i].ink_style() == 0 && px[i].paint_style() != 0;
+        let mut seen = vec![false; w * h];
+        let mut regions = 0;
+        for start in 0..w * h {
+            if seen[start] || !painted(start) {
+                continue;
+            }
+            regions += 1;
+            let mut stack = vec![start];
+            seen[start] = true;
+            while let Some(i) = stack.pop() {
+                let (x, y) = (i % w, i / w);
+                let style = px[i].paint_style();
+                let mut push = |j: usize| {
+                    if !seen[j] && painted(j) && px[j].paint_style() == style {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                };
+                if x > 0 {
+                    push(i - 1);
+                }
+                if x + 1 < w {
+                    push(i + 1);
+                }
+                if y > 0 {
+                    push(i - w);
+                }
+                if y + 1 < h {
+                    push(i + w);
+                }
+            }
+        }
+        assert!(regions >= 30, "only {regions} painted regions");
     }
 
     #[test]
