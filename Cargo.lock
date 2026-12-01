@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "cel-audio"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "cpal",
  "serde",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "cel-core"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "blake3",
  "cel-audio",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "cel-cutout"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "ndarray",
  "ort",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "cel-dsp"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -855,14 +855,14 @@ dependencies = [
 
 [[package]]
 name = "cel-ink"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "cel-mcp"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "cel-core",
  "cel-tlv",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "cel-render"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "cel-tlv",
  "exr",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "cel-tlv"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "cel-ui"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "cel-core",
  "cel-ink",

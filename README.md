@@ -206,7 +206,7 @@ Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github
 
 ## Screenshots
 
-Window captures from 2026-12-01 (the build after v2.4.0), Meadow Kite and Neon Alley Cat demos loaded.
+Window captures from 2026-12-01 (the v2.5.0 code; the welcome screen was captured just before the version bump and still reads 2.4.0), Meadow Kite and Neon Alley Cat demos loaded.
 
 ![Workstation, dark skin, Meadow Kite demo](docs/images/workstation-dark-meadow-kite.png)
 

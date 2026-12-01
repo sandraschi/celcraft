@@ -5,7 +5,7 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.0] - 2026-12-01
 ### Fixed
 - **Light skin: pale accent text and invisible sliders.** Seen in the window on 2026-12-01: the "3D Multiplane Camera", "Post-FX" and "Atmosphere" labels, the X-sheet hotkey line, the exposure cells and the "Shape" column used colours picked for the dark skins (pale cyan, orange, pink, light grey) and were close to unreadable on the white Daylight panel; slider rails were near white. Text colours now go through `skins::legible`, which keeps the colour on dark panels and darkens it to a 7:1 contrast on light ones. The light skin gets visible slider rails. A test fails if a raw text colour is added to `app.rs` or `chat_dock.rs`.
 
