@@ -19,5 +19,9 @@ Every non-code asset in this repository is listed here with its author, source a
 | `crates/cel-ui/assets/celcraft-icon.svg` | CelCraft contributors | original mark drawn for CelCraft | MIT OR Apache-2.0 | application icon source |
 | `crates/cel-ui/assets/icon-256.png` | CelCraft contributors | rendered from `crates/cel-ui/assets/celcraft-icon.svg` | MIT OR Apache-2.0 | window and taskbar icon |
 | `crates/cel-ui/windows/app.ico` | CelCraft contributors | rendered from `crates/cel-ui/assets/celcraft-icon.svg` | MIT OR Apache-2.0 | Windows executable icon |
+| `docs/images/welcome-dark.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | welcome screen, dark skin |
+| `docs/images/workstation-dark-meadow-kite.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | workstation, dark skin; shows the machine-generated meadow plate |
+| `docs/images/workstation-dark-alley-cat.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | workstation, dark skin; shows the machine-generated alley plate |
+| `docs/images/workstation-light-meadow-kite.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | workstation, light skin; shows the machine-generated meadow plate |
 
 The demo cels (kite, cat, HUD) are not asset files. They are drawn by code in `crates/cel-core/src/demos.rs`.

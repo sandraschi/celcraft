@@ -34,8 +34,10 @@
 
 ## P1 - Desktop UX
 
-- [ ] **Look at the window.** v2.4.0 and everything after it were verified by tests and renders only. Open the app, load each demo, toggle Camera View, draw, fill, recolour a swatch, save, reopen.
-- [ ] **Real UI screenshots, dark and light,** under `docs/images/`, linked from the README, each listed in `ATTRIBUTION.md`.
+- [x] **Look at the window** (2026-12-01, driven in the background, video at `demo-output/walkthrough/celcraft-walkthrough-2026-12-01.mp4`, not in git). Seen working: welcome screen, all three demos load and play with plate and cel, pen stroke lands on the cel, swatch recolour changes the cel live, Demos tab, dark/light switch. Found and fixed: pale accent text and invisible sliders in the light skin.
+- [ ] **Not covered by that pass:** save and reopen (native file dialogs), keyboard shortcuts, Ctrl+wheel zoom, the bucket fill result (the click was sent, the result was not checked pixel by pixel), Kanban, Asset Depot, LLM, Settings and Help tabs.
+- [ ] **Layout defects seen in that pass:** (1) the camera and Post-FX rows run off the right edge at 1920 px wide, the last controls are cut off ("pas...", "gol...") with no wrap or scroll; (2) in the chat sidebar the "Export .md" and "Copy MD" buttons are drawn over the panel title; (3) with View, Camera View unchecked the stage still shows the plate under the cel, check whether that is intended; (4) the default UI scale is large, a 1600 px window already clips the stage behind the sidebar.
+- [x] **Real UI screenshots, dark and light,** under `docs/images/`, linked from the README, each listed in `ATTRIBUTION.md`.
 - [ ] **Features shown disabled:** optical-flow paint seed propagation, peg-hole registration. Build them against project cels or remove the menu entries. Vector tape barriers are not wired to project cels either.
 - [ ] **Seed Presets** seed a palette and a few X-sheet cells only.
 - [ ] **Binary size:** `cel-ui.exe` 65.6 MB, `cel-mcp.exe` 57 MB. Most of it is expected to be ONNX Runtime; not measured.

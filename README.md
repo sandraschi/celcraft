@@ -204,6 +204,18 @@ CelCraft implements the **Pure-Rust ArtCraft** 3-tier containment harness:
 
 Adapted from the Storytold ArtCraft pattern ([storytold/artcraft](https://github.com/storytold/artcraft)): one workspace, one command bus, headless-first CLI + MCP + native GUI.
 
+## Screenshots
+
+Window captures from 2026-12-01 (the build after v2.4.0), Meadow Kite and Neon Alley Cat demos loaded.
+
+![Workstation, dark skin, Meadow Kite demo](docs/images/workstation-dark-meadow-kite.png)
+
+![Workstation, light skin, Meadow Kite demo](docs/images/workstation-light-meadow-kite.png)
+
+![Workstation, dark skin, Neon Alley Cat demo](docs/images/workstation-dark-alley-cat.png)
+
+![Welcome screen](docs/images/welcome-dark.png)
+
 ## Where the workstation keeps files
 
 The desktop app no longer writes into `demo-output/` next to wherever it was started. Projects, the recent list, the kanban board and the asset depot live in the per-user data folder (`%LOCALAPPDATA%\CelCraft` on Windows, `~/Library/Application Support/CelCraft` on macOS, `~/.local/share/CelCraft` on Linux; override with `CELCRAFT_HOME`). Exports (EXR, ProRes, render folders) go to `Documents/CelCraft`. State saved by older versions under `demo-output/` is still read. The CLI is unchanged: it writes where `--out` / `--path` says.
