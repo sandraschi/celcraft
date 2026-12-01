@@ -10,7 +10,7 @@ Designed as a modern, clean-room replacement for OpenToonz and the legacy Studio
 CelCraft is a 3-tier Rust animation workstation built on the **ArtCraft** containment architecture:
 
 - **L1 Core Engines (`cel-core`, `cel-tlv`, `cel-dsp`, `cel-audio`, `cel-render`, `cel-cutout`, `cel-ink`)**: Immutable, deterministic domain engines with `#![forbid(unsafe_code)]` everywhere except `cel-ink` (the Windows Ink `WM_POINTER` pressure shim). Zero network sockets.
-- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2026-07-28` JSON-RPC server (`cel-mcp mcp`) with 75 tools and bundled skill resources.
+- **L2 CLI & MCP Server (`cel-mcp`)**: Single native binary serving human/JSON CLI subcommands (`cel-mcp <cmd> --json`) and a pure-stdio MCP `2026-07-28` JSON-RPC server (`cel-mcp mcp`) with 76 tools and bundled skill resources.
 - **L3 Desktop Workstation (`cel-ui`)**: Native `eframe`/`egui` 0.37 studio featuring a Stage Viewport, Palette Studio, virtualized Spreadsheet X-Sheet, Stylus Radial HUD, and local-first AI Chat Dock (`Ctrl+J`).
 
 ---
@@ -68,7 +68,7 @@ cel-mcp write-demo-wav --path demo-output/dialogue.wav --seconds 2.0 --json
 cel-mcp audio-lipsync-wav --path demo-output/dialogue.wav --fps 24 --column Dialogue --json
 
 # Render real PNG frames + MP4/GIF (requires ffmpeg on PATH)
-cel-mcp render-animation --width 640 --height 360 --frame-count 48 --fps 24 --output-dir demo-output/render --json
+cel-mcp render-animation --width 640 --height 360 --frames 48 --fps 24 --out demo-output/render --json
 ```
 
 ### MCP `stdio` Server (`cel-mcp mcp`)

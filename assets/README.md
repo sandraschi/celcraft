@@ -15,7 +15,7 @@ Total spend so far: $0.60 of a $5.00 budget ($4.40 left). These are style
 references for scan-batch ingest demos and palette inspiration; these
 full-size originals are not shipped inside the installer.
 
-Since 2026-12-01 a 640x360 copy of each (centre-cropped to 16:9) lives in
+Since 2026-12-01 a 1280x720 JPEG copy of each (centre-cropped to 16:9) lives in
 `crates/cel-core/assets/demo-plates/` and is embedded in `cel-mcp` and `cel-ui`
 as the background of the three bundled demos (`meadow-kite`, `alley-cat`,
 `cockpit-lock`). `ImportPlate` and the Asset Depot reach them by the paths

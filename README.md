@@ -30,19 +30,19 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 | Area | State |
 | :--- | :--- |
 | Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu Shinkai post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (86 workspace tests), zero unsafe |
-| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (75 tools) | **Implemented**; commands run engine code and return JSON |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (76 tools) | **Implemented**; commands run engine code and return JSON |
 | `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
 | Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
 | `render-frame` | **Partial (metadata only).** Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
 | Project files & drawing room | **Implemented (Tier 8 + Tier 9).** `.celcraft` save/open with base64 RLE canvases (legacy `pixels` arrays still open). `draw-stroke` (with brush radius), `erase-stroke`, `sample-cel`, `paint-fill`, `new-drawing`, and `import-scan` (Sauvola). |
-| Background plate, character cel & multi-shot | **Implemented (Tier 8.5 + Tier 10.5).** PNG import (`import-plate`) stores a plate at 640px long edge. X-sheet hold on the active shot's character column (`Col_A` default) selects the level frame. Shots can be added, renamed, and selected (`Shot 01` default). |
+| Background plate, character cel & multi-shot | **Implemented (Tier 8.5 + Tier 10.5).** Plate import (`import-plate`: PNG, JPEG, BMP, TIFF, WebP) stores a plate at up to 1280px on its long edge and scales it with bilinear filtering. X-sheet hold on the active shot's character column (`Col_A` default) selects the level frame. Shots can be added, renamed, and selected (`Shot 01` default). |
 | Character cutout | **Partial.** `cutout-character` stores the still as the plate and a figure mask beside it. Default runner `foreground-v1` uses corner color; `--runner isnet` runs SkyTNT ISNet (`isnet-onnx`); `--runner toonout` runs BiRefNet ToonOut (`toonout-onnx`, DirectML first). `trace-contour` writes 1-pixel ink. Click-prompted SAM is **Planned** (Tier 12). |
 | Desktop UI (`cel-ui`) | **Implemented (wired workstation).** Native-res stage (1:1 up to 1920x1080) with middle-mouse pan, `Ctrl + wheel` zoom (0.25x..8.0x), canvas rotation, `Select` marquee transform (`TransformCel`), live Shinkai Post-FX & Camera Keyframe controls, File Open / Save As / Open Recent, `.tlv` Export/Import dialogs, Welcome Screen, Help menu + Ctrl+J Chat Dock, Seed Presets, Stage Pen/Eraser/Tape (toolbox radius, hardness, opacity, pressure radius scaling on Windows Ink, 0.42 lazy stabilizer), Picker, Bucket, native file dialogs for dialogue WAV and Sauvola scan ingest, `NewDrawing`, `K`/`H`/`+`/`-`/`Delete` X-sheet keys, timeline seek/scrub, multi-shot controls, and real `Window` menu panel show/hide + Reset Layout. `egui_kittest` golden PNG snapshots and click-prompted SAM are **Planned**. |
 | Delivery | **Implemented (Tier 8.6 + Tier 10 + Tier 13).** PNG, EXR, and ProRes composite either the depth-sorted multi-layer Z-stack (`Normal`/`Multiply`/`Screen`/`Add`/`Overlay`) or legacy plate+cel at project resolution (black under a plate, paper under bare drawings; only a blank project renders the placeholder meadow), with keyframed camera parallax + bokeh, live GPU 2.5D normal-map character rim lighting, and wgpu Shinkai post-FX (bloom, sun shafts, color-grade presets, film grain). |
 
 ### See a real animation now
 
-Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 640x360 background plate, a 12-drawing ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
+Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 1280x720 background plate, a 12-drawing ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
 
 ```powershell
 just demos       # all three -> demo-output/demos/<name>/frame_*.png + animation.mp4 + animation.gif
@@ -52,7 +52,7 @@ cargo run -p cel-mcp -- list-demos --json
 cargo run -p cel-mcp -- load-demo --demo alley-cat --save demo-output/alley-cat.celcraft --json
 ```
 
-What the demos are not: the plates are fal.ai generated stills, the cels are drawn by code in `crates/cel-core/src/demos.rs` (kite, cat, HUD), and the plates are stored at 640 px, so a 1080p render of a demo upscales the background.
+What the demos are not: the plates are fal.ai generated stills, the cels are drawn by code in `crates/cel-core/src/demos.rs` (kite, cat, HUD), and the plates are stored at 1280x720, so a 1080p render of a demo upscales the background 1.5x.
 
 A blank project still renders a placeholder (a bouncing ball on a flat meadow) so a first render is not an empty file: `just demo-placeholder`.
 
@@ -116,7 +116,7 @@ crates/
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
 |-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (75 tools)
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (76 tools)
 |-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/
@@ -138,14 +138,16 @@ installer/
 - **Commit behaviour:** a cell click, the Modify menu, and the `K` / `H` / `+` / `-` / `Delete` keys all write `XSheetSetCell` / `XSheetClearCell`. The menu titles `F7`, `F5`, and `T` are not bound keys. New Drawing only raises the local frame count.
 
 ### Stage Viewport & Stylus Radial HUD
-- **Pen tool**: a drag is a curve made of 1-pixel lines, one from each pointer sample to the next. A normal stroke is many short links. A very fast flick can show a flat chord where the samples were far apart. The stage grid is 560x315, and the same polyline is scaled into the project cel. Each link is dispatched to the engine and persisted on save.
+- **Pen tool**: a drag is a chain of brush segments, one from each pointer sample to the next, at the toolbox radius, hardness and opacity (Windows Ink pressure scales coverage). A very fast flick can show a flat chord where the samples were far apart. The stage canvas is the project size up to 1920 on the long edge; each segment is drawn there and dispatched to the engine at project resolution with the radius scaled to match, and persisted on save.
+- **Bucket tool**: the engine fills the project cel and the stage is rebuilt from the result. With `Modify -> Autogap on Bucket Fills` on, gaps in the cel's linework are bridged first so paint cannot escape through them.
+- **Camera View** (`View -> Camera View`): the stage shows the engine's delivery composite of the frame (layers, camera move, blend modes, particles, post-FX) at up to 960 px, read-only. Off is the flat drawing view: the active cel in the project palette over the plate. Layered projects, including the demos, open in Camera View.
 - **Pressure**: changes how solid that pixel is, not its width. Width stays 1 pixel. On Windows this applies to any tablet whose active digitizer shows up as a Windows Ink pen (`WM_POINTER` via `cel-ink`). A Pocket 3 MPP pen is one of those. A mouse, a finger, or a capacitive screen such as the Pocket 4 draws the same curve in solid ink. Tilt, barrel buttons, and hover are unread.
 - **Cutout**: File, Cut Character from Still uses the local mask. Cut Character (ISNet) uses the cached SkyTNT ONNX. Cut Character (ToonOut) uses the cached BiRefNet ONNX. The field drops back and the figure stays. Trace Character Outline writes that boundary as 1-pixel ink.
 - **Seed presets:** File, Seed Preset loads Ghibli Pastoral Meadow (`ghibli`), Neo-Tokyo Alley (`cyberpunk`), or OVA Mecha Cockpit (`retro80s`).
-- **Canned menu calls:** Import Dialogue Audio Track, Import Scanned Peg Sheet, Ingest Scanner Batch, and Flood Fill Region Under Ink run a fixed engine call. They do not open a file. Insert, Vector Tape drops one guide at fixed points. File, ProRes pipe config is metadata. File, Export EXR and Export ProRes 4444 write a preview-resolution frame or movie. `Ctrl+E` runs Render Animation into `demo-output/ui-render`. The shortcuts sheet still labels that key as an EXR/ProRes export.
+- **Menu actions and what they touch (checked against the code 2026-12-01):** Import Dialogue Audio Track, Import Scanned Peg Sheet, Ingest Scanner Batch and Lip-Sync Dialogue WAV open a file dialog and work on the project. Flood Fill Region Under Ink repeats the last bucket click. The Commands menu items that used to fire a fixed engine call on synthetic input are rewired: rim light toggles real rim lighting on cel layers, Import Scan as Ink is the Sauvola scan import, Render Current Frame writes an EXR. Two are shown disabled because the engine routines behind them only run on a test canvas, not on project cels: Propagate Paint Seeds (optical flow) and Align Peg Holes. Vector tape guides are likewise not wired to project cels; the Tape tool draws a hard ink guide. File, ProRes pipe config is metadata. File, Export EXR and Export ProRes 4444 write a preview-resolution frame or movie. `Ctrl+E` runs Render Animation into `demo-output/ui-render`. The shortcuts sheet still labels that key as an EXR/ProRes export.
 - **Play / Pause and the frame slider** drive the timeline at the project fps.
 - **Right-Click / Stylus Secondary Button**: Open Stylus Radial HUD directly under pointer for instant tool selection (Pen, Bucket, Tape, Picker, Eraser).
-- **Palette Studio**: Live swatch recoloring table with **"Isolate Swatch"** audit mode for leak and pinhole inspection.
+- **Palette Studio**: Shows the project's own palette, read from the engine. Recoloring a swatch writes it to the engine palette, so the stage, renders and saves all change. Swatch table with **"Isolate Swatch"** audit mode for leak and pinhole inspection.
 
 ---
 

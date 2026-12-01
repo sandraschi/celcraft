@@ -14,16 +14,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The X-sheet grid kept the previous project's cells** after a demo load or File, Open, because the workstation holds its own copy of the exposures. It is rebuilt from the engine in both cases.
 - The Welcome card "Load Demo Scene" seeded a palette and said it loaded a scene. It now loads Meadow Kite.
 
+- **Stage showed the bouncing-ball meadow under every project and coloured the cel with the placeholder palette.** The drawing view now uses the project palette on the same base a render uses (black under a plate, paper under bare drawings, meadow only for a blank project).
+- **Palette Studio was a hardcoded list and recolouring never reached the engine.** It now shows the project palette and a recolour writes `PaletteSetSwatch`.
+- **Bucket fill preview landed in the wrong place** on stages larger than 560x315 (the preview used fixed 560x315 coordinates). The engine fills and the stage is rebuilt from the cel.
+- **Autogap never touched a project cel.** `PaintFill` takes `use_autogap` and bridges gaps on the cel before filling; the workstation toggle drives it.
+- **Camera pan was in render pixels**, so the same keyframes panned four times as far, relative to the frame, at 480 wide as at 1920. Pan is now in project pixels at any output size.
+- **Commands menu and command palette entries that fired a fixed engine call on synthetic input** (normal map, lip-sync, Sauvola, peg align, optical flow, autogap bridge, vector tape, render frame) now act on the project, or are shown disabled with the reason.
+- **File, New / Seed Preset / Open / undo / redo left stale controls** (resolution, palette, FX, exposures). Every path goes through one `sync_from_engine`.
+- Scan and plate dialogs offered JPEG, TIFF, WebP and BMP, which the build could not decode. Those decoders are now enabled.
+- `RenderAnimation` reports `parallax_applied` for keyframed moves. `Status` reports Tier 17. HELP used `render-animation` flags that do not exist.
+
 ### Added
+- **Camera View** (`View` menu): the stage shows the engine's delivery composite (layers, camera, blend, particles, post-FX), read-only, at up to 960 px. Layered projects open in it.
+- Commands `ProjectInfo` and `StageComposite`; CLI `project-info`, `paint-fill --use-autogap`; MCP `cel_project_info` (76 tools).
 - **`cel_core::demos`: Meadow Kite, Neon Alley Cat, Cockpit Target Lock.** Each is a 1280x720 project with a painted background plate on a layer at z 1600, a 12-drawing cel held on twos (24 frames) on its own layer, out-and-back camera keyframes, post-FX and particles. The cels are drawn through `draw_bezier_ink`, `flood_fill` and `apply_auto_cel_shadow`. The gallery cards read their title and description from this module.
-- **Bundled plates.** 640x360 copies of the three reference plates are embedded in `cel-mcp` and `cel-ui` (about 2 MB), so the demos and the depot plates work from an installed exe. `ImportPlate` accepts `demo:ghibli-meadow`, `demo:neotokyo-alley`, `demo:ova-cockpit`.
-- **Commands `LoadDemo` and `ListDemos`**, CLI `load-demo [--save]`, `list-demos` and `render-animation --demo <name>`, MCP tools `cel_load_demo` and `cel_list_demos` (75 tools).
+- **Bundled plates.** 1280x720 JPEG copies of the three reference plates are embedded in `cel-mcp` and `cel-ui` (about 0.9 MB), so the demos and the depot plates work from an installed exe. `ImportPlate` accepts `demo:ghibli-meadow`, `demo:neotokyo-alley`, `demo:ova-cockpit`.
+- **Commands `LoadDemo` and `ListDemos`**, CLI `load-demo [--save]`, `list-demos` and `render-animation --demo <name>`, MCP tools `cel_load_demo` and `cel_list_demos` (75 tools at that point).
 - `just demos` renders all three; `just demo-placeholder` renders what a blank project shows.
 
+### Changed
+- Plates are stored at up to 1280 px on the long edge (was 640) and scaled with bilinear filtering (was nearest-neighbour).
+
 ### Known limits
-- Plates are stored at a 640 px long edge (`PLATE_MAX_EDGE`), so a 1080p render of a demo upscales the background with nearest-neighbour sampling.
-- The stage preview shows the plate and the active cel. It does not apply the camera move or the layer blend; those show in a render.
-- `RenderAnimation` reports `parallax_applied` from the static camera, so it says `false` for a keyframed move.
+- Plates above 1280 px are reduced on import, because the plate travels inside every project JSON (save and undo snapshot). A 1080p render upscales a 720p plate 1.5x.
+- Camera View is read-only and capped at 960 px; drawing happens in the flat view.
+- Optical-flow paint seed propagation, peg-hole registration and vector tape barriers exist in the engine only against a test canvas. They are disabled in the menu.
+- Exports and the depot, kanban and recent-project files still go to `demo-output/` relative to the working directory.
 
 ## [2.3.1] - 2026-11-27
 ### Changed
