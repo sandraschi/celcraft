@@ -1,0 +1,38 @@
+# Target-app parity assessment (stub v0.1, 2026-12-01)
+
+**Target:** the traditional scan / ink / paint / X-sheet / camera workflow of raster cel animation, as embodied by OpenToonz observed as a black box. CelCraft is a clean-room implementation: no code from that project, only its openly documented `.tnz` and `.tlv` file formats for interoperability.
+
+**Goal:** an animator who knows that workflow can finish one cut (scan or draw, clean, paint, time, composite over a background, render) without leaving CelCraft.
+
+This is a stub. It lists what parity means and where CelCraft stands today; it is not a measured parity report. `docs/gaps.md` has the detail per area.
+
+## 1. Workflow parity
+
+| Step | Target behaviour | CelCraft today |
+|---|---|---|
+| Scan in | Batch scan, autocentre on peg holes, line cleanup | Batch import with adaptive binarisation. No peg registration. |
+| Draw | Raster and vector levels, pressure brushes | Raster only; hard, soft and tapered ink with pressure. |
+| Paint | Palette-indexed fill, gap closing, style editor, recolour everywhere by editing a style | Palette-indexed fill with autogap; recolouring a swatch recolours every cel that uses it. |
+| Time | X-sheet with holds, cycles, sub-sheets | X-sheet with holds, copy and paste. No cycles or sub-sheets. |
+| Composite | Camera stand with depth, pegbars, effects schematic | Depth layers, keyframed camera with parallax and depth of field, fixed effect chain. No schematic. |
+| Render | Sequence and movie output | PNG, EXR, ProRes, MP4/GIF preview. |
+
+## 2. Shell parity
+
+- Menu bar follows the Craft eight-menu standard (File, Edit, View, Insert, Modify, Commands, Window, Help), not the target's menu layout. This is deliberate.
+- Rooms or workspaces per task (drawing, timeline, palette, schematic): CelCraft has one workstation plus tabs for Kanban, Asset Depot, Demos, LLM, Settings and Help.
+
+## 3. Data parity
+
+- `.tnz` scene import and export, `.tlv` level import and export, for the subset of the formats CelCraft models. Round-trip is unit-tested on hand-written fixtures only.
+- `.gpl` palette import and export.
+
+## 4. Non-goals
+
+- Vector levels and vector inbetweening.
+- A scripting runtime; automation goes through the CLI and MCP command surface instead.
+- Plastic or mesh deformation, particle systems beyond the four built-in kinds.
+
+## 5. Oracle loop
+
+Not set up. The intended method is the fleet's oracle loop: perform one operation in the target application, save the file, perform it in CelCraft, diff the files and the frames. Start with one level and one palette.
