@@ -99,8 +99,8 @@ impl WelcomeState {
                 ui.columns(3, |cols| {
                     action = starter_card(
                         &mut cols[0],
-                        "1. Load Demo X-Sheet & Stage",
-                        "Seeds the Ghibli Pastoral Meadow scene onto the 24 fps X-Sheet and renders the live Stage preview.",
+                        "1. Load a Demo Scene",
+                        "Loads Meadow Kite: a painted meadow plate with a 12-drawing kite cel on twos, then plays it on the Stage.",
                         "Load Demo Scene",
                         Color32::from_rgb(110, 240, 205),
                         WelcomeAction::LoadDemoScene,

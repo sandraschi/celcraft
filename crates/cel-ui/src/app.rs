@@ -493,148 +493,98 @@ impl CelApp {
     }
 
     fn load_rich_demo(&mut self, demo: crate::sections::RichDemo) {
-        use crate::sections::RichDemo;
-        self.project_w = 1920;
-        self.project_h = 1080;
-        self.resolution = "1920x1080".into();
+        // The engine builds the whole scene (plate, drawings, layers, camera,
+        // post-FX, particles). The workstation only mirrors it into its controls.
+        let res = self.engine(Command::LoadDemo {
+            demo: demo.slug().into(),
+        });
+        let ok = res
+            .as_ref()
+            .and_then(|r| r.get("status"))
+            .and_then(|v| v.as_str())
+            == Some("ok");
+        if !ok {
+            let why = res
+                .as_ref()
+                .and_then(|r| r.get("error"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("engine did not answer");
+            self.status_text = format!("Could not load demo {}: {why}", demo.title());
+            return;
+        }
+
+        self.project_w = cel_core::demos::DEMO_WIDTH;
+        self.project_h = cel_core::demos::DEMO_HEIGHT;
+        self.resolution = format!("{}x{}", self.project_w, self.project_h);
         self.fps = 24.0;
-        self.total_frames = 24;
+        self.total_frames = cel_core::demos::DEMO_FRAMES;
         self.current_frame = 1;
         self.paint = None;
         self.plate_rgba = None;
         self.matte = None;
         self.preview_loaded_frame = 0;
+        self.project_name = demo.title().into();
 
-        let (name, preset, bloom, shafts, rim, grain, grade, p_kind, p_density, pan_end) =
-            match demo {
-                RichDemo::ShinkaiRooftop => (
-                    "Shinkai Golden Hour Rooftop",
-                    "ghibli",
-                    0.65,
-                    0.70,
-                    0.55,
-                    0.02,
-                    "shinkai_golden_hour",
-                    "cherry_blossoms",
-                    120,
-                    36.0,
-                ),
-                RichDemo::RainyTrainCrossing => (
-                    "Rainy Tokyo Train Crossing",
-                    "cyberpunk",
-                    0.45,
-                    0.25,
-                    0.65,
-                    0.03,
-                    "shinkai_twilight",
-                    "rain",
-                    180,
-                    60.0,
-                ),
-                RichDemo::GhibliWindmill => (
-                    "Ghibli Pastoral Meadow",
-                    "ghibli",
-                    0.25,
-                    0.35,
-                    0.20,
-                    0.01,
-                    "ghibli_pastoral",
-                    "dust_motes",
-                    80,
-                    20.0,
-                ),
-                RichDemo::CyberpunkAlley => (
-                    "Neo-Tokyo Rainy Alley",
-                    "cyberpunk",
-                    0.95,
-                    0.15,
-                    0.85,
-                    0.04,
-                    "cyberpunk_neon",
-                    "rain",
-                    220,
-                    -45.0,
-                ),
-                RichDemo::OvaMechaLaunch => (
-                    "1980s OVA Mecha Launch",
-                    "retro80s",
-                    0.55,
-                    0.45,
-                    0.75,
-                    0.06,
-                    "shinkai_twilight",
-                    "dust_motes",
-                    100,
-                    0.0,
-                ),
-            };
+        let look = demo.look();
+        self.fx_bloom = look.bloom;
+        self.fx_sun_shafts = look.sun_shafts;
+        self.fx_rim_light = look.rim_light;
+        self.fx_grain = look.grain;
+        self.fx_grade = look.grade.into();
+        self.particle_kind = look.particle_kind.into();
+        self.particle_density = look.particle_density;
 
-        self.project_name = name.into();
-        self.fx_bloom = bloom;
-        self.fx_sun_shafts = shafts;
-        self.fx_rim_light = rim;
-        self.fx_grain = grain;
-        self.fx_grade = grade.into();
-        self.particle_kind = p_kind.into();
-        self.particle_density = p_density;
-
-        let _ = self.engine(Command::DemoScene {
-            preset: preset.into(),
-        });
-        let _ = self.engine(Command::DrawBezierInk {
-            frame: 1,
-            p0: [520.0, 960.0],
-            p1: [760.0, 320.0],
-            p2: [1160.0, 320.0],
-            p3: [1400.0, 960.0],
-            ink_style: 1,
-            ink_tone: 255,
-            start_radius: 6.0,
-            end_radius: 2.0,
-            hardness: 0.85,
-        });
-        let _ = self.engine(Command::ConfigurePostFx {
-            bloom_strength: bloom,
-            bloom_threshold: 0.72,
-            bloom_radius: 8,
-            sun_shafts: shafts,
-            sun_x: 0.78,
-            sun_y: 0.18,
-            rim_light: rim,
-            grade_preset: grade.into(),
-            grain,
-        });
-        let _ = self.engine(Command::ConfigureParticles {
-            kind: p_kind.into(),
-            density: p_density,
-            wind_x: 0.22,
-            fall_speed: 0.55,
-            size: 1.1,
-            opacity: 0.8,
-        });
-        let _ = self.engine(Command::SetCameraKeyframe {
-            frame: 1,
-            pos_x: 0.0,
-            pos_y: 0.0,
-            pos_z: 0.0,
-            focal_distance: 1000.0,
-            aperture: 0.0,
-            easing: "ease_in_out".into(),
-        });
-        let _ = self.engine(Command::SetCameraKeyframe {
-            frame: 24,
-            pos_x: pan_end,
-            pos_y: 0.0,
-            pos_z: 80.0,
-            focal_distance: 1000.0,
-            aperture: 1.5,
-            easing: "ease_in_out".into(),
-        });
+        self.sync_xsheet_from_engine();
         self.load_stage_preview();
         self.paint_rev = self.paint_rev.wrapping_add(1);
         self.playing = true;
         self.active_tab = crate::sections::WorkspaceTab::Workstation;
-        self.status_text = format!("Loaded playable demo: {name}");
+        self.status_text = format!("Loaded demo: {}", demo.title());
+    }
+
+    /// Rebuild the X-sheet grid from the engine project. The grid keeps its own
+    /// copy of the exposures, so it must be refreshed whenever the project is
+    /// replaced (demo load, file open) or it shows the previous project's cells.
+    fn sync_xsheet_from_engine(&mut self) {
+        let Some(res) = self.engine(Command::XSheetGet { column: None }) else {
+            return;
+        };
+        let Some(columns) = res.get("columns").and_then(|v| v.as_array()) else {
+            return;
+        };
+        self.exposures.clear();
+        for column in columns {
+            let Some(name) = column.get("name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let index = match self.columns.iter().position(|c| c == name) {
+                Some(index) => index,
+                None => {
+                    self.columns.push(name.to_string());
+                    self.columns.len().saturating_sub(1)
+                }
+            };
+            let Some(cells) = column.get("cells").and_then(|v| v.as_object()) else {
+                continue;
+            };
+            for (frame, cell) in cells {
+                let Ok(frame) = frame.parse::<u32>() else {
+                    continue;
+                };
+                let level = cell
+                    .get("level_frame")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(frame as u64) as u32;
+                let hold = cell
+                    .get("is_hold")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                self.exposures.insert((frame, index), (level, hold));
+            }
+        }
+        if let Some(total) = res.get("total_frames").and_then(|v| v.as_u64()) {
+            self.total_frames = (total as u32).max(1);
+        }
     }
 
     fn load_stage_preview(&mut self) {
@@ -712,6 +662,7 @@ impl CelApp {
         self.plate_rgba = None;
         self.matte = None;
         self.preview_loaded_frame = 0;
+        self.sync_xsheet_from_engine();
         self.load_stage_preview();
     }
 
@@ -3973,11 +3924,25 @@ impl eframe::App for CelApp {
         match pending_depot_action {
             crate::depot::DepotAction::None => {}
             crate::depot::DepotAction::LoadPlate(path) => {
-                let _ = self.engine(Command::ImportPlate { path: path.clone() });
-                self.preview_loaded_frame = 0;
-                self.load_stage_preview();
-                self.active_tab = crate::sections::WorkspaceTab::Workstation;
-                self.status_text = format!("Loaded plate from Depot: {path}");
+                let res = self.engine(Command::ImportPlate { path: path.clone() });
+                let ok = res
+                    .as_ref()
+                    .and_then(|r| r.get("status"))
+                    .and_then(|v| v.as_str())
+                    == Some("ok");
+                if ok {
+                    self.preview_loaded_frame = 0;
+                    self.load_stage_preview();
+                    self.active_tab = crate::sections::WorkspaceTab::Workstation;
+                    self.status_text = format!("Loaded plate from Depot: {path}");
+                } else {
+                    let why = res
+                        .as_ref()
+                        .and_then(|r| r.get("error"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("engine did not answer");
+                    self.status_text = format!("Could not load plate {path}: {why}");
+                }
             }
             crate::depot::DepotAction::ImportTlv(path) => {
                 let _ = self.engine(Command::ImportTlvFile {
@@ -4018,22 +3983,8 @@ impl eframe::App for CelApp {
         // First-time user Welcome Screen ("3-3-1" studio pattern)
         match self.welcome.draw(ui.ctx()) {
             crate::welcome::WelcomeAction::LoadDemoScene => {
-                self.project_name = "Ghibli Pastoral Meadow".into();
-                self.resolution = "1920x1080".into();
-                self.total_frames = 24;
-                self.current_frame = 1;
-                self.project_w = 1920;
-                self.project_h = 1080;
-                self.paint = None;
-                self.plate_rgba = None;
-                self.matte = None;
-                self.preview_loaded_frame = 0;
-                self.paint_rev = self.paint_rev.wrapping_add(1);
-                let _ = self.engine(Command::DemoScene {
-                    preset: "ghibli".into(),
-                });
-                self.load_stage_preview();
-                self.status_text = "Loaded Ghibli Pastoral Meadow demo X-Sheet & Stage".into();
+                // Same path as the Demos tab: a real plate + cel scene, not a bare palette seed.
+                self.load_rich_demo(cel_core::demos::DemoId::MeadowKite);
             }
             crate::welcome::WelcomeAction::OpenInkAndPaint => {
                 self.selected_tool = "Bucket".into();
@@ -4056,6 +4007,34 @@ impl eframe::App for CelApp {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn loading_a_demo_puts_its_plate_cel_and_exposures_on_screen() {
+        let mut app = CelApp::default();
+        app.load_rich_demo(cel_core::demos::DemoId::MeadowKite);
+        assert_eq!((app.project_w, app.project_h), (1280, 720));
+        assert_eq!(app.total_frames, 24);
+        assert!(app.plate_rgba.is_some(), "stage has no background plate");
+        let cel = app.paint.as_ref().map(|c| {
+            c.pixels()
+                .iter()
+                .filter(|px| px.ink_style() > 0 || px.paint_style() > 0)
+                .count()
+        });
+        assert!(cel.unwrap_or(0) > 500, "stage cel is empty: {cel:?}");
+        // The X-sheet grid shows the demo's exposures (12 drawings on twos),
+        // not whatever the previous project left behind.
+        let col_a = app.columns.iter().position(|c| c == "Col_A").unwrap_or(99);
+        assert_eq!(app.exposures.get(&(1, col_a)), Some(&(1, false)));
+        assert_eq!(app.exposures.get(&(2, col_a)), Some(&(1, true)));
+        assert_eq!(app.exposures.get(&(3, col_a)), Some(&(2, false)));
+        assert_eq!(app.exposures.get(&(24, col_a)), Some(&(12, true)));
+        assert_eq!(
+            app.exposures.len(),
+            24,
+            "stale cells from the old project survived"
+        );
+    }
 
     #[test]
     fn headless_panel_layout_and_toggles_render_cleanly() {

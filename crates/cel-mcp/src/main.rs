@@ -103,6 +103,21 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Load a bundled studio demo (meadow-kite, alley-cat, cockpit-lock); --save writes it as a .celcraft project
+    LoadDemo {
+        #[arg(long, default_value = "meadow-kite")]
+        demo: String,
+        /// Save the loaded demo to this .celcraft path
+        #[arg(long)]
+        save: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the bundled studio demos
+    ListDemos {
+        #[arg(long)]
+        json: bool,
+    },
     /// Run directional autogap detection to bridge line art gaps
     AutogapBridge {
         #[arg(long)]
@@ -830,12 +845,16 @@ enum Cmd {
     },
     /// Render a deterministic anime-style animation to real PNG frames (+ MP4/GIF via ffmpeg)
     RenderAnimation {
+        /// Load this bundled demo first (meadow-kite, alley-cat, cockpit-lock)
+        #[arg(long)]
+        demo: Option<String>,
         #[arg(long, default_value_t = 640)]
         width: u32,
         #[arg(long, default_value_t = 360)]
         height: u32,
-        #[arg(long, default_value_t = 48)]
-        frames: u32,
+        /// Frame count. Defaults to the demo length with --demo, otherwise 48
+        #[arg(long)]
+        frames: Option<u32>,
         #[arg(long, default_value_t = 24.0)]
         fps: f32,
         #[arg(long, default_value = "demo-output/animation")]
@@ -1030,6 +1049,22 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             json,
         } => {
             let res = rt().block_on(dispatch(Command::CanvasInfo { width, height }));
+            print_output(&res, json);
+        }
+        Cmd::LoadDemo { demo, save, json } => {
+            let mut result = rt().block_on(dispatch(Command::LoadDemo { demo }));
+            if result["status"] == "ok" {
+                if let Some(path) = save {
+                    let saved = rt().block_on(dispatch(Command::SaveProject { path }));
+                    if let Some(obj) = result.as_object_mut() {
+                        obj.insert("saved".to_string(), saved);
+                    }
+                }
+            }
+            print_output(&result, json);
+        }
+        Cmd::ListDemos { json } => {
+            let res = rt().block_on(dispatch(Command::ListDemos));
             print_output(&res, json);
         }
         Cmd::DemoScene { preset, json } => {
@@ -1241,6 +1276,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             print_output(&res, json);
         }
         Cmd::RenderAnimation {
+            demo,
             width,
             height,
             frames,
@@ -1249,6 +1285,16 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             no_video,
             json,
         } => {
+            let mut demo_frames = None;
+            if let Some(name) = demo {
+                let loaded = rt().block_on(dispatch(Command::LoadDemo { demo: name }));
+                if loaded["status"] != "ok" {
+                    print_output(&loaded, json);
+                    return Ok(());
+                }
+                demo_frames = loaded["frames"].as_u64().map(|n| n as u32);
+            }
+            let frames = frames.or(demo_frames).unwrap_or(48);
             let res = rt().block_on(dispatch(Command::RenderAnimation {
                 width,
                 height,

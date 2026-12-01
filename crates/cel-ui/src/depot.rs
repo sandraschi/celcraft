@@ -43,7 +43,17 @@ pub struct DepotState {
 impl Default for DepotState {
     fn default() -> Self {
         if let Ok(text) = std::fs::read_to_string(DEPOT_PATH) {
-            if let Ok(assets) = serde_json::from_str::<Vec<DepotAsset>>(&text) {
+            if let Ok(mut assets) = serde_json::from_str::<Vec<DepotAsset>>(&text) {
+                // Depots saved before the bundled plates point at files that never existed.
+                for asset in &mut assets {
+                    let fixed = match asset.path.as_str() {
+                        "assets/reference/ghibli_meadow.png" => "demo:ghibli-meadow",
+                        "assets/reference/neo_tokyo_alley.png" => "demo:neotokyo-alley",
+                        "assets/reference/ova_cockpit.png" => "demo:ova-cockpit",
+                        _ => continue,
+                    };
+                    asset.path = fixed.into();
+                }
                 let next_id = assets
                     .iter()
                     .map(|a| a.id)
@@ -85,7 +95,7 @@ impl DepotState {
                     id: 1,
                     name: "Ghibli Meadow Reference Plate".into(),
                     category: "Background Plate".into(),
-                    path: "assets/reference/ghibli_meadow.png".into(),
+                    path: "demo:ghibli-meadow".into(),
                     tags: "pastoral, sky, clouds".into(),
                     notes: "Warm sunlit meadow background plate".into(),
                 },
@@ -93,7 +103,7 @@ impl DepotState {
                     id: 2,
                     name: "Neo-Tokyo Rainy Alley".into(),
                     category: "Background Plate".into(),
-                    path: "assets/reference/neo_tokyo_alley.png".into(),
+                    path: "demo:neotokyo-alley".into(),
                     tags: "cyberpunk, night, neon".into(),
                     notes: "High-contrast neon city alley plate".into(),
                 },
@@ -101,7 +111,7 @@ impl DepotState {
                     id: 3,
                     name: "OVA Mecha Cockpit".into(),
                     category: "Background Plate".into(),
-                    path: "assets/reference/ova_cockpit.png".into(),
+                    path: "demo:ova-cockpit".into(),
                     tags: "mecha, 80s, sci-fi".into(),
                     notes: "Retro 1980s OVA mecha cockpit plate".into(),
                 },
@@ -357,5 +367,27 @@ mod tests {
         );
         depot.delete(id);
         assert_eq!(depot.assets.len(), before);
+    }
+
+    #[test]
+    fn every_seeded_asset_points_at_something_that_exists() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for asset in DepotState::seeded().assets {
+            if let Some(name) = asset.path.strip_prefix("demo:") {
+                assert!(
+                    cel_core::demos::bundled_plate(name).is_some(),
+                    "{} names a plate that is not bundled: {}",
+                    asset.name,
+                    asset.path
+                );
+            } else {
+                assert!(
+                    root.join(&asset.path).is_file(),
+                    "{} points at a missing file: {}",
+                    asset.name,
+                    asset.path
+                );
+            }
+        }
     }
 }

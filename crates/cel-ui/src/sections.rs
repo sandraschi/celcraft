@@ -42,15 +42,9 @@ impl WorkspaceTab {
     }
 }
 
-/// Curated playable studio demo presets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RichDemo {
-    ShinkaiRooftop,
-    RainyTrainCrossing,
-    GhibliWindmill,
-    CyberpunkAlley,
-    OvaMechaLaunch,
-}
+/// The bundled studio demos. Titles, descriptions and content all come from
+/// `cel_core::demos`, so a card cannot promise something the engine does not build.
+pub type RichDemo = cel_core::demos::DemoId;
 
 /// LLM assistant configuration shown in the LLM tab.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -145,44 +139,13 @@ pub fn render_demos_tab(ui: &mut Ui, pal: SkinPalette) -> Option<RichDemo> {
     ui.heading(RichText::new("Playable Studio Demos").color(pal.accent));
     ui.label(
         RichText::new(
-            "One-click studio scenes that configure palette, drawn cel artwork, Shinkai Post-FX, atmospheric particles, and camera keyframes, then switch straight to the Workstation.",
+            "Each demo loads a real project: a painted background plate, a 12-drawing ink-and-paint cel on its own layer, camera keyframes, post-FX and particles. It then switches to the Workstation and plays.",
         )
         .color(pal.text_muted),
     );
     ui.add_space(8.0);
 
-    let cards = [
-        (
-            RichDemo::ShinkaiRooftop,
-            "Shinkai Golden Hour Rooftop",
-            "Golden hour color grade, bloom 0.65, radial sun shafts, drifting cherry blossoms, tapered Bezier cel silhouette, and a gentle dolly-in camera keyframe.",
-            "1920x1080 @ 24 fps | Shinkai Golden Hour + Sakura",
-        ),
-        (
-            RichDemo::RainyTrainCrossing,
-            "Rainy Tokyo Train Crossing",
-            "Twilight indigo-magenta grade, diagonal Shinkai rain streaks, 2.5D rim lighting, and a horizontal multiplane camera pan across frames 1-24.",
-            "1920x1080 @ 24 fps | Shinkai Twilight + Rain",
-        ),
-        (
-            RichDemo::GhibliWindmill,
-            "Ghibli Pastoral Meadow",
-            "Soft pastoral color grade, warm sunlit dust motes, classic graphite ink & meadow palette, and painted rolling hills.",
-            "1920x1080 @ 24 fps | Ghibli Pastoral + Dust Motes",
-        ),
-        (
-            RichDemo::CyberpunkAlley,
-            "Neo-Tokyo Rainy Alley",
-            "High-contrast cyberpunk neon grade, strong bloom halation, 2.5D cyan rim lighting, and heavy night rain.",
-            "1920x1080 @ 24 fps | Cyberpunk Neon + Rain + Rim",
-        ),
-        (
-            RichDemo::OvaMechaLaunch,
-            "1980s OVA Mecha Launch",
-            "Classic 1980s film grain, subtle bokeh depth-of-field, saturated primary cel palette, and dramatic multiplane dolly.",
-            "1920x1080 @ 24 fps | Retro OVA + Film Grain + Bokeh",
-        ),
-    ];
+    let cards = RichDemo::ALL.map(|demo| (demo, demo.title(), demo.summary(), demo.meta()));
 
     ScrollArea::vertical().show(ui, |ui| {
         for (demo, title, desc, meta) in cards {
@@ -420,7 +383,7 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalett
             ui.label("CelCraft is a pure-Rust digital ink-and-paint and 2D anime compositing workstation. Every drawing separates Ink (your contour lines) from Paint (your flat fills), so you can recolor any swatch across an entire scene without ever smudging your linework.");
             ui.add_space(8.0);
             ui.label(RichText::new("Your First 60 Seconds:").strong().color(pal.accent));
-            ui.label("1. Open the Demos tab above and click 'Load & Play Demo' on Shinkai Golden Hour Rooftop to see a complete scene immediately.");
+            ui.label("1. Open the Demos tab above and click 'Load & Play Demo' on Meadow Kite to see a complete scene immediately.");
             ui.label("2. Switch back to Workstation and press Play on the timeline to watch the scene animate with live bloom, sun shafts, and drifting cherry blossoms.");
             ui.label("3. Pick the Pen tool in the left sidebar and sketch directly on the Stage. Use middle-mouse drag to pan and Ctrl + mouse wheel to zoom up to 800%.");
             ui.label("4. Toggle either sidebar, the Tab Bar, all 9 Trade-Dress Skins (including Baroque Velvet & Gold), or all 7 Procedural Backdrops from the View menu or top bar.");

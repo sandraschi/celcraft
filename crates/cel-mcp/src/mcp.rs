@@ -219,6 +219,22 @@ fn tools() -> &'static [Tool] {
             }),
         },
         Tool {
+            name: "cel_load_demo",
+            description: "Load a bundled studio demo as the active project: painted background plate, a 12-drawing ink-and-paint cel layer on twos, camera keyframes, post-FX and particles. Follow with cel_render_animation or cel_stage_preview.",
+            schema: || obj(json!({
+                "demo": { "type": "string", "description": "Demo slug: meadow-kite, alley-cat, or cockpit-lock" }
+            }), &["demo"]),
+            build: |a| Ok(Command::LoadDemo {
+                demo: req_str(a, "demo")?,
+            }),
+        },
+        Tool {
+            name: "cel_list_demos",
+            description: "List the bundled studio demos with slug, title and what each one contains.",
+            schema: || obj(json!({}), &[]),
+            build: |_a| Ok(Command::ListDemos),
+        },
+        Tool {
             name: "cel_autogap_bridge",
             description: "Detect unclosed line endpoints and bridge gaps with virtual directional barriers.",
             schema: || obj(json!({
