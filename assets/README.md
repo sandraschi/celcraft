@@ -7,7 +7,7 @@ keychain (Settings -> AI -> Game assets) and is never stored in this repo.
 
 | File | Style | Cost |
 |---|---|---|
-| `ghibli-meadow.png` | Ghibli pastoral meadow, wide | $0.15 |
+| `pastoral-meadow.png` | Pastoral pastoral meadow, wide | $0.15 |
 | `neotokyo-alley.png` | Neo-Tokyo cyberpunk alley at night, wide | $0.15 |
 | `ova-cockpit.png` | Retro 80s OVA mecha cockpit, wide | $0.15 |
 
@@ -19,7 +19,7 @@ Since 2026-12-01 a 1280x720 JPEG copy of each (centre-cropped to 16:9) lives in
 `crates/cel-core/assets/demo-plates/` and is embedded in `cel-mcp` and `cel-ui`
 as the background of the three bundled demos (`meadow-kite`, `alley-cat`,
 `cockpit-lock`). `ImportPlate` and the Asset Depot reach them by the paths
-`demo:ghibli-meadow`, `demo:neotokyo-alley` and `demo:ova-cockpit`.
+`demo:pastoral-meadow`, `demo:neotokyo-alley` and `demo:ova-cockpit`.
 
 ## fixtures/ - OpenToonz import fixtures (hand-written, deterministic)
 

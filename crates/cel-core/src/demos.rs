@@ -13,7 +13,7 @@ use cel_render::{BlendMode, GradePreset, ParticleKind};
 use cel_tlv::{draw_bezier_ink, flood_fill, BezierInk, ColorRgba, TlvCanvas};
 use std::f32::consts::{PI, TAU};
 
-const MEADOW_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ghibli-meadow.jpg");
+const MEADOW_PLATE: &[u8] = include_bytes!("../assets/demo-plates/pastoral-meadow.jpg");
 const ALLEY_PLATE: &[u8] = include_bytes!("../assets/demo-plates/neotokyo-alley.jpg");
 const COCKPIT_PLATE: &[u8] = include_bytes!("../assets/demo-plates/ova-cockpit.jpg");
 
@@ -64,7 +64,7 @@ impl DemoId {
     /// Parse a slug or one of its short aliases.
     pub fn parse_str(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().replace('_', "-").as_str() {
-            "meadow-kite" | "meadow" | "kite" | "ghibli" => Some(DemoId::MeadowKite),
+            "meadow-kite" | "meadow" | "kite" | "pastoral" => Some(DemoId::MeadowKite),
             "alley-cat" | "alley" | "cat" | "cyberpunk" => Some(DemoId::AlleyCat),
             "cockpit-lock" | "cockpit" | "hud" | "ova" | "retro80s" => Some(DemoId::CockpitLock),
             _ => None,
@@ -106,7 +106,7 @@ impl DemoId {
                 sun_shafts: 0.30,
                 rim_light: 0.0,
                 grain: 0.01,
-                grade: "ghibli_pastoral",
+                grade: "pastoral",
                 particle_kind: "dust_motes",
                 particle_density: 70,
             },
@@ -124,7 +124,7 @@ impl DemoId {
                 sun_shafts: 0.15,
                 rim_light: 0.0,
                 grain: 0.06,
-                grade: "shinkai_golden_hour",
+                grade: "golden_hour",
                 particle_kind: "none",
                 particle_density: 0,
             },
@@ -136,7 +136,8 @@ impl DemoId {
 /// here, so the Asset Depot and `ImportPlate` work from an installed build.
 pub fn bundled_plate(name: &str) -> Option<&'static [u8]> {
     match name {
-        "ghibli-meadow" => Some(MEADOW_PLATE),
+        "pastoral-meadow" => Some(MEADOW_PLATE),
+        "ghibli-meadow" => Some(MEADOW_PLATE), // legacy-alias (v2.4.0 name)
         "neotokyo-alley" => Some(ALLEY_PLATE),
         "ova-cockpit" => Some(COCKPIT_PLATE),
         _ => None,
@@ -656,7 +657,7 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
 
     let (plate_name, plate_bytes, cel_name, cel_z, blend, focal, aperture, peak) = match demo {
         DemoId::MeadowKite => (
-            "demo:ghibli-meadow",
+            "demo:pastoral-meadow",
             MEADOW_PLATE,
             "Kite",
             900.0,
@@ -786,11 +787,13 @@ mod tests {
 
     #[test]
     fn bundled_plates_import_by_name_without_a_file_on_disk() {
-        for name in ["ghibli-meadow", "neotokyo-alley", "ova-cockpit"] {
+        for name in ["pastoral-meadow", "neotokyo-alley", "ova-cockpit"] {
             let plate = scene::import_plate_file(&format!("demo:{name}")).unwrap();
             assert_eq!((plate.width, plate.height), (1280, 720), "{name}");
         }
         assert!(scene::import_plate_file("demo:windmill").is_err());
+        // The v2.4.0 name of the meadow plate still resolves.
+        assert!(scene::import_plate_file("demo:ghibli-meadow").is_ok()); // legacy-alias
     }
 
     fn png_bytes(img: &image::RgbaImage) -> Vec<u8> {
