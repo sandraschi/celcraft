@@ -1,6 +1,6 @@
 //! 3D Multiplane Camera Rig and synthetic Depth-of-Field (DoF) bokeh.
 //!
-//! Simulates classical multiplane glass-level camera stands (Acme / Disney / Ghibli)
+//! Simulates classical multiplane glass-level camera stands (Acme / Disney / Pastoral)
 //! with realistic parallax perspective, focal plane convergence, and optical bokeh.
 #![forbid(unsafe_code)]
 

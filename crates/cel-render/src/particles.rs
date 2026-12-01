@@ -1,4 +1,4 @@
-//! Procedural Shinkai atmospheric particles: rain streaks, snow, cherry blossoms, sunlit dust motes.
+//! Procedural atmospheric particles: rain streaks, snow, cherry blossoms, sunlit dust motes.
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};

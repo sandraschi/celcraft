@@ -1,4 +1,4 @@
-//! Shinkai-grade compositing blend modes, 2.5D rim lighting, and post-FX (bloom, sun shafts, grade, grain).
+//! Cinematic-grade compositing blend modes, 2.5D rim lighting, and post-FX (bloom, sun shafts, grade, grain).
 #![forbid(unsafe_code)]
 
 use crate::normal_map::{apply_cel_lighting, compute_distance_field, synthesize_normal_map_auto};
@@ -36,11 +36,14 @@ pub enum GradePreset {
     #[default]
     None,
     /// Warm golden highlights, deep azure shadows, lifted atmospheric contrast.
-    ShinkaiGoldenHour,
+    #[serde(alias = "shinkai_golden_hour")] // legacy-alias
+    GoldenHour,
     /// Violet-indigo shadows with amber-magenta sunset highlights.
-    ShinkaiTwilight,
+    #[serde(alias = "shinkai_twilight")] // legacy-alias
+    Twilight,
     /// Soft pastoral greens and warm sunlit midtones.
-    GhibliPastoral,
+    #[serde(alias = "ghibli_pastoral")] // legacy-alias
+    Pastoral,
     /// Cool cyan shadows and punchy magenta-amber neon highlights.
     CyberpunkNeon,
 }
@@ -48,9 +51,14 @@ pub enum GradePreset {
 impl GradePreset {
     pub fn parse_str(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "shinkai_golden_hour" | "golden_hour" | "shinkai" => Self::ShinkaiGoldenHour,
-            "shinkai_twilight" | "twilight" => Self::ShinkaiTwilight,
-            "ghibli_pastoral" | "ghibli" => Self::GhibliPastoral,
+            "golden_hour" => Self::GoldenHour,
+            "twilight" => Self::Twilight,
+            "pastoral" => Self::Pastoral,
+            // Names used before the 2026-12 naming scrub; kept so old projects
+            // and scripts load.
+            "shinkai_golden_hour" | "shinkai" => Self::GoldenHour, // legacy-alias
+            "shinkai_twilight" => Self::Twilight,                  // legacy-alias
+            "ghibli_pastoral" | "ghibli" => Self::Pastoral,        // legacy-alias
             "cyberpunk_neon" | "cyberpunk" => Self::CyberpunkNeon,
             _ => Self::None,
         }
@@ -59,9 +67,9 @@ impl GradePreset {
     pub fn id(self) -> u32 {
         match self {
             Self::None => 0,
-            Self::ShinkaiGoldenHour => 1,
-            Self::ShinkaiTwilight => 2,
-            Self::GhibliPastoral => 3,
+            Self::GoldenHour => 1,
+            Self::Twilight => 2,
+            Self::Pastoral => 3,
             Self::CyberpunkNeon => 4,
         }
     }
@@ -360,21 +368,21 @@ fn grade_rgb(r: f32, g: f32, b: f32, preset: GradePreset) -> (f32, f32, f32) {
     let luma = (0.299 * r + 0.587 * g + 0.114 * b).clamp(0.0, 1.0);
     match preset {
         GradePreset::None => (r, g, b),
-        GradePreset::ShinkaiGoldenHour => {
+        GradePreset::GoldenHour => {
             let shadow = 1.0 - luma;
             let nr = (r * 1.08 + luma * 0.06 - shadow * 0.03).clamp(0.0, 1.0);
             let ng = (g * 1.02 + luma * 0.02).clamp(0.0, 1.0);
             let nb = (b * 0.94 + shadow * 0.10).clamp(0.0, 1.0);
             (nr, ng, nb)
         }
-        GradePreset::ShinkaiTwilight => {
+        GradePreset::Twilight => {
             let shadow = 1.0 - luma;
             let nr = (r * 1.05 + luma * 0.07 + shadow * 0.03).clamp(0.0, 1.0);
             let ng = (g * 0.92 + luma * 0.02).clamp(0.0, 1.0);
             let nb = (b * 1.08 + shadow * 0.12).clamp(0.0, 1.0);
             (nr, ng, nb)
         }
-        GradePreset::GhibliPastoral => {
+        GradePreset::Pastoral => {
             let nr = (r * 1.03 + 0.01).clamp(0.0, 1.0);
             let ng = (g * 1.06 + 0.01).clamp(0.0, 1.0);
             let nb = (b * 0.97 + 0.01).clamp(0.0, 1.0);
@@ -475,6 +483,29 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::unwrap_used)]
+    fn grade_presets_saved_under_their_old_names_still_load() {
+        // Projects and scripts written before the 2026-12 naming scrub.
+        let old_golden = "shinkai_golden_hour"; // legacy-alias
+        let old_twilight = "shinkai_twilight"; // legacy-alias
+        let old_pastoral = "ghibli_pastoral"; // legacy-alias
+        assert_eq!(GradePreset::parse_str(old_golden), GradePreset::GoldenHour);
+        assert_eq!(GradePreset::parse_str(old_twilight), GradePreset::Twilight);
+        assert_eq!(GradePreset::parse_str(old_pastoral), GradePreset::Pastoral);
+        for (old, new, want) in [
+            (old_golden, "golden_hour", GradePreset::GoldenHour),
+            (old_twilight, "twilight", GradePreset::Twilight),
+            (old_pastoral, "pastoral", GradePreset::Pastoral),
+        ] {
+            let from_old: GradePreset = serde_json::from_str(&format!("\"{old}\"")).unwrap();
+            let from_new: GradePreset = serde_json::from_str(&format!("\"{new}\"")).unwrap();
+            assert_eq!((from_old, from_new), (want, want));
+            // New files are written with the new name only.
+            assert_eq!(serde_json::to_string(&want).unwrap(), format!("\"{new}\""));
+        }
+    }
+
+    #[test]
     fn blend_modes_multiply_screen_add_behave_as_expected() {
         let mut mul = vec![128, 128, 128, 255];
         blend_rgba(&mut mul, &[128, 128, 128, 255], BlendMode::Multiply, 1.0);
@@ -509,7 +540,7 @@ mod tests {
             sun_shafts: 0.65,
             sun_x: 0.8,
             sun_y: 0.2,
-            grade_preset: GradePreset::ShinkaiGoldenHour,
+            grade_preset: GradePreset::GoldenHour,
             grain: 0.04,
             ..PostFxConfig::default()
         };

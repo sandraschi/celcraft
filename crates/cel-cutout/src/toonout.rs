@@ -117,13 +117,16 @@ fn load_session(model: &Path) -> Result<(Session, String), String> {
         .with_telemetry(false)
         .build()
         .map_err(|err| format!("ONNX Runtime did not start: {err}"))?;
-    let directml = (|| {
-        let mut builder = Session::builder(&env)?
-            .with_execution_providers([ort::ep::DirectML::default().build()])?;
-        builder.commit_from_file(model)
-    })();
-    if let Ok(session) = directml {
-        return Ok((session, "directml".into()));
+    #[cfg(windows)]
+    {
+        let directml = (|| {
+            let mut builder = Session::builder(&env)?
+                .with_execution_providers([ort::ep::DirectML::default().build()])?;
+            builder.commit_from_file(model)
+        })();
+        if let Ok(session) = directml {
+            return Ok((session, "directml".into()));
+        }
     }
     let mut builder =
         Session::builder(&env).map_err(|err| format!("ToonOut ONNX did not load: {err}"))?;

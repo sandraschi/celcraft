@@ -7,8 +7,12 @@ description = "Figure masks: a weight-free runner, SkyTNT ISNet, and ToonOut whe
 
 [dependencies]
 ndarray = "0.17"
-ort = { version = "=2.0.0-rc.15", features = ["directml"] }
+ort = { version = "=2.0.0-rc.15" }
 tract-onnx = "0.23.10"
+
+# DirectML exists only on Windows. Elsewhere ToonOut runs on ONNX Runtime's CPU provider.
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
 
 [lints]
 workspace = true
