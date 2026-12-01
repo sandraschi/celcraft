@@ -1,9 +1,9 @@
 //! Canonical Craft Fleet Trade-Dress Skin Engine (DJCraft / DevCraft / SleepCraft standard).
 //!
 //! 9 curated trade-dress palettes (`BattleConsole`, `CockpitDark`, `ClubMidnight`,
-//! `CarbonDeck`, `ShockingPink`, `SynthwaveOutrun`, `LcarsStarfleet`, `BaroqueGold`,
+//! `CarbonDeck`, `ShockingPink`, `SynthwaveOutrun`, `StarshipConsole`, `BaroqueGold`,
 //! `DaylightStudio`), 7 procedural backdrops (including `BaroqueDamask` and `RobotCircuit`),
-//! ornate card decorations (`OrnateDoubleBorder`, `LcarsBracket`, `NeonGlow`, `Clean`),
+//! ornate card decorations (`OrnateDoubleBorder`, `PillBracket`, `NeonGlow`, `Clean`),
 //! and readable font floor (`12.5` - `20.0` px) across dark and light themes.
 #![forbid(unsafe_code)]
 
@@ -21,7 +21,8 @@ pub enum SkinId {
     CarbonDeck,
     ShockingPink,
     SynthwaveOutrun,
-    LcarsStarfleet,
+    #[serde(alias = "LcarsStarfleet")] // legacy-alias
+    StarshipConsole,
     BaroqueGold,
     DaylightStudio,
 }
@@ -34,7 +35,7 @@ impl SkinId {
         Self::CarbonDeck,
         Self::ShockingPink,
         Self::SynthwaveOutrun,
-        Self::LcarsStarfleet,
+        Self::StarshipConsole,
         Self::BaroqueGold,
         Self::DaylightStudio,
     ];
@@ -47,7 +48,7 @@ impl SkinId {
             Self::CarbonDeck => "Carbon Deck",
             Self::ShockingPink => "Shocking Pink Club",
             Self::SynthwaveOutrun => "Synthwave Outrun",
-            Self::LcarsStarfleet => "Star Trek LCARS",
+            Self::StarshipConsole => "Starship Console",
             Self::BaroqueGold => "Baroque Velvet & Gold",
             Self::DaylightStudio => "Daylight Studio",
         }
@@ -60,7 +61,7 @@ impl SkinId {
     pub fn recommended_backdrop(self) -> BackdropStyle {
         match self {
             Self::BaroqueGold => BackdropStyle::BaroqueDamask,
-            Self::LcarsStarfleet => BackdropStyle::StarfieldWarp,
+            Self::StarshipConsole => BackdropStyle::StarfieldWarp,
             Self::ShockingPink | Self::SynthwaveOutrun => BackdropStyle::SparkleClub,
             Self::CarbonDeck => BackdropStyle::CarbonWeave,
             Self::DaylightStudio => BackdropStyle::Solid,
@@ -75,7 +76,7 @@ pub enum CardDecorStyle {
     #[default]
     Clean,
     OrnateDoubleBorder,
-    LcarsBracket,
+    PillBracket,
     NeonGlow,
 }
 
@@ -154,7 +155,7 @@ impl SkinPalette {
                 decor: CardDecorStyle::OrnateDoubleBorder,
                 border_width: 2.2,
             },
-            SkinId::LcarsStarfleet => Self {
+            SkinId::StarshipConsole => Self {
                 bg: Color32::from_rgb(6, 7, 16),
                 panel_bg: Color32::from_rgb(16, 18, 36),
                 card_fill: Color32::from_rgb(22, 24, 48),
@@ -166,7 +167,7 @@ impl SkinPalette {
                 danger: Color32::from_rgb(255, 102, 102),
                 warn: Color32::from_rgb(255, 186, 82),
                 ok: Color32::from_rgb(85, 204, 255),
-                decor: CardDecorStyle::LcarsBracket,
+                decor: CardDecorStyle::PillBracket,
                 border_width: 2.2,
             },
             SkinId::SynthwaveOutrun => Self {
@@ -317,7 +318,7 @@ impl SkinPalette {
 }
 
 /// Renders a DJCraft-styled decorated card (Baroque gilded double-frame + corner studs,
-/// Starfleet LCARS bracket, NeonGlow rim, or Clean studio frame).
+/// Starship bracket, NeonGlow rim, or Clean studio frame).
 pub fn decorated_card(
     ui: &mut egui::Ui,
     pal: SkinPalette,
@@ -342,12 +343,12 @@ pub fn decorated_card(
     );
     let corner = match pal.decor {
         CardDecorStyle::OrnateDoubleBorder => CornerRadius::same(4),
-        CardDecorStyle::LcarsBracket => CornerRadius::same(10),
+        CardDecorStyle::PillBracket => CornerRadius::same(10),
         CardDecorStyle::NeonGlow => CornerRadius::same(8),
         CardDecorStyle::Clean => CornerRadius::same(6),
     };
     let shadow = match pal.decor {
-        CardDecorStyle::NeonGlow | CardDecorStyle::LcarsBracket => Shadow {
+        CardDecorStyle::NeonGlow | CardDecorStyle::PillBracket => Shadow {
             offset: [0, 0],
             blur: 12,
             spread: 1,
@@ -404,7 +405,7 @@ pub fn decorated_card(
                 painter.circle_filled(pt, 3.4, pal.accent);
             }
         }
-        CardDecorStyle::LcarsBracket => {
+        CardDecorStyle::PillBracket => {
             let left_bar = egui::Rect::from_min_max(
                 egui::pos2(rect.left() + 1.0, rect.top() + 8.0),
                 egui::pos2(rect.left() + 6.0, rect.bottom() - 8.0),

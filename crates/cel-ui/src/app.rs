@@ -90,7 +90,7 @@ pub struct CelApp {
     stage_angle_deg: f32,
     marquee_start: Option<(f32, f32)>,
     marquee_end: Option<(f32, f32)>,
-    // Tier 13: Shinkai Post-FX UI controls
+    // Tier 13: Post-FX UI controls
     fx_bloom: f32,
     fx_sun_shafts: f32,
     fx_rim_light: f32,
@@ -184,7 +184,7 @@ impl Default for CelApp {
         }
 
         Self {
-            project_name: "Ghibli Pastoral Meadow".into(),
+            project_name: "Pastoral Meadow".into(),
             resolution: "1920x1080".into(),
             fps: 24.0,
             swatches: vec![
@@ -285,7 +285,7 @@ impl Default for CelApp {
             settings: crate::sections::AppSettings::default(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
-            save_path: "demo-output/project.celcraft".into(),
+            save_path: crate::paths::default_path("project.celcraft"),
             recent: Self::load_recent(),
             plate_rgba: None,
             matte: None,
@@ -303,7 +303,7 @@ impl Default for CelApp {
             shots_loaded: false,
             shot_rename: "Shot 01".into(),
             waveform: Vec::new(),
-            audio_path: "demo-output/dialogue.wav".into(),
+            audio_path: crate::paths::default_path("dialogue.wav"),
         }
     }
 }
@@ -493,7 +493,7 @@ impl CelApp {
     }
 
     fn load_recent() -> Vec<String> {
-        std::fs::read_to_string("demo-output/recent-projects.txt")
+        crate::paths::read_state("recent-projects.txt")
             .map(|text| {
                 text.lines()
                     .filter(|line| !line.is_empty())
@@ -508,8 +508,7 @@ impl CelApp {
         self.recent.retain(|existing| existing != &path);
         self.recent.insert(0, path);
         self.recent.truncate(8);
-        let _ = std::fs::create_dir_all("demo-output");
-        let _ = std::fs::write("demo-output/recent-projects.txt", self.recent.join("\n"));
+        let _ = crate::paths::write_state("recent-projects.txt", &self.recent.join("\n"));
     }
 
     fn load_rich_demo(&mut self, demo: crate::sections::RichDemo) {
@@ -1070,7 +1069,7 @@ impl CelApp {
             }
         }
 
-        // Tier 14: Live atmospheric particles and Shinkai Post-FX preview on the Stage.
+        // Tier 14: Live atmospheric particles and Post-FX preview on the Stage.
         let p_kind = cel_render::ParticleKind::parse_str(&self.particle_kind);
         if p_kind != cel_render::ParticleKind::None && self.particle_density > 0 {
             let p_cfg = cel_render::ParticleConfig {
@@ -1227,7 +1226,8 @@ impl CelApp {
     fn run_palette(&mut self, name: &str) {
         match name {
             "Render: Export OpenEXR 16F" => {
-                let path = format!("demo-output/exr/frame_{:03}.exr", self.current_frame);
+                let path =
+                    crate::paths::export_path(&format!("exr/frame_{:03}.exr", self.current_frame));
                 let _ = self.engine(Command::ExportExr {
                     frame: self.current_frame,
                     total_frames: self.total_frames,
@@ -1242,7 +1242,7 @@ impl CelApp {
                     height: self.project_h,
                     frame_count: self.total_frames,
                     fps: self.fps,
-                    output_path: "demo-output/master.mov".into(),
+                    output_path: crate::paths::export_path("master.mov"),
                 });
             }
             // These six used to fire a fixed engine call on synthetic input and
@@ -1271,9 +1271,9 @@ impl CelApp {
                 self.status_text =
                     "Active Tool: Tape (drag on the Stage draws a hard ink guide)".into();
             }
-            "Preset: Seed Ghibli Pastoral" => {
+            "Preset: Seed Pastoral" => {
                 let _ = self.replace_project(Command::DemoScene {
-                    preset: "ghibli".into(),
+                    preset: "pastoral".into(),
                 });
             }
             "Preset: Seed Cyberpunk Neon" => {
@@ -1323,6 +1323,7 @@ impl CelApp {
 
     fn generate_dialogue(&mut self) {
         let path = self.audio_path.clone();
+        crate::paths::ensure_parent(&path);
         let _ = self.engine(Command::WriteDemoWav {
             path: path.clone(),
             seconds: 2.0,
@@ -1808,7 +1809,7 @@ impl CelApp {
                                     "Select non-destructive Bézier guide tape",
                                 ),
                                 (
-                                    "Preset: Seed Ghibli Pastoral",
+                                    "Preset: Seed Pastoral",
                                     "Load watercolor pastoral meadow aesthetic",
                                 ),
                                 (
@@ -1954,7 +1955,7 @@ impl CelApp {
                                         ui.add_space(6.0);
                                         for (step, desc) in [
                                             ("1. Launch with Demo State", "CelCraft boots in ~72 ms with a 24-frame, 1920x1080 @ 24 fps workspace, default ink/paint palette, and meadow background."),
-                                            ("2. Create or Seed a Project", "Use File -> New... (Ctrl+N) or File -> Seed Preset (Ghibli Pastoral, Neo-Tokyo Alley, OVA Mecha Cockpit)."),
+                                            ("2. Create or Seed a Project", "Use File -> New... (Ctrl+N) or File -> Seed Preset (Pastoral, Neo-Tokyo Alley, OVA Mecha Cockpit)."),
                                             ("3. Ink & Paint on Stage", "Use Pen (1-px Windows Ink pressure-sensitive linework) and Bucket (flood fill) or right-click for the Stylus Radial HUD."),
                                             ("4. Time Exposures in X-Sheet", "Select any cell and press K (Keyframe), H (Toggle Hold), +/- (Extend/Reduce), or Delete (Clear)."),
                                             ("5. Render & Export", "Use File -> Export OpenEXR 16F, Export ProRes 4444, or Ctrl+E to render PNG/MP4/GIF frames."),
@@ -1971,7 +1972,7 @@ impl CelApp {
                                         ui.label("• Top 8-menu bar with switch_on_hover, Command Palette (Ctrl+Shift+P), and Local AI Chat Dock (Ctrl+J).\n• Headless smoke verification: cargo run -p cel-ui -- --smoke");
                                         ui.add_space(6.0);
                                         ui.label(RichText::new("CLI (cel-mcp <subcommand> --json)").strong());
-                                        ui.code("cel-mcp status --json\ncel-mcp demo-scene --preset ghibli --json\ncel-mcp draw-stroke --frame 1 --x0 100 --y0 100 --x1 240 --y1 100 --save shot01.celcraft --json\ncel-mcp audio-lipsync-wav --path demo-output/dialogue.wav --fps 24 --column Dialogue --json\ncel-mcp render-animation --output-dir demo-output/render --json");
+                                        ui.code("cel-mcp status --json\ncel-mcp demo-scene --preset pastoral --json\ncel-mcp draw-stroke --frame 1 --x0 100 --y0 100 --x1 240 --y1 100 --save shot01.celcraft --json\ncel-mcp audio-lipsync-wav --path demo-output/dialogue.wav --fps 24 --column Dialogue --json\ncel-mcp render-animation --output-dir demo-output/render --json");
                                         ui.add_space(6.0);
                                         ui.label(RichText::new("MCP 2026-07-28 Server (cel-mcp mcp)").strong());
                                         ui.label("Exposes 52 tools (cel_status, cel_project_*, cel_palette_*, cel_xsheet_*, cel_draw_stroke, cel_erase_stroke, cel_sample_cel, cel_paint_fill, cel_seek_audio, cel_add_shot, cel_rename_shot, cel_select_shot, cel_list_shots, cel_audio_lipsync_wav, cel_render_animation, cel_export_exr, cel_export_prores, celcraft_skill_read) plus resources/list & resources/read.");
@@ -1983,7 +1984,7 @@ impl CelApp {
                                             "• Non-Destructive Vector Tape: Use cel_vector_tape_add to place quadratic Bézier containment guides without modifying permanent ink pixels.",
                                             "• BLAKE3 Deduplication: Run cel_cas_index to identify duplicate held frames across the project.",
                                             "• Preview vs. Delivery Resolution: The stage preview renders at 560x315 while draw-stroke and paint-fill write at full project resolution.",
-                                            "• Fast Pipeline Check: Run `just demo` or `pwsh -NoProfile -File demo-ghibli.ps1` for a full 19-step JSON receipt run.",
+                                            "• Fast Pipeline Check: Run `just demo` or `pwsh -NoProfile -File demo-pipeline.ps1` for a full 19-step JSON receipt run.",
                                         ] {
                                             ui.label(tip);
                                             ui.add_space(3.0);
@@ -2315,6 +2316,7 @@ impl eframe::App for CelApp {
             }
             if i.modifiers.command && i.key_pressed(egui::Key::S) {
                 let path = self.save_path.clone();
+                crate::paths::ensure_parent(&path);
                 let _ = self.engine(Command::SaveProject { path });
             }
             if i.modifiers.command && i.key_pressed(egui::Key::O) {
@@ -2326,7 +2328,7 @@ impl eframe::App for CelApp {
                     height: self.project_h,
                     frame_count: self.total_frames,
                     fps: self.fps,
-                    output_dir: "demo-output/ui-render".into(),
+                    output_dir: crate::paths::export_folder("render"),
                 });
             }
             if i.modifiers.command && i.key_pressed(egui::Key::Num0) {
@@ -2416,9 +2418,9 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     ui.menu_button("Seed Preset", |ui| {
-                        if ui.button("Ghibli Pastoral Meadow").clicked() {
+                        if ui.button("Pastoral Meadow").clicked() {
                             let _ = self.replace_project(Command::DemoScene {
-                    preset: "ghibli".into(),
+                    preset: "pastoral".into(),
                 });
                             ui.close();
                         }
@@ -2438,6 +2440,7 @@ impl eframe::App for CelApp {
                     ui.separator();
                     if ui.button("Save Project (Ctrl+S)").clicked() {
                         let path = self.save_path.clone();
+                        crate::paths::ensure_parent(&path);
                         let _ = self.engine(Command::SaveProject { path });
                         ui.close();
                     }
@@ -3826,7 +3829,7 @@ impl eframe::App for CelApp {
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Shinkai Post-FX:").strong().color(Color32::from_rgb(255, 200, 110)));
+                        ui.label(RichText::new("Post-FX:").strong().color(Color32::from_rgb(255, 200, 110)));
                         let mut fx_changed = false;
                         fx_changed |= ui.add(egui::Slider::new(&mut self.fx_bloom, 0.0..=1.5).text("Bloom")).changed();
                         fx_changed |= ui.add(egui::Slider::new(&mut self.fx_sun_shafts, 0.0..=1.0).text("Sun Shafts")).changed();
@@ -3835,7 +3838,7 @@ impl eframe::App for CelApp {
                         egui::ComboBox::from_id_salt("fx_grade_combo")
                             .selected_text(&self.fx_grade)
                             .show_ui(ui, |ui| {
-                                for preset in &["none", "shinkai_golden_hour", "shinkai_twilight", "ghibli_pastoral", "cyberpunk_neon"] {
+                                for preset in &["none", "golden_hour", "twilight", "pastoral", "cyberpunk_neon"] {
                                     if ui.selectable_value(&mut self.fx_grade, (*preset).into(), *preset).changed() {
                                         fx_changed = true;
                                     }
@@ -4318,7 +4321,7 @@ mod ui_tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!((app.project_w, app.project_h), (1280, 720));
         assert_eq!(app.resolution, "1280x720");
-        assert_eq!(app.fx_grade, "ghibli_pastoral");
+        assert_eq!(app.fx_grade, "pastoral");
         assert_eq!(app.particle_kind, "dust_motes");
         assert_eq!(app.exposures.len(), 24);
         assert!(app.swatches.iter().any(|s| s.name == "Kite_Red"));

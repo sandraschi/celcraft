@@ -43,7 +43,7 @@ impl Default for ChatDockState {
             input: String::new(),
             messages: vec![ChatMessage {
                 role: "assistant",
-                content: "CelCraft Studio Assistant (hidable right sidebar, Ctrl+J).\nAsk about ink-and-paint, X-sheet timing, Shinkai Post-FX, LPC lip-sync, OpenEXR/ProRes export, or bundled skills. Try:\n- \"status\"\n- \"palette\"\n- \"xsheet\"\n- \"cas\"\n- \"how do I export video?\"".into(),
+                content: "CelCraft Studio Assistant (hidable right sidebar, Ctrl+J).\nAsk about ink-and-paint, X-sheet timing, Post-FX, LPC lip-sync, OpenEXR/ProRes export, or bundled skills. Try:\n- \"status\"\n- \"palette\"\n- \"xsheet\"\n- \"cas\"\n- \"how do I export video?\"".into(),
                 snippet: None,
             }],
         }

@@ -64,7 +64,7 @@ impl Default for LlmConfig {
             endpoint: "http://127.0.0.1:11434".into(),
             model: "qwen2.5:14b".into(),
             temperature: 0.4,
-            system_prompt: "You are a 2D anime director and CelCraft technical assistant. Suggest X-sheet timing, palette harmonies, multiplane camera moves, and Shinkai lighting setups.".into(),
+            system_prompt: "You are a 2D anime director and CelCraft technical assistant. Suggest X-sheet timing, palette harmonies, multiplane camera moves, and lighting setups.".into(),
             status_note: "Offline mode active (0 sockets). Select a local Ollama / LM Studio endpoint or use the right-hand Chat sidebar.".into(),
         }
     }
@@ -97,7 +97,7 @@ impl Default for AppSettings {
             default_fps: 24.0,
             pen_stabilizer: 0.42,
             autosave_enabled: true,
-            export_dir: "demo-output/ui-render".into(),
+            export_dir: crate::paths::default_path("render"),
         }
     }
 }
@@ -109,7 +109,7 @@ pub enum HelpSectionTab {
     QuickStart,
     DrawingAndInk,
     XSheetAndTiming,
-    ShinkaiLighting,
+    CinematicLighting,
     ShortcutsAndMcp,
 }
 
@@ -118,7 +118,7 @@ impl HelpSectionTab {
         HelpSectionTab::QuickStart,
         HelpSectionTab::DrawingAndInk,
         HelpSectionTab::XSheetAndTiming,
-        HelpSectionTab::ShinkaiLighting,
+        HelpSectionTab::CinematicLighting,
         HelpSectionTab::ShortcutsAndMcp,
     ];
 
@@ -127,7 +127,7 @@ impl HelpSectionTab {
             HelpSectionTab::QuickStart => "Quick Start",
             HelpSectionTab::DrawingAndInk => "Drawing & Inking",
             HelpSectionTab::XSheetAndTiming => "X-Sheet & Timing",
-            HelpSectionTab::ShinkaiLighting => "Shinkai Lighting & FX",
+            HelpSectionTab::CinematicLighting => "Lighting & FX",
             HelpSectionTab::ShortcutsAndMcp => "Shortcuts & MCP",
         }
     }
@@ -408,13 +408,13 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalett
             ui.label("- Turn on Onion Skinning in the left sidebar to see red-tinted past drawings and cyan-tinted future drawings ghosted right onto the Stage.");
             ui.label("- Use the Shots bar to add, rename, and switch between multiple shots in one project.");
         }
-        HelpSectionTab::ShinkaiLighting => {
-            ui.label(RichText::new("Shinkai Lighting, Multiplane Camera & Atmosphere").strong().size(16.0));
+        HelpSectionTab::CinematicLighting => {
+            ui.label(RichText::new("Lighting, Multiplane Camera & Atmosphere").strong().size(16.0));
             ui.add_space(4.0);
             ui.label("CelCraft includes a GPU-accelerated wgpu compositor designed for rich atmospheric anime shots:");
             ui.add_space(6.0);
             ui.label("- Multiplane Camera: Adjust Focal Plane, Bokeh DoF, Pan X/Y, and Dolly Z, then click 'Keyframe Camera' on two different frames for smooth eased camera moves.");
-            ui.label("- Shinkai Post-FX: Dial in Bloom halation, radial Sun Shafts, 2.5D Rim Light (computed from character silhouette normals on your GPU), Film Grain, and Color Grade presets (Shinkai Golden Hour, Shinkai Twilight, Ghibli Pastoral, Cyberpunk Neon).");
+            ui.label("- Post-FX: Dial in Bloom halation, radial Sun Shafts, 2.5D Rim Light (computed from character silhouette normals on your GPU), Film Grain, and Color Grade presets (Golden Hour, Twilight, Pastoral, Cyberpunk Neon).");
             ui.label("- Atmosphere: Layer deterministic Rain, Snow, Cherry Blossoms, or sunlit Dust Motes directly over your scene with live Stage preview.");
         }
         HelpSectionTab::ShortcutsAndMcp => {

@@ -1,11 +1,11 @@
-//! Studio Asset Depot with full Create / Read / Update / Delete (CRUD) persisted to `demo-output/depot.json`.
+//! Studio Asset Depot with full Create / Read / Update / Delete (CRUD) persisted to `depot.json` in the per-user data folder (see `paths`).
 #![forbid(unsafe_code)]
 
 use crate::skins::{decorated_card, SkinPalette};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 use serde::{Deserialize, Serialize};
 
-const DEPOT_PATH: &str = "demo-output/depot.json";
+const DEPOT_FILE: &str = "depot.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DepotAsset {
@@ -42,12 +42,13 @@ pub struct DepotState {
 
 impl Default for DepotState {
     fn default() -> Self {
-        if let Ok(text) = std::fs::read_to_string(DEPOT_PATH) {
+        if let Some(text) = crate::paths::read_state(DEPOT_FILE) {
             if let Ok(mut assets) = serde_json::from_str::<Vec<DepotAsset>>(&text) {
                 // Depots saved before the bundled plates point at files that never existed.
                 for asset in &mut assets {
                     let fixed = match asset.path.as_str() {
-                        "assets/reference/ghibli_meadow.png" => "demo:ghibli-meadow",
+                        "assets/reference/ghibli_meadow.png" => "demo:pastoral-meadow", // legacy-alias
+                        "demo:ghibli-meadow" => "demo:pastoral-meadow", // legacy-alias
                         "assets/reference/neo_tokyo_alley.png" => "demo:neotokyo-alley",
                         "assets/reference/ova_cockpit.png" => "demo:ova-cockpit",
                         _ => continue,
@@ -93,9 +94,9 @@ impl DepotState {
             assets: vec![
                 DepotAsset {
                     id: 1,
-                    name: "Ghibli Meadow Reference Plate".into(),
+                    name: "Pastoral Meadow Reference Plate".into(),
                     category: "Background Plate".into(),
-                    path: "demo:ghibli-meadow".into(),
+                    path: "demo:pastoral-meadow".into(),
                     tags: "pastoral, sky, clouds".into(),
                     notes: "Warm sunlit meadow background plate".into(),
                 },
@@ -137,9 +138,8 @@ impl DepotState {
     }
 
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all("demo-output");
         if let Ok(json) = serde_json::to_string_pretty(&self.assets) {
-            let _ = std::fs::write(DEPOT_PATH, json);
+            let _ = crate::paths::write_state(DEPOT_FILE, &json);
         }
     }
 

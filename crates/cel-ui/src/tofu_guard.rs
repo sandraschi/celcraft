@@ -28,7 +28,7 @@ mod tests {
         let labels = [
             "CelCraft v1.1.0",
             "100% Safe Rust • 0 Sockets • Zero Tofu",
-            "Ghibli Pastoral Meadow",
+            "Pastoral Meadow",
             "Neo-Tokyo Alley",
             "OVA Mecha Cockpit",
             "Pen",

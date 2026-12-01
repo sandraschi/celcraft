@@ -1,11 +1,11 @@
-//! Production Shot Kanban board for CelCraft (persisted to `demo-output/kanban.json`).
+//! Production Shot Kanban board for CelCraft (persisted to `kanban.json` in the per-user data folder, see `paths`).
 #![forbid(unsafe_code)]
 
 use crate::skins::{decorated_card, SkinPalette};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 use serde::{Deserialize, Serialize};
 
-const KANBAN_PATH: &str = "demo-output/kanban.json";
+const KANBAN_FILE: &str = "kanban.json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KanbanCol {
@@ -78,7 +78,7 @@ pub struct KanbanState {
 
 impl Default for KanbanState {
     fn default() -> Self {
-        if let Ok(text) = std::fs::read_to_string(KANBAN_PATH) {
+        if let Some(text) = crate::paths::read_state(KANBAN_FILE) {
             if let Ok(cards) = serde_json::from_str::<Vec<KanbanCard>>(&text) {
                 let next_id = cards
                     .iter()
@@ -156,9 +156,8 @@ impl KanbanState {
     }
 
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all("demo-output");
         if let Ok(json) = serde_json::to_string_pretty(&self.cards) {
-            let _ = std::fs::write(KANBAN_PATH, json);
+            let _ = crate::paths::write_state(KANBAN_FILE, &json);
         }
     }
 
