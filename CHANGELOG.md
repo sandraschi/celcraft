@@ -5,7 +5,7 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.4.0] - 2026-12-01
 ### Fixed
 - **The five "Playable Studio Demos" were not scenes.** Each one seeded a 4-swatch palette, drew the same single Bezier arch at fixed coordinates and set a few post-FX sliders; the cards described rooftops, a train crossing, painted hills and a mecha launch that did not exist. They are replaced by three demos the engine actually builds (see Added). Rooftop and Train Crossing are gone because there is no plate for them.
 - **Every render sat on the placeholder meadow.** `compose_delivery_rgba` drew the bouncing-ball meadow under every project, so an alley scene exported with a green field behind it. The placeholder now appears only for a blank project (no plate, no layers, no drawings). A plate renders over black and bare drawings over paper. `delivery_source` reports `layers` and `paper` as well.
