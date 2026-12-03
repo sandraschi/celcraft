@@ -10,7 +10,7 @@ use crate::cel_shadow::apply_auto_cel_shadow;
 use crate::project::{CameraEasing, CameraKeyframe, LayerSource, Project, SceneLayer};
 use crate::scene;
 use cel_render::{BlendMode, GradePreset, ParticleKind};
-use cel_tlv::{draw_bezier_ink, flood_fill, BezierInk, ColorRgba, TlvCanvas};
+use cel_tlv::{draw_bezier_ink, flood_fill, BezierInk, ColorRgba, PackedPixel, TlvCanvas};
 use std::f32::consts::{PI, TAU};
 
 const MEADOW_PLATE: &[u8] = include_bytes!("../assets/demo-plates/pastoral-meadow.jpg");
@@ -93,7 +93,7 @@ impl DemoId {
     /// setting the builder writes into the project.
     pub fn summary(self) -> &'static str {
         match self {
-            DemoId::MeadowKite => "Watercolor meadow plate with an ornate red, gold and teal kite (sunburst medallion, studded border, finials, streamers, five bows on the tail) and two swallows, inked and flood-filled on 24 drawings held on twos: it climbs on a gust, stalls, drops and is hauled back up. Pastoral grade, sun shafts, dust motes, a slow push-in.",
+            DemoId::MeadowKite => "Watercolor meadow plate; a girl in a straw hat and white sundress, seen from behind, flies an ornate red, gold and teal kite (sunburst medallion, studded border, finials, streamers, five bows on the tail) past two swallows. Her raised arm follows the line, and her hair, skirt and ribbons move in the same wind as the kite. Kite and girl are separate levels, inked and flood-filled on 24 drawings held on twos: the kite climbs on a gust, stalls, drops and is hauled back up. Pastoral grade, sun shafts, dust motes, a slow push-in.",
             DemoId::AlleyCat => "Rainy neon alley plate with a white cat: swishing tail, ear twitch and a blink across 12 drawings. Cel shadow and pink rim paint, neon grade, bloom, rain, shallow focus on the cat.",
             DemoId::CockpitLock => "1980s cockpit plate with a green targeting HUD drawn as a cel: the reticle hunts, closes on the target and locks with cyan brackets. Golden-hour grade, bloom and film grain.",
         }
@@ -101,7 +101,7 @@ impl DemoId {
 
     pub fn meta(self) -> &'static str {
         match self {
-            DemoId::MeadowKite => "1280x720 @ 24 fps | plate + cel layer | 24 drawings on twos",
+            DemoId::MeadowKite => "1280x720 @ 24 fps | plate + 2 cel layers | 24 drawings on twos",
             DemoId::AlleyCat => "1280x720 @ 24 fps | plate + cel layer | 12 drawings on twos",
             DemoId::CockpitLock => {
                 "1280x720 @ 24 fps | plate + HUD cel layer | 12 drawings on twos"
@@ -489,7 +489,7 @@ fn draw_kite(cel: &mut Cel, drawing: u32) {
     }
 
     // Streamers from the side finials, blown outward and down, clear of the sail.
-    let sway = |offset: f32| 30.0 * (phi + offset).sin() + 16.0 * (2.0 * phi + offset).sin();
+    let sway = |offset: f32| wind(phi, offset);
     for (k, ball) in finials.iter().skip(1).enumerate() {
         let side = if k == 0 { 1.0f32 } else { -1.0 };
         for (lane, len) in [(0.0f32, 1.0f32), (9.0, 0.8)] {
@@ -526,14 +526,16 @@ fn draw_kite(cel: &mut Cel, drawing: u32) {
     cel.shade(K_GOLD, K_GOLD_SHADE, -5, -5);
     cel.shade(K_TEAL, K_TEAL_SHADE, -4, -4);
 
-    // Flying line from the bridle on the lower spar to a hand below the frame.
+    // Flying line from the bridle on the lower spar down to the girl's raised
+    // hand. It sags a little, less while the kite climbs and pulls it tight.
     let cross = at((0.0, 18.0));
+    let hand = kite_hand(drawing);
+    let sag = 16.0 + 8.0 * (phi + 1.1).sin() - 6.0 * line_tension(phi);
     let string = [
         cross,
-        add(cross, (-6.0, 150.0)),
-        // The line bellies toward the kite, so it swings with it.
-        (0.5 * (cross.0 + 540.0) - 30.0, 600.0),
-        (540.0, 760.0),
+        add(mix(cross, hand, 0.33), (0.0, sag)),
+        add(mix(cross, hand, 0.66), (0.0, 1.1 * sag)),
+        hand,
     ];
     cel.curve(string, K_STRING, 1.0, 1.0);
 
@@ -552,6 +554,623 @@ fn draw_kite(cel: &mut Cel, drawing: u32) {
         0.75,
         (2.0 * phi + 1.0).sin(),
     );
+}
+
+// ---- Meadow Kite: the girl flying it ---------------------------------------
+
+const G_SKIN: u16 = 11;
+const G_SKIN_SHADE: u16 = 12;
+const G_DRESS: u16 = 13;
+const G_DRESS_SHADE: u16 = 14;
+const G_HAIR: u16 = 15;
+const G_HAIR_SHADE: u16 = 16;
+const G_STRAW: u16 = 17;
+const G_STRAW_SHADE: u16 = 18;
+const G_GRASS: u16 = 19;
+
+/// Her level (drawings `girl_<n>`) and the X-sheet column that exposes it.
+const GIRL_LEVEL: &str = "girl";
+const GIRL_COLUMN: &str = "Girl";
+/// Just in front of the kite's layer (900): close enough in depth that a camera
+/// move cannot pull her hand off the line.
+const GIRL_Z: f32 = 880.0;
+/// Her waist, and the point between her feet she sways about.
+const GIRL_WAIST: Pt = (400.0, 560.0);
+const GIRL_FEET: Pt = (400.0, 750.0);
+
+fn girl_palette(p: &mut Project) {
+    swatch(p, G_SKIN, "Skin", [0.98, 0.86, 0.76, 1.0], "paint");
+    swatch(
+        p,
+        G_SKIN_SHADE,
+        "Skin_Shade",
+        [0.90, 0.70, 0.62, 1.0],
+        "paint",
+    );
+    swatch(p, G_DRESS, "Dress", [0.95, 0.96, 0.99, 1.0], "paint");
+    swatch(
+        p,
+        G_DRESS_SHADE,
+        "Dress_Shade",
+        [0.72, 0.78, 0.90, 1.0],
+        "paint",
+    );
+    swatch(p, G_HAIR, "Hair", [0.30, 0.19, 0.14, 1.0], "paint");
+    swatch(
+        p,
+        G_HAIR_SHADE,
+        "Hair_Shade",
+        [0.19, 0.11, 0.09, 1.0],
+        "paint",
+    );
+    swatch(p, G_STRAW, "Straw", [0.95, 0.83, 0.55, 1.0], "paint");
+    swatch(
+        p,
+        G_STRAW_SHADE,
+        "Straw_Shade",
+        [0.80, 0.64, 0.38, 1.0],
+        "paint",
+    );
+    swatch(p, G_GRASS, "Grass", [0.37, 0.58, 0.24, 1.0], "ink");
+}
+
+/// The wind that moves the kite's tail, her hair, skirt and ribbons alike.
+fn wind(phi: f32, offset: f32) -> f32 {
+    30.0 * (phi + offset).sin() + 16.0 * (2.0 * phi + offset).sin()
+}
+
+/// Pull on the line, -1 to 1: positive while the kite climbs (its y falls).
+/// The derivative of the kite's height in `kite_pose`.
+fn line_tension(phi: f32) -> f32 {
+    let dy = -85.0 * phi.cos() - 70.0 * (2.0 * phi + 0.8).cos() + 36.0 * (3.0 * phi + 2.0).cos();
+    (-dy / 120.0).clamp(-1.0, 1.0)
+}
+
+/// Where the flying line is tied to the kite.
+fn kite_bridle(drawing: u32) -> Pt {
+    let (centre, tilt) = kite_pose(drawing);
+    add(centre, rot((0.0, 18.0), tilt))
+}
+
+fn scale(p: Pt, k: f32) -> Pt {
+    (p.0 * k, p.1 * k)
+}
+
+fn sub(a: Pt, b: Pt) -> Pt {
+    (a.0 - b.0, a.1 - b.1)
+}
+
+fn perp(v: Pt) -> Pt {
+    (-v.1, v.0)
+}
+
+/// A point given relative to her waist, swayed about her feet by `lean`.
+fn girl_point(lean: f32, p: Pt) -> Pt {
+    let local = (
+        GIRL_WAIST.0 + p.0 - GIRL_FEET.0,
+        GIRL_WAIST.1 + p.1 - GIRL_FEET.1,
+    );
+    add(GIRL_FEET, rot(local, lean))
+}
+
+struct GirlRig {
+    lean: f32,
+    shoulder: Pt,
+    elbow: Pt,
+    hand: Pt,
+}
+
+/// Her pose in canvas pixels. She leans toward the kite, more when it pulls,
+/// and her raised arm points along the line.
+fn girl_rig(drawing: u32) -> GirlRig {
+    let phi = kite_phase(drawing);
+    let tension = line_tension(phi);
+    let lean = 0.03 + 0.02 * (phi + 0.4).sin() + 0.012 * tension;
+    let shoulder = girl_point(lean, (27.0, -86.0));
+    let bridle = kite_bridle(drawing);
+    let to_kite = unit(sub(bridle, shoulder));
+    let reach = 1.0 + 0.06 * tension;
+    // Elbow a little below the straight line, so the arm reads as bent.
+    let elbow = add(shoulder, scale(rot(to_kite, 0.22), 42.0 * reach));
+    let hand = add(elbow, scale(rot(to_kite, -0.06), 38.0 * reach));
+    GirlRig {
+        lean,
+        shoulder,
+        elbow,
+        hand,
+    }
+}
+
+/// Where the kite's line ends: in her raised hand.
+fn kite_hand(drawing: u32) -> Pt {
+    girl_rig(drawing).hand
+}
+
+type Seg = [Pt; 4];
+
+fn seg(a: Pt, b: Pt) -> Seg {
+    [a, mix(a, b, 1.0 / 3.0), mix(a, b, 2.0 / 3.0), b]
+}
+
+/// A closed outline through `points` with straight sides.
+fn polygon(points: &[Pt]) -> Vec<Seg> {
+    (0..points.len())
+        .map(|i| seg(points[i], points[(i + 1) % points.len()]))
+        .collect()
+}
+
+/// An ellipse as four cubic arcs, rotated by `tilt`.
+fn ellipse_segs(c: Pt, rx: f32, ry: f32, tilt: f32) -> Vec<Seg> {
+    let k = 4.0 / 3.0 * (PI / 8.0).tan();
+    (0..4)
+        .map(|i| {
+            let a0 = i as f32 * PI / 2.0;
+            let a1 = a0 + PI / 2.0;
+            let at = |a: f32| (rx * a.cos(), ry * a.sin());
+            let tangent = |a: f32| (-rx * a.sin(), ry * a.cos());
+            let local = [
+                at(a0),
+                add(at(a0), scale(tangent(a0), k)),
+                add(at(a1), scale(tangent(a1), -k)),
+                at(a1),
+            ];
+            local.map(|q| add(c, rot(q, tilt)))
+        })
+        .collect()
+}
+
+/// A limb from `a` through `b` to `c`, tapering from `wa` to `wc` half-width.
+fn limb(a: Pt, b: Pt, c: Pt, wa: f32, wb: f32, wc: f32) -> Vec<Seg> {
+    let n1 = perp(unit(sub(b, a)));
+    let n2 = perp(unit(sub(c, b)));
+    let nb = unit(add(n1, n2));
+    let side = |p: Pt, n: Pt, w: f32| add(p, scale(n, w));
+    polygon(&[
+        side(a, n1, wa),
+        side(b, nb, wb),
+        side(c, n2, wc),
+        side(c, n2, -wc),
+        side(b, nb, -wb),
+        side(a, n1, -wa),
+    ])
+}
+
+fn outline_points(segs: &[Seg]) -> Vec<Pt> {
+    let dist = |a: Pt, b: Pt| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+    let mut pts = Vec::new();
+    for s in segs {
+        let len = dist(s[0], s[1]) + dist(s[1], s[2]) + dist(s[2], s[3]);
+        let n = ((len / 2.0).ceil() as usize).clamp(4, 400);
+        for i in 0..n {
+            pts.push(cubic(*s, i as f32 / n as f32));
+        }
+    }
+    pts
+}
+
+/// Where a horizontal line at `y` crosses the outline, left to right.
+fn crossings(poly: &[Pt], y: f32) -> Vec<f32> {
+    let mut xs = Vec::new();
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        if (a.1 <= y) != (b.1 <= y) {
+            xs.push(a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0));
+        }
+    }
+    xs.sort_by(|p, q| p.total_cmp(q));
+    xs
+}
+
+impl Cel {
+    /// Draw a closed shape in front of what is already on the cel: clear what it
+    /// covers, ink its outline, flood-fill its inside. Draw back to front.
+    fn shape(&mut self, segs: &[Seg], paint: u16, ink: f32) {
+        let poly = outline_points(segs);
+        self.clear_inside(&poly);
+        for s in segs {
+            self.curve(*s, K_INK, ink, ink);
+        }
+        if let Some(seed) = self.inside_seed(&poly) {
+            self.fill(seed, paint);
+        }
+    }
+
+    fn clear_inside(&mut self, poly: &[Pt]) {
+        let (w, h) = (self.canvas.width() as f32, self.canvas.height() as f32);
+        let lo = poly
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0);
+        let hi = poly
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .min(h - 1.0);
+        let mut y = lo;
+        while y <= hi {
+            for pair in crossings(poly, y + 0.5).chunks(2) {
+                if let [a, b] = pair {
+                    let x0 = a.round().max(0.0);
+                    let x1 = (b.round() - 1.0).min(w - 1.0);
+                    let mut x = x0;
+                    while x <= x1 {
+                        let _ = self
+                            .canvas
+                            .set_pixel(x as u32, y as u32, PackedPixel::EMPTY);
+                        x += 1.0;
+                    }
+                }
+            }
+            y += 1.0;
+        }
+    }
+
+    /// A pixel well inside the outline and not on ink, to seed the fill.
+    fn inside_seed(&self, poly: &[Pt]) -> Option<Pt> {
+        let (w, h) = (self.canvas.width() as f32, self.canvas.height() as f32);
+        let lo = poly.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+        let hi = poly.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+        for f in [0.5f32, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9] {
+            let y = (lo + f * (hi - lo)).floor();
+            if y < 0.0 || y >= h {
+                continue;
+            }
+            let widest = crossings(poly, y + 0.5)
+                .chunks(2)
+                .filter_map(|pair| match pair {
+                    [a, b] => Some((*a, *b)),
+                    _ => None,
+                })
+                .max_by(|p, q| (p.1 - p.0).total_cmp(&(q.1 - q.0)));
+            let Some((a, b)) = widest else {
+                continue;
+            };
+            let x = (0.5 * (a + b)).floor();
+            if b - a < 5.0 || x < 0.0 || x >= w {
+                continue;
+            }
+            let clear = self
+                .canvas
+                .get_pixel(x as u32, y as u32)
+                .map(|px| px.ink_style() == 0)
+                .unwrap_or(false);
+            if clear {
+                return Some((x, y));
+            }
+        }
+        None
+    }
+}
+
+/// The girl flying the kite, seen from behind: straw hat, long hair, a white
+/// sundress with a red sash. Everything but her raised arm is drawn relative to
+/// her waist and swayed about her feet; the arm follows the line to the kite.
+fn draw_girl(cel: &mut Cel, drawing: u32) {
+    let phi = kite_phase(drawing);
+    let rig = girl_rig(drawing);
+    let lean = rig.lean;
+    let w = |x: f32, y: f32| girl_point(lean, (x, y));
+    let tf = |s: Seg| s.map(|p| girl_point(lean, p));
+    let segs = |list: &[Seg]| -> Vec<Seg> { list.iter().map(|s| tf(*s)).collect() };
+    let poly = |pts: &[Pt]| segs(&polygon(pts));
+    let bulge = |a: Pt, b: Pt, d: f32| -> Seg {
+        [
+            a,
+            add(mix(a, b, 1.0 / 3.0), (0.0, d)),
+            add(mix(a, b, 2.0 / 3.0), (0.0, d)),
+            b,
+        ]
+    };
+    // The same wind as the kite's tail, each part a little out of step.
+    let drift = 8.0 + 0.25 * wind(phi, 0.3);
+    let hem = 6.0 + 0.15 * wind(phi, 0.8);
+    let sash = 10.0 + 0.4 * wind(phi, 1.2);
+    let ribbon = 0.5 * wind(phi, 1.6);
+
+    // Legs, mostly behind the skirt and the grass.
+    cel.shape(
+        &poly(&[
+            (-22.0, 106.0),
+            (-11.0, 106.0),
+            (-10.0, 150.0),
+            (-12.0, 205.0),
+            (-23.0, 205.0),
+            (-25.0, 150.0),
+        ]),
+        G_SKIN,
+        1.2,
+    );
+    cel.shape(
+        &poly(&[
+            (9.0, 106.0),
+            (21.0, 106.0),
+            (24.0, 150.0),
+            (22.0, 205.0),
+            (11.0, 205.0),
+            (8.0, 150.0),
+        ]),
+        G_SKIN,
+        1.2,
+    );
+
+    // Skirt, flared by the wind toward the kite, with a scalloped hem.
+    let hem_r = (62.0 + hem, 118.0);
+    let hem_m1 = (22.0 + 0.8 * hem, 122.0);
+    let hem_m2 = (-18.0 + 0.6 * hem, 121.0);
+    let hem_l = (-56.0 + 0.4 * hem, 116.0);
+    let skirt = [
+        seg((-20.0, 2.0), (20.0, 2.0)),
+        [
+            (20.0, 2.0),
+            (34.0 + 0.3 * hem, 40.0),
+            (52.0 + 0.6 * hem, 90.0),
+            hem_r,
+        ],
+        bulge(hem_r, hem_m1, 8.0),
+        bulge(hem_m1, hem_m2, 8.0),
+        bulge(hem_m2, hem_l, 8.0),
+        [hem_l, (-46.0, 80.0), (-30.0, 36.0), (-20.0, 2.0)],
+    ];
+    cel.shape(&segs(&skirt), G_DRESS, 1.6);
+    for fold in [
+        [
+            (4.0, 22.0),
+            (6.0, 50.0),
+            (8.0 + 0.4 * hem, 82.0),
+            (10.0 + 0.5 * hem, 110.0),
+        ],
+        [
+            (-12.0, 24.0),
+            (-16.0, 52.0),
+            (-20.0 + 0.2 * hem, 84.0),
+            (-24.0 + 0.3 * hem, 108.0),
+        ],
+    ] {
+        cel.curve(tf(fold), K_INK, 0.8, 0.5);
+    }
+
+    // Bodice, seen from the back.
+    let bodice = [
+        [
+            (-9.0, -98.0),
+            (-18.0, -96.0),
+            (-25.0, -93.0),
+            (-28.0, -86.0),
+        ],
+        [
+            (-28.0, -86.0),
+            (-27.0, -60.0),
+            (-21.0, -24.0),
+            (-19.0, -2.0),
+        ],
+        seg((-19.0, -2.0), (19.0, -2.0)),
+        [(19.0, -2.0), (21.0, -24.0), (27.0, -60.0), (28.0, -86.0)],
+        [(28.0, -86.0), (25.0, -93.0), (18.0, -96.0), (9.0, -98.0)],
+        [(9.0, -98.0), (4.0, -95.0), (-4.0, -95.0), (-9.0, -98.0)],
+    ];
+    cel.shape(&segs(&bodice), G_DRESS, 1.6);
+
+    // Left arm hanging at her side, holding the reel; a puffed sleeve on top.
+    cel.shape(
+        &segs(&limb(
+            (-26.0, -80.0),
+            (-35.0, -40.0),
+            (-31.0, -4.0),
+            6.0,
+            5.0,
+            4.5,
+        )),
+        G_SKIN,
+        1.2,
+    );
+    let reel = w(-31.0, 10.0);
+    cel.shape(&ellipse_segs(reel, 10.0, 12.0, lean), G_STRAW_SHADE, 1.4);
+    cel.ellipse(reel, 4.0, 4.0, K_INK, 0.9);
+    cel.shape(&ellipse_segs(w(-31.0, -3.0), 6.0, 6.5, lean), G_SKIN, 1.2);
+    cel.shape(
+        &ellipse_segs(w(-27.0, -78.0), 10.0, 12.0, lean + 0.3),
+        G_DRESS,
+        1.4,
+    );
+
+    // Sash tails streaming toward the kite, then the sash, then the bow.
+    for (end, s) in [
+        ((12.0 + sash, 54.0), -1.0f32),
+        ((26.0 + 1.2 * sash, 44.0), 1.0),
+    ] {
+        let knot = (2.0 * s, 4.0);
+        let notch = add(end, (0.0, -6.0));
+        let reach = 0.3 * (end.0 - knot.0);
+        let tail = [
+            [
+                add(knot, (-3.0, 0.0)),
+                (knot.0 - 3.0 + reach, 20.0),
+                (end.0 - 8.0, end.1 - 14.0),
+                add(end, (-6.0, 0.0)),
+            ],
+            seg(add(end, (-6.0, 0.0)), notch),
+            seg(notch, add(end, (6.0, 0.0))),
+            [
+                add(end, (6.0, 0.0)),
+                (end.0 + 2.0, end.1 - 16.0),
+                (knot.0 + 3.0 + reach, 18.0),
+                add(knot, (3.0, 0.0)),
+            ],
+            seg(add(knot, (3.0, 0.0)), add(knot, (-3.0, 0.0))),
+        ];
+        cel.shape(&segs(&tail), K_RED, 1.2);
+    }
+    let band = [
+        seg((-21.0, -8.0), (21.0, -8.0)),
+        seg((21.0, -8.0), (22.0, 6.0)),
+        [(22.0, 6.0), (8.0, 9.0), (-8.0, 9.0), (-22.0, 6.0)],
+        seg((-22.0, 6.0), (-21.0, -8.0)),
+    ];
+    cel.shape(&segs(&band), K_RED, 1.4);
+    for s in [-1.0f32, 1.0] {
+        let tip = 22.0 * s + if s > 0.0 { 0.15 * sash } else { 0.0 };
+        let bow_loop = [
+            [(0.0, -1.0), (6.0 * s, -15.0), (tip, -16.0), (tip, -3.0)],
+            [(tip, -3.0), (tip, 9.0), (6.0 * s, 11.0), (0.0, -1.0)],
+        ];
+        cel.shape(&segs(&bow_loop), K_RED, 1.3);
+    }
+    cel.shape(&ellipse_segs(w(0.0, -1.0), 4.5, 4.5, 0.0), K_RED, 1.2);
+
+    // Head, then hair over it, leaving a sliver of cheek on the kite side.
+    let hc = (6.0f32, -122.0f32);
+    let h = |x: f32, y: f32| (hc.0 + x, hc.1 + y);
+    cel.shape(&ellipse_segs(w(hc.0, hc.1), 19.0, 22.0, lean), G_SKIN, 1.4);
+    let d = drift;
+    let tip1 = h(-15.0 + d, 100.0);
+    let n1 = h(-3.0 + 0.6 * d, 82.0);
+    let tip2 = h(7.0 + d, 106.0);
+    let n2 = h(15.0 + 0.6 * d, 82.0);
+    let tip3 = h(27.0 + d, 98.0);
+    let side = h(26.0 + 0.3 * d, 50.0);
+    let hair = [
+        [
+            h(-20.0, -10.0),
+            h(-26.0, 8.0),
+            h(-29.0, 30.0),
+            h(-27.0, 52.0),
+        ],
+        [
+            h(-27.0, 52.0),
+            h(-25.0, 70.0),
+            h(-20.0 + 0.5 * d, 86.0),
+            tip1,
+        ],
+        [tip1, h(-10.0 + d, 94.0), h(-6.0 + 0.7 * d, 88.0), n1],
+        [n1, h(0.7 * d, 90.0), h(4.0 + d, 98.0), tip2],
+        [tip2, h(10.0 + d, 98.0), h(13.0 + 0.7 * d, 90.0), n2],
+        [n2, h(18.0 + 0.7 * d, 88.0), h(22.0 + d, 94.0), tip3],
+        [tip3, h(28.0 + 0.8 * d, 84.0), h(29.0 + 0.5 * d, 64.0), side],
+        [side, h(24.0, 36.0), h(15.0, 24.0), h(10.0, 12.0)],
+        [h(10.0, 12.0), h(8.0, 4.0), h(9.0, -4.0), h(11.0, -10.0)],
+        [
+            h(11.0, -10.0),
+            h(8.0, -30.0),
+            h(-14.0, -30.0),
+            h(-20.0, -10.0),
+        ],
+    ];
+    cel.shape(&segs(&hair), G_HAIR, 1.5);
+    for strand in [
+        [
+            h(-8.0, -4.0),
+            h(-13.0, 30.0),
+            h(-11.0, 62.0),
+            h(-12.0 + 0.8 * d, 90.0),
+        ],
+        [
+            h(4.0, 0.0),
+            h(3.0, 34.0),
+            h(6.0, 64.0),
+            h(6.0 + 0.9 * d, 96.0),
+        ],
+        [
+            h(14.0, 40.0),
+            h(18.0, 56.0),
+            h(20.0 + 0.4 * d, 72.0),
+            h(21.0 + 0.8 * d, 90.0),
+        ],
+    ] {
+        cel.curve(tf(strand), G_HAIR_SHADE, 0.9, 0.5);
+    }
+
+    // Raised right arm, in front of the hair, the hand closed on the line.
+    let (s, e, hand) = (rig.shoulder, rig.elbow, rig.hand);
+    cel.shape(&limb(s, e, hand, 6.5, 5.0, 4.2), G_SKIN, 1.2);
+    let upper = unit(sub(e, s));
+    cel.shape(
+        &ellipse_segs(
+            add(s, scale(upper, 5.0)),
+            12.0,
+            10.0,
+            upper.1.atan2(upper.0),
+        ),
+        G_DRESS,
+        1.4,
+    );
+    cel.shape(&ellipse_segs(hand, 6.5, 6.0, 0.0), G_SKIN, 1.2);
+
+    // Straw hat: brim, crown, red band, ribbons flying toward the kite.
+    let brim = w(hc.0, hc.1 - 14.0);
+    cel.shape(&ellipse_segs(brim, 40.0, 10.0, lean - 0.08), G_STRAW, 1.5);
+    let crown = [
+        [
+            h(-19.0, -17.0),
+            h(-20.0, -30.0),
+            h(-13.0, -41.0),
+            h(0.0, -41.0),
+        ],
+        [
+            h(0.0, -41.0),
+            h(13.0, -41.0),
+            h(20.0, -30.0),
+            h(19.0, -17.0),
+        ],
+        [
+            h(19.0, -17.0),
+            h(8.0, -13.0),
+            h(-8.0, -13.0),
+            h(-19.0, -17.0),
+        ],
+    ];
+    cel.shape(&segs(&crown), G_STRAW, 1.5);
+    let hat_band = [
+        seg(h(-19.5, -19.0), h(-19.0, -25.0)),
+        [
+            h(-19.0, -25.0),
+            h(-8.0, -22.0),
+            h(8.0, -22.0),
+            h(19.0, -25.0),
+        ],
+        seg(h(19.0, -25.0), h(19.5, -19.0)),
+        [
+            h(19.5, -19.0),
+            h(8.0, -15.0),
+            h(-8.0, -15.0),
+            h(-19.5, -19.0),
+        ],
+    ];
+    cel.shape(&segs(&hat_band), K_RED, 1.2);
+    for (dy, len) in [(0.0f32, 1.0f32), (5.0, 0.8)] {
+        let root = h(17.0, -20.0 + dy);
+        let streamer = [
+            root,
+            add(root, (12.0 * len, 4.0 + 0.1 * ribbon)),
+            add(root, (24.0 * len, 10.0 + 0.2 * ribbon)),
+            add(root, (36.0 * len, 14.0 + 0.3 * ribbon)),
+        ];
+        cel.curve(tf(streamer), K_RIBBON, 3.5, 1.0);
+    }
+
+    // Grass in front of her feet, rooted, bending in the wind.
+    for i in 0..18 {
+        let fi = i as f32;
+        let x = 322.0 + fi * 9.5 + 4.0 * (fi * 2.7).sin();
+        let tall = 34.0 + 22.0 * (0.5 + 0.5 * (fi * 1.9).sin());
+        let bend = 6.0 + 0.25 * wind(phi, 0.2 * fi);
+        let base = (x, 730.0);
+        let blade = [
+            base,
+            add(base, (0.2 * bend, -0.4 * tall)),
+            add(base, (0.6 * bend, -0.75 * tall)),
+            add(base, (bend, -tall)),
+        ];
+        cel.curve(blade, G_GRASS, 2.6, 0.6);
+    }
+
+    cel.shade(G_SKIN, G_SKIN_SHADE, -4, -4);
+    cel.shade(G_DRESS, G_DRESS_SHADE, -5, -5);
+    cel.shade(G_HAIR, G_HAIR_SHADE, -4, -4);
+    cel.shade(G_STRAW, G_STRAW_SHADE, -4, -4);
+    cel.shade(K_RED, K_RED_SHADE, -3, -3);
 }
 
 // ---- Neon Alley Cat --------------------------------------------------------
@@ -904,6 +1523,41 @@ pub fn build(demo: DemoId) -> Result<Project, String> {
         },
     });
 
+    // Meadow Kite: the girl flying the kite, on her own level and column.
+    if demo == DemoId::MeadowKite {
+        girl_palette(&mut p);
+        for drawing in 0..demo.drawings() {
+            let mut cel = Cel::new();
+            draw_girl(&mut cel, drawing);
+            p.canvases
+                .insert(format!("{GIRL_LEVEL}_{}", drawing + 1), cel.canvas);
+        }
+        match p.xsheet.find_column_mut("Col_B") {
+            Some(col) => {
+                col.name = GIRL_COLUMN.into();
+                col.level_id = GIRL_LEVEL.into();
+            }
+            None => {
+                p.xsheet.ensure_column(GIRL_COLUMN, GIRL_LEVEL);
+            }
+        }
+        for frame in 1..=demo.frames() {
+            let step = frame - 1;
+            p.xsheet
+                .set_exposure(GIRL_COLUMN, frame, step / 2 + 1, step % 2 == 1);
+        }
+        p.layers.push(SceneLayer {
+            name: "Girl".into(),
+            z_depth: GIRL_Z,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            visible: true,
+            source: LayerSource::CelColumn {
+                column: GIRL_COLUMN.into(),
+            },
+        });
+    }
+
     // Out and back, turning round halfway, so the loop has no jump cut.
     p.camera.focal_distance = focal;
     p.camera.aperture = aperture;
@@ -963,6 +1617,25 @@ mod tests {
             .map(|(x, y)| (*x as i32 - *y as i32).unsigned_abs() as u64)
             .sum();
         sum as f64 / a.len() as f64
+    }
+
+    /// Until 2026-12-03 every column read `paint_<n>`, so a second character
+    /// column showed the first one's drawings. A column whose level has drawings
+    /// of its own (`<level_id>_<n>`) now reads only those.
+    #[test]
+    fn a_column_with_its_own_level_shows_its_own_drawings() {
+        let mut p = Project::new("two levels", 64, 36, 24.0);
+        p.xsheet.ensure_column("Col_A", "level_a");
+        p.xsheet.ensure_column("Col_B", "level_b");
+        p.xsheet.set_exposure("Col_A", 1, 1, false);
+        p.xsheet.set_exposure("Col_B", 1, 1, false);
+        p.canvases.insert("paint_1".into(), TlvCanvas::new(64, 36));
+        p.canvases
+            .insert("level_b_1".into(), TlvCanvas::new(64, 36));
+        assert_eq!(scene::cel_key_for_column(&p, "Col_A", 1), "paint_1");
+        assert_eq!(scene::cel_key_for_column(&p, "Col_B", 1), "level_b_1");
+        // An empty cell on an own-level column must not borrow another level.
+        assert_eq!(scene::cel_key_for_column(&p, "Col_B", 2), "level_b_2");
     }
 
     #[test]
@@ -1109,21 +1782,199 @@ mod tests {
         let canvas_px = (DEMO_WIDTH as usize) * (DEMO_HEIGHT as usize);
         for demo in DemoId::ALL {
             let p = build(demo).unwrap();
-            assert_eq!(p.canvases.len(), demo.drawings() as usize, "{demo:?}");
-            for drawing in 1..=demo.drawings() {
-                let canvas = p
-                    .canvases
-                    .get(&format!("paint_{drawing}"))
-                    .unwrap_or_else(|| panic!("{demo:?} is missing drawing {drawing}"));
-                let (ink, paint) = ink_and_paint(canvas);
-                assert!(ink > 1500, "{demo:?} drawing {drawing}: {ink} ink px");
-                assert!(paint > 400, "{demo:?} drawing {drawing}: {paint} paint px");
-                // A fill that escapes its outline floods the sheet.
-                assert!(
-                    paint < canvas_px / 8,
-                    "{demo:?} drawing {drawing}: fill leaked ({paint} px)"
-                );
+            let columns: Vec<&str> = p
+                .layers
+                .iter()
+                .filter_map(|l| match &l.source {
+                    LayerSource::CelColumn { column } => Some(column.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                p.canvases.len(),
+                columns.len() * demo.drawings() as usize,
+                "{demo:?}"
+            );
+            for column in &columns {
+                for drawing in 1..=demo.drawings() {
+                    let key = scene::cel_key_for_column(&p, column, 2 * drawing - 1);
+                    let canvas = p
+                        .canvases
+                        .get(&key)
+                        .unwrap_or_else(|| panic!("{demo:?} {column} is missing {key}"));
+                    let (ink, paint) = ink_and_paint(canvas);
+                    assert!(ink > 1500, "{demo:?} {key}: {ink} ink px");
+                    assert!(paint > 400, "{demo:?} {key}: {paint} paint px");
+                    // A fill that escapes its outline floods the sheet.
+                    assert!(
+                        paint < canvas_px / 8,
+                        "{demo:?} {key}: fill leaked ({paint} px)"
+                    );
+                }
             }
+        }
+    }
+
+    /// Count painted pixels of the given styles.
+    fn painted(canvas: &TlvCanvas, styles: &[u16]) -> usize {
+        canvas
+            .pixels()
+            .iter()
+            .filter(|px| styles.contains(&px.paint_style()))
+            .count()
+    }
+
+    fn girl(drawing: u32) -> TlvCanvas {
+        let mut cel = Cel::new();
+        draw_girl(&mut cel, drawing);
+        cel.canvas
+    }
+
+    /// Asked for on 2026-12-01: people in the demos. The kite now has someone
+    /// flying it, on her own level and column in front of the kite.
+    #[test]
+    fn the_meadow_has_a_girl_on_her_own_level_in_front_of_the_kite() {
+        let demo = DemoId::MeadowKite;
+        let p = build(demo).unwrap();
+        for drawing in 1..=demo.drawings() {
+            let key = scene::cel_key_for_column(&p, GIRL_COLUMN, 2 * drawing - 1);
+            assert_eq!(key, format!("{GIRL_LEVEL}_{drawing}"));
+            assert!(p.canvases.contains_key(&key));
+        }
+        let depth = |column: &str| {
+            p.layers
+                .iter()
+                .find(|l| matches!(&l.source, LayerSource::CelColumn { column: c } if c == column))
+                .map(|l| l.z_depth)
+                .unwrap_or_else(|| panic!("no layer for {column}"))
+        };
+        let (kite, girl) = (depth("Col_A"), depth(GIRL_COLUMN));
+        assert!(girl < kite, "she must be in front of the kite");
+        // Nearly the same depth, so a camera move cannot pull her hand off the line.
+        assert!(kite - girl <= 30.0);
+    }
+
+    #[test]
+    fn the_kite_line_ends_in_her_hand_on_every_drawing() {
+        for drawing in 0..DemoId::MeadowKite.drawings() {
+            let hand = kite_hand(drawing);
+            let mut kite = Cel::new();
+            draw_kite(&mut kite, drawing);
+            let her = girl(drawing);
+            let near = |canvas: &TlvCanvas, r: i32, hit: &dyn Fn(cel_tlv::PackedPixel) -> bool| {
+                (-r..=r).any(|dy| {
+                    (-r..=r).any(|dx| {
+                        let x = hand.0.round() as i32 + dx;
+                        let y = hand.1.round() as i32 + dy;
+                        x >= 0
+                            && y >= 0
+                            && canvas
+                                .get_pixel(x as u32, y as u32)
+                                .map(hit)
+                                .unwrap_or(false)
+                    })
+                })
+            };
+            assert!(
+                near(&kite.canvas, 3, &|px| px.ink_style() == K_STRING),
+                "drawing {drawing}: the line does not reach {hand:?}"
+            );
+            assert!(
+                near(&her, 3, &|px| [G_SKIN, G_SKIN_SHADE]
+                    .contains(&px.paint_style())),
+                "drawing {drawing}: no hand at {hand:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_girl_has_skin_dress_hair_hat_and_sash_painted() {
+        let her = girl(0);
+        for (name, styles, min) in [
+            ("skin", &[G_SKIN, G_SKIN_SHADE][..], 900),
+            ("dress", &[G_DRESS, G_DRESS_SHADE][..], 6000),
+            ("hair", &[G_HAIR, G_HAIR_SHADE][..], 2500),
+            ("straw hat", &[G_STRAW, G_STRAW_SHADE][..], 700),
+            ("red sash and ribbons", &[K_RED, K_RED_SHADE][..], 400),
+        ] {
+            let n = painted(&her, styles);
+            assert!(n >= min, "{name}: {n} px (want {min})");
+        }
+    }
+
+    #[test]
+    fn her_raised_hand_follows_the_kite() {
+        let n = DemoId::MeadowKite.drawings();
+        let pairs: Vec<(f32, f32)> = (0..n)
+            .map(|d| (kite_bridle(d).0, girl_rig(d).hand.0))
+            .collect();
+        let mean = |f: &dyn Fn(&(f32, f32)) -> f32| pairs.iter().map(f).sum::<f32>() / n as f32;
+        let (mk, mh) = (mean(&|p| p.0), mean(&|p| p.1));
+        let cov: f32 = pairs.iter().map(|p| (p.0 - mk) * (p.1 - mh)).sum();
+        let vk: f32 = pairs.iter().map(|p| (p.0 - mk).powi(2)).sum();
+        let vh: f32 = pairs.iter().map(|p| (p.1 - mh).powi(2)).sum();
+        let r = cov / (vk.sqrt() * vh.sqrt()).max(1e-3);
+        assert!(r > 0.5, "hand x follows kite x with r = {r}");
+        for d in 0..n {
+            let rig = girl_rig(d);
+            assert!(
+                rig.hand.1 < rig.shoulder.1,
+                "drawing {d}: the arm is not raised"
+            );
+        }
+    }
+
+    #[test]
+    fn her_hair_moves_in_the_wind_not_only_with_her_body() {
+        // Secondary motion: the hair's right edge relative to her shoulder.
+        let offsets: Vec<f32> = (0..DemoId::MeadowKite.drawings())
+            .map(|d| {
+                let her = girl(d);
+                let w = DEMO_WIDTH as usize;
+                let right = her
+                    .pixels()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, px)| [G_HAIR, G_HAIR_SHADE].contains(&px.paint_style()))
+                    .map(|(i, _)| (i % w) as f32)
+                    .fold(f32::MIN, f32::max);
+                right - girl_rig(d).shoulder.0
+            })
+            .collect();
+        let lo = offsets.iter().copied().fold(f32::MAX, f32::min);
+        let hi = offsets.iter().copied().fold(f32::MIN, f32::max);
+        assert!(
+            hi - lo >= 8.0,
+            "hair moves only {} px against her body",
+            hi - lo
+        );
+    }
+
+    #[test]
+    fn she_stays_inside_the_frame() {
+        let (w, h) = (DEMO_WIDTH as usize, DEMO_HEIGHT as usize);
+        for drawing in 0..DemoId::MeadowKite.drawings() {
+            let her = girl(drawing);
+            let marked: Vec<(usize, usize)> = her
+                .pixels()
+                .iter()
+                .enumerate()
+                .filter(|(_, px)| px.paint_style() > 0 || px.ink_style() > 0)
+                .map(|(i, _)| (i % w, i / w))
+                .collect();
+            assert!(!marked.is_empty());
+            let min_x = marked.iter().map(|p| p.0).min().unwrap_or(0);
+            let max_x = marked.iter().map(|p| p.0).max().unwrap_or(w);
+            let min_y = marked.iter().map(|p| p.1).min().unwrap_or(0);
+            // Her feet may stand in the grass below the frame; nothing else leaves it.
+            assert!(
+                min_x >= 20 && max_x + 20 <= w,
+                "drawing {drawing}: x {min_x}..{max_x}"
+            );
+            assert!(
+                min_y >= 20 && min_y < h / 2 + 100,
+                "drawing {drawing}: top at {min_y}"
+            );
         }
     }
 

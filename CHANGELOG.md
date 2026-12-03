@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **A girl flies the kite in Meadow Kite.** An original character, seen from behind: straw hat with a red band and ribbons, long dark hair, a white sundress with a red sash and bow, a reel in her left hand and the kite's line in her raised right hand. Her arm follows the kite, she leans into the pull, and her hair, skirt, sash and ribbons move in the same wind as the kite's tail. Drawn by code through the same ink and flood-fill calls as the kite (a back-to-front shape painter clears what each shape covers, inks its outline and fills it). She is a second cel level (`girl_<n>`) in her own column (`Girl`, formerly the empty `Col_B`) on a layer just in front of the kite, so camera moves keep her hand on the line. Nine swatches added. Tests check her colours, that the line ends in her hand on all 24 drawings, that her raised hand follows the kite, that her hair moves against her body, and that she stays in frame.
+
 ### Fixed
+- **Every column read the same drawings.** Drawings were keyed `paint_<n>` with no column in the key, so a second character column showed the first one's drawings. A column whose level has drawings of its own (`<level_id>_<n>`) now reads only those; projects saved before keep working unchanged. This is a stopgap until levels become real objects (`docs/plans/02-levels-columns-layers.md`).
 - **Four workstation actions still wrote into `demo-output/` in the working directory** after v2.5.0 moved state and exports to per-user folders: Commands, Render Animation (to `demo-output/ui-render`), both Export EXR entries and the ProRes export in the Commands menu. They now use `Documents/CelCraft` like the File menu. A test fails if a workstation source names `demo-output/` for output again.
 
 ### Docs

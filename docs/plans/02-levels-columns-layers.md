@@ -11,6 +11,7 @@
 - `Project.layers: Vec<SceneLayer>` (plate or cel column) is separate from `XSheet.columns`; a column is only composited if a layer points at it, otherwise the "active shot's character column" path is used (`scene::delivery_source` tells which).
 - The workstation edits one column: `app.rs` has `columns`, `selected_column`, `exposures: HashMap<(frame, col_idx), (level_frame, is_hold)>`, and the stage paints into the cel for the current frame of the shot's character column.
 - All canvases are project-sized.
+- **Stopgap since 2026-12-03** (step 1's question is answered): two columns exposing drawing 3 did share one canvas. Now `scene::cel_key_for_column` gives a column its own drawings when its `level_id` has canvases keyed `<level_id>_<n>`; otherwise it reads the shared `paint_<n>` as before. The Meadow Kite girl uses this (`girl_<n>` in column `Girl`). Step 2 replaces it with real levels; keep its test `a_column_with_its_own_level_shows_its_own_drawings` passing through the migration.
 
 ## Target model
 

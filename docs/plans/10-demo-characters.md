@@ -2,7 +2,9 @@
 
 **Goal:** a human character in the bundled demos, starting with a girl flying the kite in Meadow Kite. Sandra asked for this on 2026-12-01: young women in a soft, pastoral, hand-painted anime look.
 
-**Depends on:** nothing technical. **Decision D2 is made (2026-12-02): route A, drawn by code.** **Size:** 1 to 2 sessions for route A.
+**Depends on:** nothing technical. **Decision D2 is made (2026-12-02): route A, drawn by code.**
+
+**Progress 2026-12-03:** the Kite Girl (route A) is built, in `crates/cel-core/src/demos.rs` (`draw_girl`, `girl_rig`, `kite_hand`, and a back-to-front painter `Cel::shape`). Done as designed below, with these differences: her layer is at depth 880, not 600, because at 600 the camera's push-in would pull her hand about 10 px off the kite's line; she is a separate level through a stopgap in `scene::cel_key_for_column` (a column reads `<level_id>_<n>` when its level has such drawings), not through plan 02. The six tests listed below exist (one renamed). Checked by eye at 1280x720 on drawings 1, 7, 13 and 19: the hand stays on the line, the silhouette reads as a person at thumbnail size, no fill leaks. Not done: walk cycle, a face, characters for the other two demos, retaken README screenshots. Sandra has not yet judged whether it is good enough to ship. **Size:** 1 to 2 sessions for route A.
 
 ## Rules that apply
 

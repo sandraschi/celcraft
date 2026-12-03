@@ -4329,10 +4329,18 @@ mod ui_tests {
         assert_eq!(app.particle_kind, "dust_motes");
         assert_eq!(
             app.exposures.len(),
-            cel_core::demos::DemoId::MeadowKite.frames() as usize
+            demo_cell_count(cel_core::demos::DemoId::MeadowKite)
         );
         assert!(app.swatches.iter().any(|s| s.name == "Kite_Red"));
         assert!(app.plate_rgba.is_some());
+    }
+
+    /// Exposed cells over every column of a freshly built demo (the kite demo
+    /// has two character columns: the kite and the girl).
+    fn demo_cell_count(demo: cel_core::demos::DemoId) -> usize {
+        cel_core::demos::build(demo)
+            .map(|p| p.xsheet.columns.iter().map(|c| c.cells.len()).sum())
+            .unwrap_or(0)
     }
 
     #[test]
@@ -4361,7 +4369,7 @@ mod ui_tests {
         assert_eq!(app.exposures.get(&(frames, col_a)), Some(&(n, true)));
         assert_eq!(
             app.exposures.len(),
-            frames as usize,
+            demo_cell_count(demo),
             "stale cells from the old project survived"
         );
     }

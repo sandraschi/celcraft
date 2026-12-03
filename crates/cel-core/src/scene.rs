@@ -15,19 +15,32 @@ pub const PLATE_MAX_EDGE: u32 = 1280;
 
 /// Which canvas a timeline frame should show for the given X-sheet column.
 pub fn cel_key_for_column(project: &Project, column: &str, frame: u32) -> String {
-    let level_frame = project
-        .xsheet
-        .find_column(column)
+    let col = project.xsheet.find_column(column);
+    let level_frame = col
         .and_then(|col| col.get_cell(frame))
         .map(|cell| cell.level_frame)
         .filter(|level| *level > 0)
         .unwrap_or(frame);
+    // A column whose level has drawings of its own (`<level_id>_<n>`) reads
+    // only those. Every other column keeps the shared `paint_<n>` drawings that
+    // projects saved before levels existed use.
+    if let Some(level) = col
+        .map(|col| col.level_id.as_str())
+        .filter(|level| !level.is_empty() && has_own_drawings(project, level))
+    {
+        return format!("{level}_{level_frame}");
+    }
     let keyed = format!("paint_{level_frame}");
     if project.canvases.contains_key(&keyed) {
         keyed
     } else {
         format!("paint_{frame}")
     }
+}
+
+fn has_own_drawings(project: &Project, level: &str) -> bool {
+    let prefix = format!("{level}_");
+    project.canvases.keys().any(|key| key.starts_with(&prefix))
 }
 
 /// Which canvas a timeline frame should show for the character level.
