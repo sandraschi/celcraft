@@ -61,7 +61,7 @@ A sample scene that uses effects renders within the visual threshold for every e
 - Two render paths (CPU and wgpu) must agree; the existing parity tests compare them. Add each effect to both or mark it CPU-only explicitly.
 - CI machines have no GPU; anything GPU-only is untested there.
 - Effects with names of studios, directors or franchises in the target's list must be renamed descriptively here (naming gate).
-- Do not port effect code from the reference unless D1 allows it; parameter names and visible behaviour are fair to match either way.
+- Never port or read the reference's effect code (`docs/CLEAN_ROOM.md`). Parameter names and visible behaviour, observed by running the reference, are fair to match.
 
 ## Findings
 

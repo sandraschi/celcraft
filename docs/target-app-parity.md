@@ -39,4 +39,6 @@ This is a stub. It lists what parity means and where CelCraft stands today; it i
 
 **Update 2026-12-02:** Sandra decided D1: the reference's source may be read. From this date CelCraft is no longer a clean-room implementation. As of this note no upstream code has been ported; only file-format facts have been recorded (`docs/plans/01-file-interop.md`, Findings). Any ported code needs the upstream notice in `NOTICE` first.
 
+**Update 2026-12-03:** Sandra reversed D1. CelCraft is clean-room again: no code was ported during the day the source was allowed, the source-derived notes were removed from the working documents, and the rules and the record are in `docs/CLEAN_ROOM.md`. The statement at the top of this file holds again, with the limit stated there.
+
 Not set up. The intended method is the fleet's oracle loop: perform one operation in the target application, save the file, perform it in CelCraft, diff the files and the frames. Start with one level and one palette.

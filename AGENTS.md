@@ -100,6 +100,10 @@ status sections and user warnings in nine repos. Full rules:
 - **Single trunk.** Work on `master`. No agent branches, no leftover WIP branches, no worktrees left behind. If you must branch for a risky change, merge or delete it in the same session.
 - **No em dash character** in anything you write (code, docs, commit messages). Use a hyphen or restructure.
 
+## Clean room
+
+CelCraft is a clean-room implementation of the OpenToonz-style workflow. **Never read the source code of OpenToonz or any fork of it (Tahoma2D included), never decompile their programs, and never read the sealed material listed in `docs/CLEAN_ROOM.md`.** Running the reference's programs, reading the files they write and reading the user manual are fine. Every fact about the reference's files or tools that you record states how it was observed. Read `docs/CLEAN_ROOM.md` before touching file-format code.
+
 ## Gate and CI
 
 - `cargo xtask ci` is the gate: fmt, clippy, test, assets (every asset file listed in `ATTRIBUTION.md`), layers, wasm, deny. `.github/workflows/ci.yml` runs the same command on Linux, macOS and Windows.
