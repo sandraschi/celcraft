@@ -139,6 +139,24 @@ pub struct SkinPalette {
 
 impl SkinPalette {
     pub fn for_skin(skin: SkinId) -> Self {
+        let mut pal = Self::raw_palette(skin);
+        let ensure = |fg: Color32| {
+            let mut c = legible_on(pal.panel_bg, fg);
+            if contrast_ratio(pal.card_fill, c) < MIN_TEXT_CONTRAST {
+                c = legible_on(pal.card_fill, c);
+            }
+            c
+        };
+        pal.text_primary = ensure(pal.text_primary);
+        pal.accent = ensure(pal.accent);
+        pal.secondary_accent = ensure(pal.secondary_accent);
+        pal.danger = ensure(pal.danger);
+        pal.warn = ensure(pal.warn);
+        pal.ok = ensure(pal.ok);
+        pal
+    }
+
+    fn raw_palette(skin: SkinId) -> Self {
         match skin {
             SkinId::BaroqueGold => Self {
                 bg: Color32::from_rgb(24, 6, 14),
@@ -759,6 +777,32 @@ mod tests {
         let bg = SkinPalette::for_skin(SkinId::BaroqueGold).panel_bg;
         let cyan = Color32::from_rgb(0, 215, 235);
         assert_eq!(legible_on(bg, cyan), cyan);
+    }
+
+    #[test]
+    fn every_skin_meets_text_contrast() {
+        for skin in SkinId::ALL {
+            let pal = SkinPalette::for_skin(skin);
+            for (name, fg) in [
+                ("text_primary", pal.text_primary),
+                ("accent", pal.accent),
+                ("secondary_accent", pal.secondary_accent),
+                ("danger", pal.danger),
+                ("warn", pal.warn),
+                ("ok", pal.ok),
+            ] {
+                let on_panel = contrast_ratio(pal.panel_bg, fg);
+                let on_card = contrast_ratio(pal.card_fill, fg);
+                assert!(
+                    on_panel >= MIN_TEXT_CONTRAST,
+                    "{skin:?} {name} contrast on panel_bg is {on_panel:.2} (< {MIN_TEXT_CONTRAST})"
+                );
+                assert!(
+                    on_card >= MIN_TEXT_CONTRAST,
+                    "{skin:?} {name} contrast on card_fill is {on_card:.2} (< {MIN_TEXT_CONTRAST})"
+                );
+            }
+        }
     }
 
     #[test]

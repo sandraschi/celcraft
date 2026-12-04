@@ -70,6 +70,8 @@ impl Default for LlmConfig {
     }
 }
 
+const SETTINGS_FILE: &str = "settings.json";
+
 /// User-facing workstation settings shown in the Settings tab.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -77,6 +79,8 @@ pub struct AppSettings {
     pub last_dark_skin: SkinId,
     pub backdrop: BackdropStyle,
     pub ui_scale: f32,
+    #[serde(default)]
+    pub show_background_while_drawing: bool,
     pub default_width: u32,
     pub default_height: u32,
     pub default_fps: f32,
@@ -92,12 +96,39 @@ impl Default for AppSettings {
             last_dark_skin: SkinId::BattleConsole,
             backdrop: BackdropStyle::RobotCircuit,
             ui_scale: 1.0,
+            show_background_while_drawing: false,
             default_width: 1920,
             default_height: 1080,
             default_fps: 24.0,
             pen_stabilizer: 0.42,
             autosave_enabled: true,
             export_dir: crate::paths::default_path("render"),
+        }
+    }
+}
+
+impl AppSettings {
+    pub fn load() -> Self {
+        Self::load_from(SETTINGS_FILE)
+    }
+
+    pub fn load_from(file_name: &str) -> Self {
+        crate::paths::read_state(file_name)
+            .and_then(|s| serde_json::from_str::<Self>(&s).ok())
+            .map(|mut cfg| {
+                cfg.ui_scale = cfg.ui_scale.clamp(0.85, 1.5);
+                cfg
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        self.save_to(SETTINGS_FILE);
+    }
+
+    pub fn save_to(&self, file_name: &str) {
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = crate::paths::write_state(file_name, &json);
         }
     }
 }
@@ -361,6 +392,10 @@ pub fn render_settings_tab(ui: &mut Ui, settings: &mut AppSettings, pal: SkinPal
         changed = true;
     }
 
+    if changed {
+        settings.save();
+    }
+
     changed
 }
 
@@ -425,10 +460,36 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalett
             ui.label("- Ctrl+Z / Ctrl+Y: Undo / Redo (20 steps)");
             ui.label("- Ctrl+O / Ctrl+S: Open / Save .celcraft project");
             ui.label("- Ctrl+E: Render full animation (PNG + MP4/GIF)");
-            ui.label("- Ctrl + Mouse Wheel: Zoom Stage (25% to 800%)");
+            ui.label("- Ctrl + Mouse Wheel: Zoom Stage when over the canvas, or Zoom UI elsewhere");
             ui.label("- Middle-Mouse Drag: Pan Stage canvas");
             ui.add_space(6.0);
             ui.label("Automation: Every engine feature is also exposed over 73 MCP stdio tools (`cel-mcp mcp`) and JSON CLI commands (`cel-mcp <cmd> --json`), so AI agents can script entire multi-shot sequences.");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_scale_persists_across_restart() {
+        let name = "settings-persist-test.json";
+        let s = AppSettings {
+            ui_scale: 0.9,
+            skin: SkinId::BaroqueGold,
+            backdrop: BackdropStyle::BaroqueDamask,
+            show_background_while_drawing: true,
+            ..Default::default()
+        };
+        s.save_to(name);
+
+        let loaded = AppSettings::load_from(name);
+        assert!((loaded.ui_scale - 0.9).abs() < 1e-5);
+        assert_eq!(loaded.skin, SkinId::BaroqueGold);
+        assert_eq!(loaded.backdrop, BackdropStyle::BaroqueDamask);
+        assert!(loaded.show_background_while_drawing);
+
+        let _ = std::fs::remove_file(crate::paths::data_dir().join(name));
+    }
 }

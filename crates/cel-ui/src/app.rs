@@ -154,6 +154,9 @@ pub struct CelApp {
     /// a playback loop renders each frame once.
     composite_cache: HashMap<u32, Vec<u8>>,
     composite_cache_key: (u32, u32, u32),
+    /// Screen rectangle of the stage viewport from the most recent frame,
+    /// used to route Ctrl+wheel to canvas zoom vs UI zoom.
+    last_stage_rect: Option<egui::Rect>,
 
     // Tier 7: audio + master delivery
     waveform: Vec<f32>,
@@ -282,7 +285,7 @@ impl Default for CelApp {
             kanban: crate::kanban::KanbanState::default(),
             depot: crate::depot::DepotState::default(),
             llm: crate::sections::LlmConfig::default(),
-            settings: crate::sections::AppSettings::default(),
+            settings: crate::sections::AppSettings::load(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             save_path: crate::paths::default_path("project.celcraft"),
@@ -296,6 +299,7 @@ impl Default for CelApp {
             project_blank: true,
             composite_cache: HashMap::new(),
             composite_cache_key: (0, 0, 0),
+            last_stage_rect: None,
             clipboard: Vec::new(),
             select_all_scope: false,
             shot_names: vec!["Shot 01".into()],
@@ -978,6 +982,193 @@ impl CelApp {
         Some(words.iter().flat_map(|word| word.to_le_bytes()).collect())
     }
 
+    /// Route `Ctrl + mouse wheel`: zooms the stage canvas when the pointer is over
+    /// the stage viewport on the Workstation tab, and zooms the UI scale everywhere else.
+    fn apply_ctrl_wheel(&mut self, scroll_y: f32, pointer_pos: Option<Pos2>) {
+        if scroll_y.abs() <= 0.1 {
+            return;
+        }
+        let over_stage = self.active_tab == crate::sections::WorkspaceTab::Workstation
+            && pointer_pos
+                .zip(self.last_stage_rect)
+                .is_some_and(|(p, r)| r.contains(p));
+        let factor = if scroll_y > 0.0 { 1.1 } else { 1.0 / 1.1 };
+        if over_stage {
+            self.zoom = (self.zoom * factor).clamp(0.25, 4.0);
+        } else {
+            self.settings.ui_scale = (self.settings.ui_scale * factor).clamp(0.85, 1.5);
+            self.settings.save();
+        }
+    }
+
+    /// Render the 3D Multiplane Camera, Post-FX, and Atmosphere control rows.
+    /// Compact slider width + wrapped sub-rows ensure nothing clips at 1280, 1600, or 1920 px.
+    fn render_camera_fx_group(&mut self, ui: &mut egui::Ui) -> egui::Response {
+        let avail_w = ui.available_width();
+        ui.group(|ui| {
+            ui.set_max_width((avail_w - 16.0).max(200.0));
+            ui.spacing_mut().slider_width = 76.0;
+            let mut cam_changed = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("3D Multiplane Camera:")
+                        .strong()
+                        .color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))),
+                );
+                cam_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.camera_focal_distance, 200.0..=3000.0)
+                            .text("Focal"),
+                    )
+                    .changed();
+                cam_changed |= ui
+                    .add(egui::Slider::new(&mut self.camera_aperture, 0.0..=32.0).text("Bokeh"))
+                    .changed();
+                if ui.button("Keyframe Camera").clicked() {
+                    let _ = self.engine(Command::SetCameraKeyframe {
+                        frame: self.current_frame,
+                        pos_x: self.camera_pan_x,
+                        pos_y: self.camera_pan_y,
+                        pos_z: self.camera_dolly_z,
+                        focal_distance: self.camera_focal_distance,
+                        aperture: self.camera_aperture,
+                        easing: "ease_in_out".into(),
+                    });
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                cam_changed |= ui
+                    .add(egui::Slider::new(&mut self.camera_pan_x, -500.0..=500.0).text("Pan X"))
+                    .changed();
+                cam_changed |= ui
+                    .add(egui::Slider::new(&mut self.camera_pan_y, -500.0..=500.0).text("Pan Y"))
+                    .changed();
+                cam_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.camera_dolly_z, -1000.0..=1000.0)
+                            .text("Dolly Z"),
+                    )
+                    .changed();
+            });
+            if cam_changed {
+                self.push_camera();
+            }
+
+            let mut fx_changed = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("Post-FX:")
+                        .strong()
+                        .color(crate::skins::legible(ui, Color32::from_rgb(255, 200, 110))),
+                );
+                fx_changed |= ui
+                    .add(egui::Slider::new(&mut self.fx_bloom, 0.0..=1.5).text("Bloom"))
+                    .changed();
+                fx_changed |= ui
+                    .add(egui::Slider::new(&mut self.fx_sun_shafts, 0.0..=1.0).text("Shafts"))
+                    .changed();
+                egui::ComboBox::from_id_salt("fx_grade_combo")
+                    .selected_text(&self.fx_grade)
+                    .width(110.0)
+                    .show_ui(ui, |ui| {
+                        for preset in &[
+                            "none",
+                            "golden_hour",
+                            "twilight",
+                            "pastoral",
+                            "cyberpunk_neon",
+                        ] {
+                            if ui
+                                .selectable_value(&mut self.fx_grade, (*preset).into(), *preset)
+                                .changed()
+                            {
+                                fx_changed = true;
+                            }
+                        }
+                    });
+            });
+            ui.horizontal_wrapped(|ui| {
+                fx_changed |= ui
+                    .add(egui::Slider::new(&mut self.fx_rim_light, 0.0..=1.0).text("Rim"))
+                    .changed();
+                fx_changed |= ui
+                    .add(egui::Slider::new(&mut self.fx_grain, 0.0..=0.15).text("Grain"))
+                    .changed();
+            });
+            if fx_changed {
+                self.paint_rev = self.paint_rev.wrapping_add(1);
+                let _ = self.engine(Command::ConfigurePostFx {
+                    bloom_strength: self.fx_bloom,
+                    bloom_threshold: 0.72,
+                    bloom_radius: 8,
+                    sun_shafts: self.fx_sun_shafts,
+                    sun_x: 0.78,
+                    sun_y: 0.18,
+                    rim_light: self.fx_rim_light,
+                    grade_preset: self.fx_grade.clone(),
+                    grain: self.fx_grain,
+                });
+            }
+
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("Atmosphere:")
+                        .strong()
+                        .color(crate::skins::legible(ui, Color32::from_rgb(255, 185, 210))),
+                );
+                let mut p_changed = false;
+                egui::ComboBox::from_id_salt("particle_kind_combo")
+                    .selected_text(&self.particle_kind)
+                    .width(120.0)
+                    .show_ui(ui, |ui| {
+                        for kind in &["none", "rain", "snow", "cherry_blossoms", "dust_motes"] {
+                            if ui
+                                .selectable_value(&mut self.particle_kind, (*kind).into(), *kind)
+                                .changed()
+                            {
+                                p_changed = true;
+                            }
+                        }
+                    });
+                p_changed |= ui
+                    .add(egui::Slider::new(&mut self.particle_density, 0..=300).text("Density"))
+                    .changed();
+                if p_changed {
+                    self.paint_rev = self.paint_rev.wrapping_add(1);
+                    let _ = self.engine(Command::ConfigureParticles {
+                        kind: self.particle_kind.clone(),
+                        density: self.particle_density,
+                        wind_x: 0.18,
+                        fall_speed: 0.55,
+                        size: 1.0,
+                        opacity: 0.75,
+                    });
+                }
+                if ui.button("Add Plate Layer...").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("PNG Image", &["png"])
+                        .pick_file()
+                    {
+                        let path_s = path.to_string_lossy().to_string();
+                        let name = path
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "Layer".into());
+                        let _ = self.engine(Command::AddLayer {
+                            name,
+                            plate_path: Some(path_s),
+                            column: None,
+                            z_depth: 1200.0,
+                            opacity: 1.0,
+                            blend: "normal".into(),
+                        });
+                    }
+                }
+            });
+        })
+        .response
+    }
+
     /// Pixels the stage shows for the current frame, with their size.
     ///
     /// Camera View returns the engine composite untouched (long edge capped at
@@ -1012,13 +1203,14 @@ impl CelApp {
             }
         }
         let palette = self.stage_palette();
+        let show_plate = self.settings.show_background_while_drawing && self.plate_rgba.is_some();
         let mut rgba = if self.project_blank {
             let meadow = animation::composition_palette();
             let idx = self.current_frame.saturating_sub(1);
             let canvas = animation::render_frame(idx, self.total_frames.max(1), w, h, &meadow);
             animation::composite_rgba(&canvas, &meadow)
         } else {
-            let base: [u8; 4] = if self.plate_rgba.is_some() {
+            let base: [u8; 4] = if show_plate {
                 [0, 0, 0, 255]
             } else {
                 [246, 243, 236, 255]
@@ -1026,27 +1218,30 @@ impl CelApp {
             base.repeat((w as usize).saturating_mul(h as usize))
         };
 
-        // Tier 8: an imported plate replaces the meadow where it is opaque.
-        if let Some(plate) = &self.plate_rgba {
-            if plate.len() == rgba.len() {
-                let matte = self.matte.as_deref();
-                for (i, (dst, src)) in rgba.chunks_mut(4).zip(plate.chunks(4)).enumerate() {
-                    let mut a = src.get(3).copied().unwrap_or(0) as u32;
-                    if a == 0 {
-                        continue;
+        // Tier 8: an imported plate replaces the meadow where it is opaque when
+        // background display is enabled in drawing view.
+        if show_plate {
+            if let Some(plate) = &self.plate_rgba {
+                if plate.len() == rgba.len() {
+                    let matte = self.matte.as_deref();
+                    for (i, (dst, src)) in rgba.chunks_mut(4).zip(plate.chunks(4)).enumerate() {
+                        let mut a = src.get(3).copied().unwrap_or(0) as u32;
+                        if a == 0 {
+                            continue;
+                        }
+                        // A figure mask keeps the character and drops the field back.
+                        if matte.and_then(|mask| mask.get(i)).copied() == Some(0) {
+                            a = a.saturating_mul(64) / 255;
+                        }
+                        let inv = 255 - a;
+                        let sr = src.first().copied().unwrap_or(0) as u32;
+                        let sg = src.get(1).copied().unwrap_or(0) as u32;
+                        let sb = src.get(2).copied().unwrap_or(0) as u32;
+                        dst[0] = ((dst[0] as u32 * inv + sr * a) / 255) as u8;
+                        dst[1] = ((dst[1] as u32 * inv + sg * a) / 255) as u8;
+                        dst[2] = ((dst[2] as u32 * inv + sb * a) / 255) as u8;
+                        dst[3] = 255;
                     }
-                    // A figure mask keeps the character and drops the field back.
-                    if matte.and_then(|mask| mask.get(i)).copied() == Some(0) {
-                        a = a.saturating_mul(64) / 255;
-                    }
-                    let inv = 255 - a;
-                    let sr = src.first().copied().unwrap_or(0) as u32;
-                    let sg = src.get(1).copied().unwrap_or(0) as u32;
-                    let sb = src.get(2).copied().unwrap_or(0) as u32;
-                    dst[0] = ((dst[0] as u32 * inv + sr * a) / 255) as u8;
-                    dst[1] = ((dst[1] as u32 * inv + sg * a) / 255) as u8;
-                    dst[2] = ((dst[2] as u32 * inv + sb * a) / 255) as u8;
-                    dst[3] = 255;
                 }
             }
         }
@@ -2667,6 +2862,23 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     if ui
+                        .checkbox(
+                            &mut self.settings.show_background_while_drawing,
+                            "Show Background While Drawing",
+                        )
+                        .on_hover_text("When Camera View is off, show the imported background plate behind the active cel instead of clean animation paper.")
+                        .clicked()
+                    {
+                        self.paint_rev = self.paint_rev.wrapping_add(1);
+                        self.settings.save();
+                        self.status_text = if self.settings.show_background_while_drawing {
+                            "Drawing view shows background plate under cel".into()
+                        } else {
+                            "Drawing view shows cel on clean paper".into()
+                        };
+                        ui.close();
+                    }
+                    if ui
                         .checkbox(&mut self.left_sidebar_open, "Show Left Sidebar")
                         .clicked()
                     {
@@ -2685,6 +2897,24 @@ impl eframe::App for CelApp {
                         ui.close();
                     }
                     ui.separator();
+                    ui.menu_button("UI Scale", |ui| {
+                        for (label, scale) in [
+                            ("85% (Compact)", 0.85_f32),
+                            ("90%", 0.90),
+                            ("100% (Default)", 1.00),
+                            ("110%", 1.10),
+                            ("125%", 1.25),
+                            ("140% (Large)", 1.40),
+                        ] {
+                            let active = (self.settings.ui_scale - scale).abs() < 0.02;
+                            if ui.selectable_label(active, label).clicked() {
+                                self.settings.ui_scale = scale;
+                                self.settings.save();
+                                self.status_text = format!("UI Scale set to {:.0}%", scale * 100.0);
+                                ui.close();
+                            }
+                        }
+                    });
                     ui.menu_button("Trade-Dress Skin", |ui| {
                         for skin in crate::skins::SkinId::ALL {
                             if ui
@@ -2696,6 +2926,7 @@ impl eframe::App for CelApp {
                                 if !skin.is_light() {
                                     self.settings.last_dark_skin = skin;
                                 }
+                                self.settings.save();
                                 ui.close();
                             }
                         }
@@ -2707,6 +2938,7 @@ impl eframe::App for CelApp {
                                 .clicked()
                             {
                                 self.settings.backdrop = b;
+                                self.settings.save();
                                 ui.close();
                             }
                         }
@@ -3241,18 +3473,17 @@ impl eframe::App for CelApp {
             });
         });
 
-        // Ctrl + mouse wheel zoom (Craft Fleet standard)
-        let ctrl_scroll = ui.ctx().input(|i| {
-            if i.modifiers.ctrl {
+        // Ctrl + mouse wheel zoom (Craft Fleet standard: zooms canvas over the stage,
+        // zooms UI scale everywhere else).
+        let (ctrl_scroll, pointer_pos) = ui.ctx().input(|i| {
+            let y = if i.modifiers.ctrl {
                 i.smooth_scroll_delta.y
             } else {
                 0.0
-            }
+            };
+            (y, i.pointer.hover_pos())
         });
-        if ctrl_scroll.abs() > 0.1 {
-            let factor = if ctrl_scroll > 0.0 { 1.1 } else { 1.0 / 1.1 };
-            self.zoom = (self.zoom * factor).clamp(0.25, 4.0);
-        }
+        self.apply_ctrl_wheel(ctrl_scroll, pointer_pos);
 
         // Left sidebar: Hidable Palette Studio & Tools (visible in Workstation tab)
         if self.active_tab == crate::sections::WorkspaceTab::Workstation
@@ -3514,6 +3745,7 @@ impl eframe::App for CelApp {
                 egui::Sense::click_and_drag(),
             );
             let rect = response.rect;
+            self.last_stage_rect = Some(rect);
 
             // Middle-mouse drag pans the stage canvas.
             if response.dragged_by(egui::PointerButton::Middle) {
@@ -3808,107 +4040,7 @@ impl eframe::App for CelApp {
             }
 
             if self.multiplane_enabled {
-                ui.group(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("3D Multiplane Camera:").strong().color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))));
-                        let mut cam_changed = false;
-                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_focal_distance, 200.0..=3000.0).text("Focal Plane")).changed();
-                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_aperture, 0.0..=32.0).text("Bokeh DoF")).changed();
-                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_pan_x, -500.0..=500.0).text("Pan X")).changed();
-                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_pan_y, -500.0..=500.0).text("Pan Y")).changed();
-                        cam_changed |= ui.add(egui::Slider::new(&mut self.camera_dolly_z, -1000.0..=1000.0).text("Dolly Z")).changed();
-                        if cam_changed {
-                            self.push_camera();
-                        }
-                        if ui.button("Keyframe Camera").clicked() {
-                            let _ = self.engine(Command::SetCameraKeyframe {
-                                frame: self.current_frame,
-                                pos_x: self.camera_pan_x,
-                                pos_y: self.camera_pan_y,
-                                pos_z: self.camera_dolly_z,
-                                focal_distance: self.camera_focal_distance,
-                                aperture: self.camera_aperture,
-                                easing: "ease_in_out".into(),
-                            });
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Post-FX:").strong().color(crate::skins::legible(ui, Color32::from_rgb(255, 200, 110))));
-                        let mut fx_changed = false;
-                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_bloom, 0.0..=1.5).text("Bloom")).changed();
-                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_sun_shafts, 0.0..=1.0).text("Sun Shafts")).changed();
-                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_rim_light, 0.0..=1.0).text("Rim Light")).changed();
-                        fx_changed |= ui.add(egui::Slider::new(&mut self.fx_grain, 0.0..=0.15).text("Grain")).changed();
-                        egui::ComboBox::from_id_salt("fx_grade_combo")
-                            .selected_text(&self.fx_grade)
-                            .show_ui(ui, |ui| {
-                                for preset in &["none", "golden_hour", "twilight", "pastoral", "cyberpunk_neon"] {
-                                    if ui.selectable_value(&mut self.fx_grade, (*preset).into(), *preset).changed() {
-                                        fx_changed = true;
-                                    }
-                                }
-                            });
-                        if fx_changed {
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-                            let _ = self.engine(Command::ConfigurePostFx {
-                                bloom_strength: self.fx_bloom,
-                                bloom_threshold: 0.72,
-                                bloom_radius: 8,
-                                sun_shafts: self.fx_sun_shafts,
-                                sun_x: 0.78,
-                                sun_y: 0.18,
-                                rim_light: self.fx_rim_light,
-                                grade_preset: self.fx_grade.clone(),
-                                grain: self.fx_grain,
-                            });
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Atmosphere:").strong().color(crate::skins::legible(ui, Color32::from_rgb(255, 185, 210))));
-                        let mut p_changed = false;
-                        egui::ComboBox::from_id_salt("particle_kind_combo")
-                            .selected_text(&self.particle_kind)
-                            .show_ui(ui, |ui| {
-                                for kind in &["none", "rain", "snow", "cherry_blossoms", "dust_motes"] {
-                                    if ui.selectable_value(&mut self.particle_kind, (*kind).into(), *kind).changed() {
-                                        p_changed = true;
-                                    }
-                                }
-                            });
-                        p_changed |= ui.add(egui::Slider::new(&mut self.particle_density, 0..=300).text("Density")).changed();
-                        if p_changed {
-                            self.paint_rev = self.paint_rev.wrapping_add(1);
-                            let _ = self.engine(Command::ConfigureParticles {
-                                kind: self.particle_kind.clone(),
-                                density: self.particle_density,
-                                wind_x: 0.18,
-                                fall_speed: 0.55,
-                                size: 1.0,
-                                opacity: 0.75,
-                            });
-                        }
-                        if ui.button("Add Plate Layer...").clicked() {
-                            if let Some(path) = rfd::FileDialog::new()
-                                .add_filter("PNG Image", &["png"])
-                                .pick_file()
-                            {
-                                let path_s = path.to_string_lossy().to_string();
-                                let name = path
-                                    .file_stem()
-                                    .map(|s| s.to_string_lossy().to_string())
-                                    .unwrap_or_else(|| "Layer".into());
-                                let _ = self.engine(Command::AddLayer {
-                                    name,
-                                    plate_path: Some(path_s),
-                                    column: None,
-                                    z_depth: 1200.0,
-                                    opacity: 1.0,
-                                    blend: "normal".into(),
-                                });
-                            }
-                        }
-                    });
-                });
+                let _ = self.render_camera_fx_group(ui);
             }
             }
 
@@ -4406,5 +4538,120 @@ mod ui_tests {
         app.show_stage = true;
         app.show_xsheet = true;
         assert!(app.show_toolbox && app.show_palette && app.show_stage && app.show_xsheet);
+    }
+
+    #[test]
+    fn ctrl_wheel_over_the_stage_zooms_the_canvas_and_elsewhere_the_ui() {
+        let stage = egui::Rect::from_min_max(Pos2::new(300.0, 100.0), Pos2::new(1000.0, 500.0));
+        let mut app = CelApp {
+            zoom: 1.0,
+            last_stage_rect: Some(stage),
+            ..Default::default()
+        };
+        app.settings.ui_scale = 1.0;
+
+        // Over stage -> canvas zoom changes, UI scale stays 1.0
+        app.apply_ctrl_wheel(10.0, Some(Pos2::new(500.0, 250.0)));
+        assert!(
+            app.zoom > 1.05,
+            "expected canvas zoom > 1.05, got {}",
+            app.zoom
+        );
+        assert!((app.settings.ui_scale - 1.0).abs() < 1e-5);
+
+        // Outside stage -> UI scale changes, canvas zoom stays fixed
+        let prev_zoom = app.zoom;
+        app.apply_ctrl_wheel(10.0, Some(Pos2::new(50.0, 250.0)));
+        assert!((app.zoom - prev_zoom).abs() < 1e-5);
+        assert!(
+            app.settings.ui_scale > 1.05,
+            "expected ui_scale > 1.05, got {}",
+            app.settings.ui_scale
+        );
+
+        // Restore default settings so parallel tests are unaffected
+        crate::sections::AppSettings::default().save();
+    }
+
+    #[test]
+    fn drawing_view_respects_show_background_toggle() {
+        let _guard = engine_lock();
+        let mut app = CelApp::default();
+        app.load_rich_demo(cel_core::demos::DemoId::MeadowKite);
+        app.camera_view = false;
+        assert!(app.plate_rgba.is_some());
+
+        let (sw, sh) = crate::viewport::stage_dimensions(app.project_w, app.project_h);
+
+        // Default: Show Background While Drawing is off -> clean paper under cel
+        app.settings.show_background_while_drawing = false;
+        let (paper_rgba, w, _) = app.stage_pixels(sw, sh);
+        let paper_px = px(&paper_rgba, w, 2, 2);
+        assert!(
+            paper_px[0] > 235 && paper_px[1] > 235 && paper_px[2] > 225,
+            "drawing view with background off should show clean paper, got {paper_px:?}"
+        );
+
+        // Toggle on -> plate pixels appear under cel
+        app.settings.show_background_while_drawing = true;
+        let (plate_rgba, w2, _) = app.stage_pixels(sw, sh);
+        let plate_px = px(&plate_rgba, w2, 2, 2);
+        assert_ne!(
+            plate_px, paper_px,
+            "drawing view with background on should show plate pixels instead of paper"
+        );
+    }
+
+    #[test]
+    fn no_widget_overflows_at_1280_1600_1920() {
+        for (width, height) in [(1280.0_f32, 720.0_f32), (1600.0, 900.0), (1920.0, 1080.0)] {
+            let mut app = CelApp {
+                multiplane_enabled: true,
+                ..Default::default()
+            };
+            app.chat_dock.open = true;
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(width, height),
+                )),
+                ..Default::default()
+            };
+            let mut max_right = 0.0_f32;
+            let mut out = ctx.run_ui(raw, |ui| {
+                // Verify the wrapped Camera, Post-FX, Atmosphere, and Chat Dock headers
+                // stay inside the panel right edge at 1280 / 1600 / 1920 px widths.
+                let chat_ctx = crate::chat_dock::ChatContext {
+                    project_name: &app.project_name,
+                    resolution: &app.resolution,
+                    fps: app.fps,
+                    current_frame: app.current_frame,
+                    total_frames: app.total_frames,
+                    selected_tool: &app.selected_tool,
+                    swatch_count: app.swatches.len(),
+                };
+                egui::Panel::right("test_chat_overflow")
+                    .default_size(340.0)
+                    .show(ui, |ui| {
+                        app.chat_dock.ui(ui, None, &chat_ctx);
+                        max_right = max_right.max(ui.min_rect().right());
+                    });
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let panel_right = ui.max_rect().right();
+                    let resp = app.render_camera_fx_group(ui);
+                    assert!(
+                        resp.rect.right() <= panel_right + 2.0,
+                        "wrapped camera/fx group overflowed at {width}x{height}: {} > {panel_right}",
+                        resp.rect.right()
+                    );
+                });
+            });
+            assert!(
+                max_right <= width + 2.0,
+                "chat sidebar overflowed viewport at {width}x{height}: {max_right} > {width}"
+            );
+            out.textures_delta.clear();
+        }
     }
 }
