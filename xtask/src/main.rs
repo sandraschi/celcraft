@@ -12,6 +12,8 @@
     clippy::todo
 )]
 
+mod oracle;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
@@ -26,6 +28,8 @@ commands:
   deny            cargo deny check against deny.toml (22-SPDX allowlist)
   version [...]   show or set [workspace.package] version (`cargo xtask version [set X.Y.Z]`)
   ico <out> <png> pack square PNGs (<= 256 px) into a Windows .ico
+  oracle [...]    black-box reference oracle (`--list`, `<scene.tnz>`, `--diff <a> <b>`)
+  oracle-level    black-box level conversion (`cargo xtask oracle-level <level.tlv>`)
 ";
 
 const ASSET_EXT: &[&str] = &[
@@ -46,6 +50,8 @@ fn main() -> ExitCode {
         Some("deny") => cmd_deny(),
         Some("version") => cmd_version(&root(), &rest),
         Some("ico") => cmd_ico(&rest),
+        Some("oracle") => oracle::cmd_oracle(&root(), &rest),
+        Some("oracle-level") => oracle::cmd_oracle_level(&root(), &rest),
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             Ok(())
