@@ -2621,7 +2621,11 @@ mod tests {
         })
         .await;
         assert_eq!(loaded["status"], "ok", "{loaded}");
-        assert_eq!(loaded["drawings"], 12);
+        // The loop length is the demo's own (48 since the cat walks the alley).
+        assert_eq!(
+            loaded["drawings"],
+            crate::demos::DemoId::AlleyCat.drawings()
+        );
         assert!(loaded["ink_pixels"].as_u64().unwrap_or(0) > 20_000);
         assert!(loaded["paint_pixels"].as_u64().unwrap_or(0) > 20_000);
 
@@ -2644,7 +2648,10 @@ mod tests {
         assert_eq!(info["name"], "Neon Alley Cat");
         assert_eq!(info["width"], 1280);
         assert_eq!(info["height"], 720);
-        assert_eq!(info["total_frames"], 24);
+        assert_eq!(
+            info["total_frames"],
+            crate::demos::DemoId::AlleyCat.frames()
+        );
         assert_eq!(info["blank"], false);
         assert_eq!(info["layer_count"], 2);
         assert_eq!(info["post_fx"]["grade_preset"], "cyberpunk_neon");

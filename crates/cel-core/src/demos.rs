@@ -27,7 +27,7 @@ pub const DEMO_HEIGHT: u32 = 720;
 pub enum DemoId {
     /// Kite and swallows over the watercolor meadow plate.
     MeadowKite,
-    /// White cat under the neon signs of the rainy alley plate.
+    /// Tabby cat walking the rainy alley plate under the neon signs.
     AlleyCat,
     /// Targeting HUD on the windshield of the cockpit plate.
     CockpitLock,
@@ -72,7 +72,9 @@ impl DemoId {
         match self {
             // A kite's climb and drop needs two seconds; in one it looked frantic.
             DemoId::MeadowKite => 24,
-            DemoId::AlleyCat | DemoId::CockpitLock => 12,
+            // Four seconds: the cat walks the width of the frame in eight strides.
+            DemoId::AlleyCat => 48,
+            DemoId::CockpitLock => 12,
         }
     }
 
@@ -94,7 +96,7 @@ impl DemoId {
     pub fn summary(self) -> &'static str {
         match self {
             DemoId::MeadowKite => "Watercolor meadow plate; a girl in a straw hat and white sundress, seen from behind, flies an ornate red, gold and teal kite (sunburst medallion, studded border, finials, streamers, five bows on the tail) past two swallows. Her raised arm follows the line, and her hair, skirt and ribbons move in the same wind as the kite. Kite and girl are separate levels, inked and flood-filled on 24 drawings held on twos: the kite climbs on a gust, stalls, drops and is hauled back up. Pastoral grade, sun shafts, dust motes, a slow push-in.",
-            DemoId::AlleyCat => "Rainy neon alley plate with a white cat: swishing tail, ear twitch and a blink across 12 drawings. Cel shadow and pink rim paint, neon grade, bloom, rain, shallow focus on the cat.",
+            DemoId::AlleyCat => "Rainy neon alley plate; a slate-grey tabby with white socks walks the length of the wet street in eight strides across 48 drawings, its paws planted on the pavement as it walks over them, head nodding, tail swaying, with an ear flick and a blink. Pink and cyan neon rim paint and cel shadow, neon grade, bloom, rain, shallow focus on the cat.",
             DemoId::CockpitLock => "1980s cockpit plate with a green targeting HUD drawn as a cel: the reticle hunts, closes on the target and locks with cyan brackets. Golden-hour grade, bloom and film grain.",
         }
     }
@@ -102,7 +104,7 @@ impl DemoId {
     pub fn meta(self) -> &'static str {
         match self {
             DemoId::MeadowKite => "1280x720 @ 24 fps | plate + 2 cel layers | 24 drawings on twos",
-            DemoId::AlleyCat => "1280x720 @ 24 fps | plate + cel layer | 12 drawings on twos",
+            DemoId::AlleyCat => "1280x720 @ 24 fps | plate + cel layer | 48 drawings on twos",
             DemoId::CockpitLock => {
                 "1280x720 @ 24 fps | plate + HUD cel layer | 12 drawings on twos"
             }
@@ -191,12 +193,16 @@ fn deg(d: f32) -> f32 {
 /// cel-shadow code the workstation tools call.
 struct Cel {
     canvas: TlvCanvas,
+    /// Multiplies the outline width of `shape`, so a character drawn larger
+    /// keeps lines in proportion.
+    ink_scale: f32,
 }
 
 impl Cel {
     fn new() -> Self {
         Self {
             canvas: TlvCanvas::new(DEMO_WIDTH, DEMO_HEIGHT),
+            ink_scale: 1.0,
         }
     }
 
@@ -272,7 +278,7 @@ fn phase_of(drawing: u32, count: u32) -> f32 {
     TAU * drawing as f32 / count as f32
 }
 
-/// Phase for the 12-drawing demos (cat, HUD), whose timing is keyed to drawing numbers.
+/// Phase for the 12-drawing HUD demo, whose timing is keyed to drawing numbers.
 fn phase(drawing: u32) -> f32 {
     phase_of(drawing, 12)
 }
@@ -345,7 +351,9 @@ fn kite_pose(drawing: u32) -> (Pt, f32) {
     // loop's drawings.
     let phi = kite_phase(drawing);
     let centre = (
-        640.0 + 70.0 * (phi + 0.9).sin() + 28.0 * (2.0 * phi + 2.2).sin(),
+        // Right of centre, so the girl can walk the left half under it
+        // without her hand ever reaching the sail.
+        820.0 + 70.0 * (phi + 0.9).sin() + 28.0 * (2.0 * phi + 2.2).sin(),
         255.0 - 85.0 * phi.sin() - 35.0 * (2.0 * phi + 0.8).sin() + 12.0 * (3.0 * phi + 2.0).sin(),
     );
     let tilt = -0.35 + 0.30 * (phi + 2.0).sin() + 0.18 * (3.0 * phi + 0.5).sin();
@@ -574,9 +582,12 @@ const GIRL_COLUMN: &str = "Girl";
 /// Just in front of the kite's layer (900): close enough in depth that a camera
 /// move cannot pull her hand off the line.
 const GIRL_Z: f32 = 880.0;
-/// Her waist, and the point between her feet she sways about.
+/// Her waist, and the point between her feet she sways about, in her own
+/// units (the size she was first drawn at).
 const GIRL_WAIST: Pt = (400.0, 560.0);
 const GIRL_FEET: Pt = (400.0, 750.0);
+/// How much larger than her own units she is drawn.
+const GIRL_SCALE: f32 = 1.55;
 
 fn girl_palette(p: &mut Project) {
     swatch(p, G_SKIN, "Skin", [0.98, 0.86, 0.76, 1.0], "paint");
@@ -644,37 +655,70 @@ fn perp(v: Pt) -> Pt {
     (-v.1, v.0)
 }
 
-/// A point given relative to her waist, swayed about her feet by `lean`.
-fn girl_point(lean: f32, p: Pt) -> Pt {
-    let local = (
-        GIRL_WAIST.0 + p.0 - GIRL_FEET.0,
-        GIRL_WAIST.1 + p.1 - GIRL_FEET.1,
+/// Her walking speed, -1 (away from the kite) to 1 (toward it): the slope of
+/// her path in `girl_feet`.
+fn girl_speed(phi: f32) -> f32 {
+    ((-160.0 * (phi + 0.5).sin() + 60.0 * (2.0 * phi + 1.0).cos()) / 190.0).clamp(-1.0, 1.0)
+}
+
+/// Where she stands: she walks back and forth under the kite, letting line out
+/// and hauling it in, four strides a loop, rising on each step.
+fn girl_feet(drawing: u32) -> Pt {
+    let phi = kite_phase(drawing);
+    let x = GIRL_FEET.0 - 90.0 + 160.0 * (phi + 0.5).cos() + 30.0 * (2.0 * phi + 1.0).sin();
+    let step = (4.0 * phi).sin().abs();
+    let bob = -14.0 * (0.3 + 0.7 * girl_speed(phi).abs()) * step;
+    (x, GIRL_FEET.1 + bob)
+}
+
+/// A point given in her own units relative to her waist, scaled up, swayed
+/// about her feet by `lean` and placed where she stands.
+fn girl_point(lean: f32, feet: Pt, p: Pt) -> Pt {
+    let local = scale(
+        (
+            GIRL_WAIST.0 + p.0 - GIRL_FEET.0,
+            GIRL_WAIST.1 + p.1 - GIRL_FEET.1,
+        ),
+        GIRL_SCALE,
     );
-    add(GIRL_FEET, rot(local, lean))
+    add(feet, rot(local, lean))
 }
 
 struct GirlRig {
     lean: f32,
+    feet: Pt,
+    speed: f32,
     shoulder: Pt,
     elbow: Pt,
     hand: Pt,
 }
 
-/// Her pose in canvas pixels. She leans toward the kite, more when it pulls,
-/// and her raised arm points along the line.
+/// Her pose in canvas pixels. She leans the way she walks and toward the kite
+/// when it pulls, and her raised arm points along the line.
 fn girl_rig(drawing: u32) -> GirlRig {
     let phi = kite_phase(drawing);
     let tension = line_tension(phi);
-    let lean = 0.03 + 0.02 * (phi + 0.4).sin() + 0.012 * tension;
-    let shoulder = girl_point(lean, (27.0, -86.0));
+    let speed = girl_speed(phi);
+    let feet = girl_feet(drawing);
+    let lean = 0.02 + 0.07 * speed + 0.02 * tension;
+    let shoulder = girl_point(lean, feet, (27.0, -86.0));
     let bridle = kite_bridle(drawing);
-    let to_kite = unit(sub(bridle, shoulder));
-    let reach = 1.0 + 0.06 * tension;
+    // Toward the kite, but never lower than about 17 degrees above level: she
+    // is near the camera and the kite far off, so it can sink below her
+    // shoulder in the frame while she still holds the line up.
+    let mut to_kite = unit(sub(bridle, shoulder));
+    if to_kite.1 > -0.3 {
+        to_kite = unit((to_kite.0, -0.3));
+    }
+    // A sinking kite gets a tug: the arm draws in, then reaches out again.
+    let reach = GIRL_SCALE * (1.0 + 0.12 * tension);
     // Elbow a little below the straight line, so the arm reads as bent.
     let elbow = add(shoulder, scale(rot(to_kite, 0.22), 42.0 * reach));
     let hand = add(elbow, scale(rot(to_kite, -0.06), 38.0 * reach));
     GirlRig {
         lean,
+        feet,
+        speed,
         shoulder,
         elbow,
         hand,
@@ -766,6 +810,7 @@ impl Cel {
     /// covers, ink its outline, flood-fill its inside. Draw back to front.
     fn shape(&mut self, segs: &[Seg], paint: u16, ink: f32) {
         let poly = outline_points(segs);
+        let ink = ink * self.ink_scale;
         self.clear_inside(&poly);
         for s in segs {
             self.curve(*s, K_INK, ink, ink);
@@ -808,6 +853,107 @@ impl Cel {
         }
     }
 
+    /// The pixels whose centres lie inside `poly`, clipped to the cel.
+    fn inside_pixels(&self, poly: &[Pt]) -> Vec<(u32, u32)> {
+        let (w, h) = (self.canvas.width() as f32, self.canvas.height() as f32);
+        let lo = poly
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MAX, f32::min)
+            .floor()
+            .max(0.0);
+        let hi = poly
+            .iter()
+            .map(|p| p.1)
+            .fold(f32::MIN, f32::max)
+            .ceil()
+            .min(h - 1.0);
+        let mut out = Vec::new();
+        let mut y = lo;
+        while y <= hi {
+            for pair in crossings(poly, y + 0.5).chunks(2) {
+                if let [a, b] = pair {
+                    let x0 = a.round().max(0.0) as u32;
+                    let x1 = (b.round() - 1.0).min(w - 1.0);
+                    if x1 < 0.0 {
+                        continue;
+                    }
+                    out.extend((x0..=x1 as u32).map(|x| (x, y as u32)));
+                }
+            }
+            y += 1.0;
+        }
+        out
+    }
+
+    /// Paint the inside of `poly` with no outline, only where the cel is still
+    /// empty: soft things like a shadow on the ground.
+    fn blob(&mut self, poly: &[Pt], paint: u16) {
+        for (x, y) in self.inside_pixels(poly) {
+            if self
+                .canvas
+                .get_pixel(x, y)
+                .map(|px| px.ink_style() == 0 && px.paint_style() == 0)
+                .unwrap_or(false)
+            {
+                let _ = self.canvas.set_paint(x, y, paint);
+            }
+        }
+    }
+
+    /// Repaint `from` as `to` inside `poly`, with no outline: a tone area.
+    fn tint(&mut self, poly: &[Pt], from: u16, to: u16) {
+        for (x, y) in self.inside_pixels(poly) {
+            let px = self.canvas.get_pixel(x, y);
+            if px
+                .map(|px| px.paint_style() == from && px.ink_style() == 0)
+                .unwrap_or(false)
+            {
+                let _ = self.canvas.set_paint(x, y, to);
+            }
+        }
+    }
+
+    /// Wet ground mirrors what stands on it: everything above `ground` is
+    /// copied below it upside down, squashed and rippled, in one see-through
+    /// paint, over empty pixels and over the `under` paint (a ground shadow).
+    fn reflect(&mut self, ground: f32, paint: u16, under: u16) {
+        let (w, h) = (self.canvas.width() as i32, self.canvas.height() as i32);
+        let g = ground.round() as i32;
+        for ty in (g + 1)..h {
+            let depth = (ty - g) as f32;
+            let sy = g - (depth / 0.7).round() as i32;
+            if sy < 0 {
+                break;
+            }
+            let shift = (3.0 * (0.4 * depth).sin()).round() as i32;
+            for tx in 0..w {
+                let sx = tx + shift;
+                if sx < 0 || sx >= w {
+                    continue;
+                }
+                let Ok(src) = self.canvas.get_pixel(sx as u32, sy as u32) else {
+                    continue;
+                };
+                let solid =
+                    src.ink_style() > 0 || (src.paint_style() > 0 && src.paint_style() != under);
+                if !solid {
+                    continue;
+                }
+                let free = self
+                    .canvas
+                    .get_pixel(tx as u32, ty as u32)
+                    .map(|px| px.ink_style() == 0 && [0, under].contains(&px.paint_style()))
+                    .unwrap_or(false);
+                if free {
+                    let _ =
+                        self.canvas
+                            .set_pixel(tx as u32, ty as u32, PackedPixel::new(0, paint, 0));
+                }
+            }
+        }
+    }
+
     /// A pixel well inside the outline and not on ink, to seed the fill.
     fn inside_seed(&self, poly: &[Pt]) -> Option<Pt> {
         let (w, h) = (self.canvas.width() as f32, self.canvas.height() as f32);
@@ -828,6 +974,9 @@ impl Cel {
             let Some((a, b)) = widest else {
                 continue;
             };
+            // Only the part on the canvas can be filled (a shape may be cut
+            // by the frame edge).
+            let (a, b) = (a.max(0.0), b.min(w - 1.0));
             let x = (0.5 * (a + b)).floor();
             if b - a < 5.0 || x < 0.0 || x >= w {
                 continue;
@@ -852,10 +1001,12 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
     let phi = kite_phase(drawing);
     let rig = girl_rig(drawing);
     let lean = rig.lean;
-    let w = |x: f32, y: f32| girl_point(lean, (x, y));
-    let tf = |s: Seg| s.map(|p| girl_point(lean, p));
+    let feet = rig.feet;
+    let k = GIRL_SCALE;
+    cel.ink_scale = 1.3;
+    let w = |x: f32, y: f32| girl_point(lean, feet, (x, y));
+    let tf = |s: Seg| s.map(|p| girl_point(lean, feet, p));
     let segs = |list: &[Seg]| -> Vec<Seg> { list.iter().map(|s| tf(*s)).collect() };
-    let poly = |pts: &[Pt]| segs(&polygon(pts));
     let bulge = |a: Pt, b: Pt, d: f32| -> Seg {
         [
             a,
@@ -864,37 +1015,23 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
             b,
         ]
     };
-    // The same wind as the kite's tail, each part a little out of step.
-    let drift = 8.0 + 0.25 * wind(phi, 0.3);
-    let hem = 6.0 + 0.15 * wind(phi, 0.8);
-    let sash = 10.0 + 0.4 * wind(phi, 1.2);
+    // The same wind as the kite's tail, each part a little out of step; walking
+    // makes hair, hem and sash trail behind her too.
+    let trail = rig.speed;
+    let drift = 8.0 + 0.25 * wind(phi, 0.3) - 10.0 * trail;
+    let hem = 6.0 + 0.15 * wind(phi, 0.8) - 8.0 * trail;
+    let sash = 10.0 + 0.4 * wind(phi, 1.2) - 10.0 * trail;
     let ribbon = 0.5 * wind(phi, 1.6);
 
-    // Legs, mostly behind the skirt and the grass.
-    cel.shape(
-        &poly(&[
-            (-22.0, 106.0),
-            (-11.0, 106.0),
-            (-10.0, 150.0),
-            (-12.0, 205.0),
-            (-23.0, 205.0),
-            (-25.0, 150.0),
-        ]),
-        G_SKIN,
-        1.2,
-    );
-    cel.shape(
-        &poly(&[
-            (9.0, 106.0),
-            (21.0, 106.0),
-            (24.0, 150.0),
-            (22.0, 205.0),
-            (11.0, 205.0),
-            (8.0, 150.0),
-        ]),
-        G_SKIN,
-        1.2,
-    );
+    // Legs, mostly behind the skirt and the grass, swinging with her stride:
+    // four strides a loop, longer the faster she walks.
+    let swing = 0.34 * (4.0 * phi).sin() * (0.35 + 0.65 * trail.abs());
+    for (hip_x, a) in [(-17.0f32, swing), (15.0, -swing)] {
+        let hip = (hip_x, 104.0);
+        let knee = add(hip, rot((0.0, 50.0), a));
+        let foot = add(knee, rot((0.0, 54.0), 1.4 * a));
+        cel.shape(&segs(&limb(hip, knee, foot, 7.5, 6.0, 5.0)), G_SKIN, 1.2);
+    }
 
     // Skirt, flared by the wind toward the kite, with a scalloped hem.
     let hem_r = (62.0 + hem, 118.0);
@@ -929,7 +1066,7 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
             (-24.0 + 0.3 * hem, 108.0),
         ],
     ] {
-        cel.curve(tf(fold), K_INK, 0.8, 0.5);
+        cel.curve(tf(fold), K_INK, 1.1, 0.7);
     }
 
     // Bodice, seen from the back.
@@ -967,11 +1104,19 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
         1.2,
     );
     let reel = w(-31.0, 10.0);
-    cel.shape(&ellipse_segs(reel, 10.0, 12.0, lean), G_STRAW_SHADE, 1.4);
-    cel.ellipse(reel, 4.0, 4.0, K_INK, 0.9);
-    cel.shape(&ellipse_segs(w(-31.0, -3.0), 6.0, 6.5, lean), G_SKIN, 1.2);
     cel.shape(
-        &ellipse_segs(w(-27.0, -78.0), 10.0, 12.0, lean + 0.3),
+        &ellipse_segs(reel, 10.0 * k, 12.0 * k, lean),
+        G_STRAW_SHADE,
+        1.4,
+    );
+    cel.ellipse(reel, 4.0 * k, 4.0 * k, K_INK, 1.2);
+    cel.shape(
+        &ellipse_segs(w(-31.0, -3.0), 6.0 * k, 6.5 * k, lean),
+        G_SKIN,
+        1.2,
+    );
+    cel.shape(
+        &ellipse_segs(w(-27.0, -78.0), 10.0 * k, 12.0 * k, lean + 0.3),
         G_DRESS,
         1.4,
     );
@@ -1018,12 +1163,20 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
         ];
         cel.shape(&segs(&bow_loop), K_RED, 1.3);
     }
-    cel.shape(&ellipse_segs(w(0.0, -1.0), 4.5, 4.5, 0.0), K_RED, 1.2);
+    cel.shape(
+        &ellipse_segs(w(0.0, -1.0), 4.5 * k, 4.5 * k, 0.0),
+        K_RED,
+        1.2,
+    );
 
     // Head, then hair over it, leaving a sliver of cheek on the kite side.
     let hc = (6.0f32, -122.0f32);
     let h = |x: f32, y: f32| (hc.0 + x, hc.1 + y);
-    cel.shape(&ellipse_segs(w(hc.0, hc.1), 19.0, 22.0, lean), G_SKIN, 1.4);
+    cel.shape(
+        &ellipse_segs(w(hc.0, hc.1), 19.0 * k, 22.0 * k, lean),
+        G_SKIN,
+        1.4,
+    );
     let d = drift;
     let tip1 = h(-15.0 + d, 100.0);
     let n1 = h(-3.0 + 0.6 * d, 82.0);
@@ -1079,28 +1232,32 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
             h(21.0 + 0.8 * d, 90.0),
         ],
     ] {
-        cel.curve(tf(strand), G_HAIR_SHADE, 0.9, 0.5);
+        cel.curve(tf(strand), G_HAIR_SHADE, 1.3, 0.7);
     }
 
     // Raised right arm, in front of the hair, the hand closed on the line.
     let (s, e, hand) = (rig.shoulder, rig.elbow, rig.hand);
-    cel.shape(&limb(s, e, hand, 6.5, 5.0, 4.2), G_SKIN, 1.2);
+    cel.shape(&limb(s, e, hand, 6.5 * k, 5.0 * k, 4.2 * k), G_SKIN, 1.2);
     let upper = unit(sub(e, s));
     cel.shape(
         &ellipse_segs(
-            add(s, scale(upper, 5.0)),
-            12.0,
-            10.0,
+            add(s, scale(upper, 5.0 * k)),
+            12.0 * k,
+            10.0 * k,
             upper.1.atan2(upper.0),
         ),
         G_DRESS,
         1.4,
     );
-    cel.shape(&ellipse_segs(hand, 6.5, 6.0, 0.0), G_SKIN, 1.2);
+    cel.shape(&ellipse_segs(hand, 6.5 * k, 6.0 * k, 0.0), G_SKIN, 1.2);
 
     // Straw hat: brim, crown, red band, ribbons flying toward the kite.
     let brim = w(hc.0, hc.1 - 14.0);
-    cel.shape(&ellipse_segs(brim, 40.0, 10.0, lean - 0.08), G_STRAW, 1.5);
+    cel.shape(
+        &ellipse_segs(brim, 40.0 * k, 10.0 * k, lean - 0.08),
+        G_STRAW,
+        1.5,
+    );
     let crown = [
         [
             h(-19.0, -17.0),
@@ -1147,30 +1304,31 @@ fn draw_girl(cel: &mut Cel, drawing: u32) {
             add(root, (24.0 * len, 10.0 + 0.2 * ribbon)),
             add(root, (36.0 * len, 14.0 + 0.3 * ribbon)),
         ];
-        cel.curve(tf(streamer), K_RIBBON, 3.5, 1.0);
+        cel.curve(tf(streamer), K_RIBBON, 5.0, 1.4);
     }
 
-    // Grass in front of her feet, rooted, bending in the wind.
-    for i in 0..18 {
+    // Grass along the ground she walks, rooted, bending in the wind.
+    for i in 0..44 {
         let fi = i as f32;
-        let x = 322.0 + fi * 9.5 + 4.0 * (fi * 2.7).sin();
-        let tall = 34.0 + 22.0 * (0.5 + 0.5 * (fi * 1.9).sin());
-        let bend = 6.0 + 0.25 * wind(phi, 0.2 * fi);
-        let base = (x, 730.0);
+        let x = 80.0 + fi * 13.0 + 5.0 * (fi * 2.7).sin();
+        let tall = 44.0 + 30.0 * (0.5 + 0.5 * (fi * 1.9).sin());
+        let bend = 8.0 + 0.3 * wind(phi, 0.2 * fi);
+        let base = (x, 732.0);
         let blade = [
             base,
             add(base, (0.2 * bend, -0.4 * tall)),
             add(base, (0.6 * bend, -0.75 * tall)),
             add(base, (bend, -tall)),
         ];
-        cel.curve(blade, G_GRASS, 2.6, 0.6);
+        cel.curve(blade, G_GRASS, 3.2, 0.7);
     }
 
-    cel.shade(G_SKIN, G_SKIN_SHADE, -4, -4);
-    cel.shade(G_DRESS, G_DRESS_SHADE, -5, -5);
-    cel.shade(G_HAIR, G_HAIR_SHADE, -4, -4);
-    cel.shade(G_STRAW, G_STRAW_SHADE, -4, -4);
-    cel.shade(K_RED, K_RED_SHADE, -3, -3);
+    cel.shade(G_SKIN, G_SKIN_SHADE, -6, -6);
+    cel.shade(G_DRESS, G_DRESS_SHADE, -8, -8);
+    cel.shade(G_HAIR, G_HAIR_SHADE, -6, -6);
+    cel.shade(G_STRAW, G_STRAW_SHADE, -6, -6);
+    cel.shade(K_RED, K_RED_SHADE, -4, -4);
+    cel.ink_scale = 1.0;
 }
 
 // ---- Neon Alley Cat --------------------------------------------------------
@@ -1179,115 +1337,398 @@ const C_INK: u16 = 1;
 const C_FUR: u16 = 2;
 const C_SHADE: u16 = 3;
 const C_EYE: u16 = 4;
-const C_FUR_INK: u16 = 5;
+const C_STRIPE: u16 = 5;
 const C_RIM: u16 = 6;
+const C_RIM_CYAN: u16 = 7;
+const C_LIGHT: u16 = 8;
+const C_NOSE: u16 = 9;
+const C_LEG: u16 = 10;
+const C_REFLECT: u16 = 11;
+const C_GROUND: u16 = 12;
 
+/// A slate-grey tabby, dark enough to sit in the night alley; the neon signs
+/// paint pink and cyan rims on it.
 fn cat_palette(p: &mut Project) {
     swatch(p, C_INK, "Ink", [0.05, 0.04, 0.09, 1.0], "ink");
-    swatch(p, C_FUR, "Fur", [0.91, 0.89, 0.87, 1.0], "paint");
-    swatch(p, C_SHADE, "Fur_Shade", [0.55, 0.52, 0.74, 1.0], "paint");
-    swatch(p, C_EYE, "Eye_Glow", [0.35, 0.98, 0.80, 1.0], "paint");
-    swatch(p, C_FUR_INK, "Fur_Line", [0.91, 0.89, 0.87, 1.0], "ink");
-    swatch(p, C_RIM, "Neon_Rim", [1.0, 0.48, 0.78, 1.0], "paint");
+    swatch(p, C_FUR, "Fur", [0.33, 0.34, 0.46, 1.0], "paint");
+    swatch(p, C_SHADE, "Fur_Shade", [0.17, 0.16, 0.28, 1.0], "paint");
+    swatch(p, C_EYE, "Eye_Glow", [1.0, 0.80, 0.28, 1.0], "paint");
+    swatch(p, C_STRIPE, "Fur_Stripe", [0.14, 0.13, 0.23, 1.0], "ink");
+    swatch(p, C_RIM, "Neon_Rim_Pink", [1.0, 0.45, 0.78, 1.0], "paint");
+    swatch(
+        p,
+        C_RIM_CYAN,
+        "Neon_Rim_Cyan",
+        [0.40, 0.95, 0.98, 1.0],
+        "paint",
+    );
+    swatch(p, C_LIGHT, "Fur_Light", [0.82, 0.82, 0.90, 1.0], "paint");
+    swatch(p, C_NOSE, "Nose", [0.93, 0.52, 0.62, 1.0], "paint");
+    // The legs are the fur colour under their own name, so the neon rims
+    // (cast from the fur) stay on the body.
+    swatch(p, C_LEG, "Fur_Leg", [0.33, 0.34, 0.46, 1.0], "paint");
+    swatch(
+        p,
+        C_REFLECT,
+        "Wet_Reflection",
+        [0.62, 0.52, 0.90, 0.42],
+        "paint",
+    );
+    swatch(
+        p,
+        C_GROUND,
+        "Ground_Shadow",
+        [0.03, 0.02, 0.08, 0.5],
+        "paint",
+    );
 }
 
-fn draw_cat(cel: &mut Cel, drawing: u32) {
-    let phi = phase(drawing);
-    let size = 1.5f32;
-    let base: Pt = (560.0, 642.0);
-    let at = |p: Pt| (base.0 + p.0 * size, base.1 + p.1 * size);
-    let swish = 18.0 * phi.sin();
+/// Strides the cat takes in one loop.
+const CAT_STRIDES: f32 = 8.0;
+/// The pavement line its paws stand on.
+const CAT_GROUND: f32 = 630.0;
+/// Where its body is on the first drawing.
+const CAT_START_X: f32 = 880.0;
+/// Part of a stride each paw spends on the ground.
+const CAT_STANCE: f32 = 0.6;
+/// The legs: where each joins the body (from the body anchor, which sits on
+/// the ground under the middle of the body), its place in the stride (a
+/// lateral walk: hind, fore, other hind, other fore) and whether it is on the
+/// near side.
+const CAT_LEGS: [(Pt, f32, bool); 4] = [
+    ((66.0, -96.0), 0.0, true),
+    ((-72.0, -94.0), 0.25, true),
+    ((78.0, -100.0), 0.5, false),
+    ((-62.0, -98.0), 0.75, false),
+];
 
-    // Tail first, so the body is drawn over its root: a dark stroke with a
-    // narrower fur-coloured stroke inside it leaves an outlined tail.
-    let tail = [
-        at((36.0, -12.0)),
-        at((120.0, -4.0)),
-        at((130.0 + swish, -66.0)),
-        at((106.0 + 1.4 * swish, -120.0)),
-    ];
-    cel.curve(tail, C_INK, 14.0, 9.0);
-    cel.curve(tail, C_FUR_INK, 11.0, 6.0);
+/// How far round the loop `drawing` is, 0 to 1.
+fn cat_t(drawing: u32) -> f32 {
+    drawing as f32 / DemoId::AlleyCat.drawings() as f32
+}
 
-    // Body is an open arc that tucks under the head; the head is a full circle.
-    let body_c = at((0.0, -58.0));
-    let head_c = at((0.0, -132.0));
-    let head_r = 36.0 * size;
-    cel.arc(
-        body_c,
-        54.0 * size,
-        60.0 * size,
-        deg(-62.0),
-        deg(242.0),
-        C_INK,
-        2.0,
+/// The body's x: it walks right to left the width of the frame each loop, so
+/// as it leaves on the left it comes in again on the right.
+fn cat_x(drawing: u32) -> f32 {
+    CAT_START_X - cat_t(drawing) * DEMO_WIDTH as f32
+}
+
+/// A paw against its leg's root: x offset, lift off the pavement, planted.
+/// A planted paw moves back exactly as fast as the body moves forward, so it
+/// stays put on the pavement.
+fn cat_paw(drawing: u32, offset: f32) -> (f32, f32, bool) {
+    let c = cat_t(drawing) * CAT_STRIDES + offset;
+    let f = c - c.floor();
+    let reach = CAT_STANCE * DEMO_WIDTH as f32 / CAT_STRIDES;
+    if f < CAT_STANCE {
+        (-0.5 * reach + f / CAT_STANCE * reach, 0.0, true)
+    } else {
+        let g = (f - CAT_STANCE) / (1.0 - CAT_STANCE);
+        (0.5 * reach - g * reach, 24.0 * (PI * g).sin(), false)
+    }
+}
+
+/// The middle joint of a two-bone leg from `root` to `end`, bent backward.
+fn two_bone(root: Pt, end: Pt, upper: f32, lower: f32) -> Pt {
+    let d = sub(end, root);
+    let len = (d.0 * d.0 + d.1 * d.1)
+        .sqrt()
+        .clamp(1.0, upper + lower - 0.5);
+    let cos_a =
+        ((upper * upper + len * len - lower * lower) / (2.0 * upper * len)).clamp(-1.0, 1.0);
+    add(root, scale(rot(unit(d), -cos_a.acos()), upper))
+}
+
+/// A closed tube round the curve `center`, `w0` half-width at its start
+/// tapering to `w1` at its end.
+fn tube(center: Seg, w0: f32, w1: f32) -> Vec<Seg> {
+    const N: usize = 14;
+    let at = |i: usize| {
+        let t = i as f32 / N as f32;
+        let p = cubic(center, t);
+        let ahead = cubic(center, (t + 0.02).min(1.0));
+        let behind = cubic(center, (t - 0.02).max(0.0));
+        let n = perp(unit(sub(ahead, behind)));
+        (p, n, w0 + (w1 - w0) * t)
+    };
+    let mut pts: Vec<Pt> = (0..=N)
+        .map(|i| {
+            let (p, n, w) = at(i);
+            add(p, scale(n, w))
+        })
+        .collect();
+    pts.extend((0..=N).rev().map(|i| {
+        let (p, n, w) = at(i);
+        add(p, scale(n, -w))
+    }));
+    polygon(&pts)
+}
+
+/// A smooth closed outline through every one of `points` (a Catmull-Rom
+/// spline as cubic pieces).
+fn smooth_closed(points: &[Pt]) -> Vec<Seg> {
+    let n = points.len();
+    (0..n)
+        .map(|i| {
+            let p0 = points[(i + n - 1) % n];
+            let p1 = points[i];
+            let p2 = points[(i + 1) % n];
+            let p3 = points[(i + 2) % n];
+            [
+                p1,
+                add(p1, scale(sub(p2, p0), 1.0 / 6.0)),
+                sub(p2, scale(sub(p3, p1), 1.0 / 6.0)),
+                p2,
+            ]
+        })
+        .collect()
+}
+
+/// How far the shoulders and the hips ride up (negative) or settle, in
+/// pixels. Each rises over its own pair of legs, out of step, so the back
+/// rolls as the cat walks instead of sliding along stiff.
+fn cat_back(drawing: u32) -> (f32, f32) {
+    let s = TAU * CAT_STRIDES * cat_t(drawing);
+    (-5.0 * (2.0 * s + 1.6).sin(), -5.0 * (2.0 * s).sin())
+}
+
+/// The middle joint of a two-bone leg, bent forward (a hind knee) or back
+/// (a foreleg's elbow).
+fn leg_joint(root: Pt, end: Pt, upper: f32, lower: f32, forward: bool) -> Pt {
+    if !forward {
+        return two_bone(root, end, upper, lower);
+    }
+    let d = sub(end, root);
+    let len = (d.0 * d.0 + d.1 * d.1)
+        .sqrt()
+        .clamp(1.0, upper + lower - 0.5);
+    let cos_a =
+        ((upper * upper + len * len - lower * lower) / (2.0 * upper * len)).clamp(-1.0, 1.0);
+    add(root, scale(rot(unit(d), cos_a.acos()), upper))
+}
+
+/// One cat with its body anchor at `x` on the pavement.
+fn draw_cat_at(cel: &mut Cel, drawing: u32, x: f32) {
+    let t = cat_t(drawing);
+    let stride = TAU * CAT_STRIDES * t;
+    let (sh, hp) = cat_back(drawing);
+    let body = (x, CAT_GROUND);
+    let at = |p: Pt| add(body, p);
+    let swish = 22.0 * (TAU * 4.0 * t).sin();
+    let nod = 4.0 * (2.0 * stride + 1.0).sin();
+
+    // A soft dark pool under it on the wet stones.
+    cel.blob(
+        &outline_points(&ellipse_segs(at((0.0, 3.0)), 150.0, 13.0, 0.0)),
+        C_GROUND,
     );
-    cel.ellipse(head_c, head_r, head_r, C_INK, 2.0);
 
-    // Ears. The left one flicks on two drawings.
-    let flick = if drawing == 3 || drawing == 4 {
-        -7.0
+    // Far legs in shadow, then near legs with white socks; the body covers
+    // their tops. A hind leg has a heavy thigh and a knee bent forward; a
+    // foreleg hangs from the shoulder with the elbow back. The hips and
+    // shoulders ride with the back.
+    for near in [false, true] {
+        for (root, offset, side) in CAT_LEGS {
+            if side != near {
+                continue;
+            }
+            let (dx, lift, _) = cat_paw(drawing, offset);
+            let hind = root.0 > 0.0;
+            let paw = (x + root.0 + dx, CAT_GROUND - lift);
+            let (hip, upper, lower, widths) = if hind {
+                (at((root.0, -94.0 + hp)), 50.0, 54.0, (25.0, 11.0, 8.0))
+            } else {
+                (at((root.0, -102.0 + sh)), 52.0, 56.0, (19.0, 10.5, 8.5))
+            };
+            let joint = leg_joint(hip, paw, upper, lower, hind);
+            let (leg_paint, paw_paint) = if near {
+                (C_LEG, C_LIGHT)
+            } else {
+                (C_SHADE, C_SHADE)
+            };
+            cel.shape(
+                &limb(hip, joint, paw, widths.0, widths.1, widths.2),
+                leg_paint,
+                2.0,
+            );
+            cel.shape(
+                &ellipse_segs(add(paw, (-5.0, -4.0)), 13.0, 7.5, 0.0),
+                paw_paint,
+                1.8,
+            );
+        }
+    }
+
+    // Tail: back from the rump, up, the tip curling forward, swaying slowly.
+    let tail = [
+        at((114.0, -118.0 + hp)),
+        at((158.0, -110.0 + hp)),
+        at((194.0 + 0.5 * swish, -164.0)),
+        at((172.0 + swish, -230.0)),
+    ];
+    cel.shape(&tube(tail, 15.0, 9.0), C_FUR, 2.0);
+    cel.shape(&ellipse_segs(tail[3], 9.5, 9.5, 0.0), C_FUR, 1.8);
+
+    // One smooth outline: throat and neck under the head, deep chest, belly
+    // tucked up to the haunch, round rump, the hips and the shoulder blades
+    // riding up in turn with a dip between them.
+    let back_mid = 0.5 * (sh + hp);
+    let outline = [
+        at((-142.0, -130.0 + nod)),
+        at((-126.0, -102.0)),
+        at((-104.0, -74.0)),
+        at((-60.0, -66.0)),
+        at((-6.0, -78.0)),
+        at((46.0, -90.0)),
+        at((94.0, -78.0)),
+        at((122.0, -98.0 + hp)),
+        at((126.0, -128.0 + hp)),
+        at((88.0, -154.0 + hp)),
+        at((20.0, -132.0 + back_mid)),
+        at((-60.0, -164.0 + sh)),
+        at((-110.0, -152.0 + nod)),
+        at((-134.0, -152.0 + nod)),
+    ];
+    cel.shape(&smooth_closed(&outline), C_FUR, 2.2);
+    // A pale bib on the chest, toned in without a line.
+    cel.tint(
+        &outline_points(&ellipse_segs(at((-118.0, -100.0)), 18.0, 24.0, 0.3)),
+        C_FUR,
+        C_LIGHT,
+    );
+    // Tabby stripes down the back and the haunch, rings on the tail.
+    let back_y = |sx: f32| -> f32 {
+        if sx < 14.0 {
+            let f = ((sx + 60.0) / 74.0).clamp(0.0, 1.0);
+            -164.0 + sh + f * (32.0 + back_mid - sh)
+        } else {
+            let f = ((sx - 14.0) / 74.0).clamp(0.0, 1.0);
+            -132.0 + back_mid + f * (-22.0 + hp - back_mid)
+        }
+    };
+    for (sx, len) in [
+        (-56.0f32, 40.0f32),
+        (-30.0, 40.0),
+        (-4.0, 36.0),
+        (24.0, 34.0),
+        (54.0, 40.0),
+        (80.0, 42.0),
+        (102.0, 30.0),
+    ] {
+        let top = at((sx, back_y(sx) + 5.0));
+        cel.curve(
+            [
+                top,
+                add(top, (-4.0, 0.35 * len)),
+                add(top, (2.0, 0.7 * len)),
+                add(top, (8.0, len)),
+            ],
+            C_STRIPE,
+            3.6,
+            0.8,
+        );
+    }
+    for f in [0.3f32, 0.55, 0.8] {
+        let p = cubic(tail, f);
+        let n = perp(unit(sub(cubic(tail, f + 0.02), cubic(tail, f - 0.02))));
+        let w = 12.0 + (7.0 - 12.0) * f - 2.0;
+        cel.line(
+            add(p, scale(n, -w)),
+            add(p, scale(n, w)),
+            C_STRIPE,
+            2.4,
+            2.4,
+        );
+    }
+
+    // Head, carried low and forward, nodding with the stride; ears, muzzle,
+    // nose, eye, whiskers.
+    let head = at((-160.0, -160.0 + nod));
+    let h = |p: Pt| add(head, p);
+    let flick = if drawing % 16 == 6 || drawing % 16 == 7 {
+        -9.0
     } else {
         0.0
     };
-    let on_head = |angle: f32| {
-        (
-            head_c.0 + head_r * deg(angle).cos(),
-            head_c.1 + head_r * deg(angle).sin(),
-        )
-    };
-    let ears = [
-        (
-            on_head(-140.0),
-            at((-30.0 + flick, -192.0)),
-            on_head(-105.0),
-        ),
-        (on_head(-40.0), at((30.0, -192.0)), on_head(-75.0)),
-    ];
-    for (outer, tip, inner) in ears {
-        cel.line(outer, tip, C_INK, 2.0, 2.0);
-        cel.line(tip, inner, C_INK, 2.0, 2.0);
+    cel.shape(
+        &polygon(&[h((-4.0, -28.0)), h((8.0, -66.0)), h((24.0, -24.0))]),
+        C_SHADE,
+        2.0,
+    );
+    cel.shape(&ellipse_segs(head, 42.0, 37.0, 0.0), C_FUR, 2.2);
+    cel.shape(
+        &polygon(&[
+            h((-36.0, -20.0)),
+            h((-32.0 + flick, -72.0)),
+            h((-4.0, -32.0)),
+        ]),
+        C_FUR,
+        2.0,
+    );
+    cel.shape(
+        &polygon(&[
+            h((-29.0, -28.0)),
+            h((-28.0 + 0.8 * flick, -59.0)),
+            h((-12.0, -33.0)),
+        ]),
+        C_NOSE,
+        1.2,
+    );
+    for sx in [-10.0f32, 0.0, 10.0] {
+        cel.line(h((sx, -35.0)), h((sx + 1.0, -21.0)), C_STRIPE, 2.4, 0.8);
     }
-
-    cel.fill(at((0.0, -148.0)), C_FUR);
-    cel.fill(at((0.0, -46.0)), C_FUR);
-    for (outer, tip, inner) in ears {
-        cel.fill(centroid(outer, tip, inner), C_FUR);
+    cel.shape(
+        &ellipse_segs(h((-31.0, 14.0)), 20.0, 15.0, 0.0),
+        C_LIGHT,
+        1.8,
+    );
+    cel.shape(&ellipse_segs(h((-49.0, 3.0)), 5.0, 4.0, 0.0), C_NOSE, 1.2);
+    let eye = h((-15.0, -6.0));
+    if drawing == 30 || drawing == 31 {
+        cel.curve(
+            [
+                add(eye, (-10.0, 0.0)),
+                add(eye, (-4.0, 4.0)),
+                add(eye, (4.0, 4.0)),
+                add(eye, (10.0, 0.0)),
+            ],
+            C_INK,
+            1.4,
+            1.4,
+        );
+    } else {
+        cel.shape(&ellipse_segs(eye, 10.5, 8.5, -0.2), C_EYE, 1.6);
+        cel.line(
+            add(eye, (-1.0, -6.5)),
+            add(eye, (-1.0, 6.5)),
+            C_INK,
+            1.8,
+            1.8,
+        );
     }
-    // Blend the tail root into the body.
-    cel.line(at((16.0, -14.0)), at((28.0, -13.0)), C_FUR_INK, 12.0, 12.0);
+    for (dy, reach) in [(-2.0f32, -86.0f32), (8.0, -90.0), (18.0, -84.0)] {
+        cel.line(h((-40.0, 11.0)), h((reach, dy)), C_INK, 1.0, 0.3);
+    }
+}
 
-    // Pink neon rim on the left edges, then the cel shadow on the right and below.
-    cel.shade(C_FUR, C_RIM, 4, 0);
-    cel.shade(C_FUR, C_SHADE, -9, -6);
-
-    // Face, drawn after shading so the shadow pass does not ring the eyes.
-    let blink = drawing == 8;
-    for side in [-1.0f32, 1.0] {
-        let eye = at((side * 14.0, -136.0));
-        if blink {
-            cel.curve(
-                [
-                    add(eye, (-11.0, -1.0)),
-                    add(eye, (-4.0, 4.0)),
-                    add(eye, (4.0, 4.0)),
-                    add(eye, (11.0, -1.0)),
-                ],
-                C_INK,
-                1.0,
-                1.0,
-            );
-        } else {
-            cel.ellipse(eye, 10.0, 13.0, C_INK, 1.0);
-            cel.fill(add(eye, (5.0, 0.0)), C_EYE);
-            cel.fill(add(eye, (-5.0, 0.0)), C_EYE);
-            cel.line(add(eye, (0.0, -8.0)), add(eye, (0.0, 8.0)), C_INK, 1.0, 1.0);
+/// The tabby walking the length of the wet alley.
+fn draw_cat(cel: &mut Cel, drawing: u32) {
+    let width = DEMO_WIDTH as f32;
+    for wrap in [-width, 0.0, width] {
+        let x = cat_x(drawing) + wrap;
+        // Nose to tail tip the cat spans about x - 180 to x + 190.
+        if x > -200.0 && x < width + 200.0 {
+            draw_cat_at(cel, drawing, x);
         }
-        let muzzle = at((side * 11.0, -121.0));
-        cel.line(muzzle, at((side * 50.0, -127.0)), C_INK, 1.0, 0.0);
-        cel.line(muzzle, at((side * 50.0, -115.0)), C_INK, 1.0, 0.0);
     }
-    cel.line(at((-3.0, -124.0)), at((3.0, -124.0)), C_INK, 2.0, 2.0);
+    // Pink neon from the left, cyan from the right, shadow under the body.
+    // Only the body fur casts the rims; the legs (their own paint) stay dark.
+    cel.shade(C_FUR, C_RIM, 6, 0);
+    cel.shade(C_FUR, C_RIM_CYAN, -5, 0);
+    cel.shade(C_FUR, C_SHADE, -4, -16);
+    cel.shade(C_LEG, C_SHADE, -5, 0);
+    cel.shade(C_LIGHT, C_FUR, -3, -6);
+    cel.reflect(CAT_GROUND, C_REFLECT, C_GROUND);
 }
 
 // ---- Cockpit Target Lock ---------------------------------------------------
@@ -1903,23 +2344,218 @@ mod tests {
     }
 
     #[test]
-    fn her_raised_hand_follows_the_kite() {
-        let n = DemoId::MeadowKite.drawings();
-        let pairs: Vec<(f32, f32)> = (0..n)
-            .map(|d| (kite_bridle(d).0, girl_rig(d).hand.0))
-            .collect();
-        let mean = |f: &dyn Fn(&(f32, f32)) -> f32| pairs.iter().map(f).sum::<f32>() / n as f32;
-        let (mk, mh) = (mean(&|p| p.0), mean(&|p| p.1));
-        let cov: f32 = pairs.iter().map(|p| (p.0 - mk) * (p.1 - mh)).sum();
-        let vk: f32 = pairs.iter().map(|p| (p.0 - mk).powi(2)).sum();
-        let vh: f32 = pairs.iter().map(|p| (p.1 - mh).powi(2)).sum();
-        let r = cov / (vk.sqrt() * vh.sqrt()).max(1e-3);
-        assert!(r > 0.5, "hand x follows kite x with r = {r}");
-        for d in 0..n {
+    fn her_raised_arm_points_at_the_kite() {
+        for d in 0..DemoId::MeadowKite.drawings() {
             let rig = girl_rig(d);
             assert!(
                 rig.hand.1 < rig.shoulder.1,
                 "drawing {d}: the arm is not raised"
+            );
+            let arm = unit(sub(rig.hand, rig.shoulder));
+            let line = unit(sub(kite_bridle(d), rig.shoulder));
+            assert!(
+                arm.0 * line.0 > 0.0,
+                "drawing {d}: she reaches away from the kite"
+            );
+            // While the kite is above her shoulder the arm points straight at it.
+            if line.1 < -0.3 {
+                let cos = arm.0 * line.0 + arm.1 * line.1;
+                assert!(cos > 0.9, "drawing {d}: arm is {cos} off the line");
+            }
+        }
+    }
+
+    /// Asked for on 2026-12-06: larger, and moving more in the scene. She walks
+    /// back and forth under the kite with her legs stepping, and stands tall.
+    #[test]
+    fn she_is_large_and_walks_under_the_kite() {
+        let n = DemoId::MeadowKite.drawings();
+        let xs: Vec<f32> = (0..n).map(|d| girl_feet(d).0).collect();
+        let lo = xs.iter().copied().fold(f32::MAX, f32::min);
+        let hi = xs.iter().copied().fold(f32::MIN, f32::max);
+        // Asked for on 2026-12-07: larger, and moving more in the scene.
+        assert!(hi - lo >= 330.0, "she only walks {} px", hi - lo);
+        let w = DEMO_WIDTH as usize;
+        let top = girl(0)
+            .pixels()
+            .iter()
+            .position(|px| [G_STRAW, G_STRAW_SHADE].contains(&px.paint_style()))
+            .map(|i| i / w)
+            .unwrap_or(DEMO_HEIGHT as usize);
+        assert!(top < 260, "her hat starts at y {top}: she is too small");
+        // Her legs step: the skin below the hem changes between drawings.
+        let legs = |d: u32| -> Vec<usize> {
+            girl(d)
+                .pixels()
+                .iter()
+                .enumerate()
+                .filter(|(i, px)| i / w > 650 && px.paint_style() == G_SKIN)
+                .map(|(i, _)| i % w)
+                .collect()
+        };
+        let (a, b) = (legs(1), legs(4));
+        assert!(!a.is_empty() && !b.is_empty(), "no legs below the hem");
+        let mean = |v: &[usize]| v.iter().sum::<usize>() as f32 / v.len() as f32;
+        let (feet_a, feet_b) = (girl_feet(1).0, girl_feet(4).0);
+        assert!(
+            ((mean(&a) - feet_a) - (mean(&b) - feet_b)).abs() > 2.0
+                || a.len().abs_diff(b.len()) > 200,
+            "her legs do not move against her body"
+        );
+    }
+
+    fn cat(drawing: u32) -> TlvCanvas {
+        let mut cel = Cel::new();
+        draw_cat(&mut cel, drawing);
+        cel.canvas
+    }
+
+    /// Asked for on 2026-12-06: the white, unchanging cat was primitive and did
+    /// not fit the night alley.
+    #[test]
+    fn the_cat_is_a_dark_tabby_lit_by_both_neon_colours() {
+        let p = build(DemoId::AlleyCat).unwrap();
+        let fur = p.palette.get_swatch(C_FUR).unwrap().color;
+        let luma = 0.2126 * fur.r + 0.7152 * fur.g + 0.0722 * fur.b;
+        assert!(luma < 0.45, "fur is too pale for the night alley: {luma}");
+        let c = cat(0);
+        let stripes = c
+            .pixels()
+            .iter()
+            .filter(|px| px.ink_style() == C_STRIPE)
+            .count();
+        assert!(stripes > 300, "only {stripes} px of tabby stripes");
+        for (name, style, min) in [
+            ("pink rim", C_RIM, 300),
+            ("cyan rim", C_RIM_CYAN, 300),
+            ("shadow", C_SHADE, 3000),
+            ("white socks and muzzle", C_LIGHT, 300),
+            ("eye", C_EYE, 80),
+        ] {
+            let n = painted(&c, &[style]);
+            assert!(n >= min, "{name}: {n} px (want {min})");
+        }
+    }
+
+    /// Asked for on 2026-12-07: the tabby still read as a stiff sausage pasted
+    /// on the alley. Its back rolls as it walks, the neon lights the body and
+    /// not the legs, and it stands in the wet pavement: a shadow under it and
+    /// a reflection below the ground line.
+    #[test]
+    fn the_cat_back_rolls_shoulders_and_hips_out_of_step() {
+        let n = DemoId::AlleyCat.drawings();
+        let (sh, hp): (Vec<f32>, Vec<f32>) = (0..n).map(cat_back).unzip();
+        let range = |v: &[f32]| {
+            v.iter().copied().fold(f32::MIN, f32::max) - v.iter().copied().fold(f32::MAX, f32::min)
+        };
+        assert!(
+            range(&sh) >= 6.0 && range(&hp) >= 6.0,
+            "the back barely moves"
+        );
+        let apart = (0..n as usize)
+            .filter(|&d| (sh[d] - hp[d]).abs() > 2.0)
+            .count();
+        assert!(
+            apart * 2 >= n as usize,
+            "shoulders and hips rise together ({apart})"
+        );
+    }
+
+    #[test]
+    fn the_cat_stands_in_the_wet_pavement() {
+        let w = DEMO_WIDTH as usize;
+        let c = cat(5);
+        let ground = CAT_GROUND as usize;
+        let reflect: Vec<usize> = c
+            .pixels()
+            .iter()
+            .enumerate()
+            .filter(|(_, px)| px.paint_style() == C_REFLECT)
+            .map(|(i, _)| i / w)
+            .collect();
+        assert!(reflect.len() > 3000, "reflection: {} px", reflect.len());
+        assert!(
+            reflect.iter().all(|&y| y > ground),
+            "reflection above the ground line"
+        );
+        let shadow = painted(&c, &[C_GROUND]);
+        assert!(shadow > 500, "contact shadow: {shadow} px");
+        let p = build(DemoId::AlleyCat).unwrap();
+        for style in [C_REFLECT, C_GROUND] {
+            let a = p.palette.get_swatch(style).unwrap().color.a;
+            assert!(
+                a > 0.1 && a < 0.7,
+                "swatch {style} should be see-through, alpha {a}"
+            );
+        }
+    }
+
+    #[test]
+    fn neon_rims_light_the_body_not_the_legs() {
+        let w = DEMO_WIDTH as usize;
+        let c = cat(3);
+        let rims: Vec<usize> = c
+            .pixels()
+            .iter()
+            .enumerate()
+            .filter(|(_, px)| [C_RIM, C_RIM_CYAN].contains(&px.paint_style()))
+            .map(|(i, _)| i / w)
+            .collect();
+        let low = rims
+            .iter()
+            .filter(|&&y| y as f32 > CAT_GROUND - 60.0)
+            .count();
+        assert!(rims.len() > 600, "rims: {} px", rims.len());
+        assert!(
+            low * 20 < rims.len(),
+            "{low} of {} rim px are on the legs",
+            rims.len()
+        );
+    }
+
+    #[test]
+    fn the_cat_walks_the_width_of_the_alley_and_loops_without_a_jump() {
+        let n = DemoId::AlleyCat.drawings();
+        let step = cat_x(0) - cat_x(1);
+        for d in 0..n {
+            assert!((cat_x(d) - cat_x(d + 1) - step).abs() < 1e-3);
+        }
+        // After the last drawing it is one frame width further on: the copy
+        // drawn a frame width to the right takes its place exactly.
+        assert!((cat_x(0) - cat_x(n) - DEMO_WIDTH as f32).abs() < 1e-3);
+        // Some of it is on screen on every drawing.
+        for d in 0..n {
+            let (ink, paint) = ink_and_paint(&cat(d));
+            assert!(
+                ink > 1500 && paint > 2000,
+                "drawing {d}: {ink} ink, {paint} paint"
+            );
+        }
+    }
+
+    #[test]
+    fn planted_paws_do_not_slide_on_the_pavement() {
+        let n = DemoId::AlleyCat.drawings();
+        for (root, offset, _) in CAT_LEGS {
+            let mut planted_steps = 0;
+            for d in 0..n {
+                let (dx0, _, on0) = cat_paw(d, offset);
+                let (dx1, _, on1) = cat_paw(d + 1, offset);
+                let stance = |d: u32| (cat_t(d) * CAT_STRIDES + offset).floor();
+                if on0 && on1 && stance(d) == stance(d + 1) {
+                    planted_steps += 1;
+                    let a = cat_x(d) + root.0 + dx0;
+                    let b = cat_x(d + 1) + root.0 + dx1;
+                    assert!(
+                        (a - b).abs() < 0.01,
+                        "paw slides {} px at drawing {d}",
+                        b - a
+                    );
+                }
+            }
+            assert!(
+                planted_steps >= 16,
+                "paw barely touches down ({planted_steps})"
             );
         }
     }
@@ -1996,11 +2632,12 @@ mod tests {
     }
 
     #[test]
-    fn the_kite_loop_lasts_two_seconds_and_the_others_one() {
-        // One second made the kite's climb and drop frantic.
+    fn kite_loops_in_two_seconds_cat_in_four_hud_in_one() {
+        // One second made the kite's climb and drop frantic; the cat needs four
+        // to walk the width of the frame.
         assert_eq!(DemoId::MeadowKite.drawings(), 24);
         assert_eq!(DemoId::MeadowKite.frames(), 48);
-        assert_eq!(DemoId::AlleyCat.frames(), 24);
+        assert_eq!(DemoId::AlleyCat.frames(), 96);
         assert_eq!(DemoId::CockpitLock.frames(), 24);
         for demo in DemoId::ALL {
             let n = demo.drawings();
