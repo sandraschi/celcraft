@@ -44,4 +44,22 @@ Clean room: steps 1, 3 and 6 (the tools' arguments, and anything that interprets
 
 ### From running the tools
 
-(Empty. The executing agent fills this in: usage text, stuff folder path, sample commit, exact commands, what did not work.)
+Observed black-box by a clean session on 2026-12-04 (probe outputs saved under `demo-output/oracle/probe/`, git-ignored):
+
+- **Reference version:** `tcomposer.exe -version` -> `Tahoma2D  v1.6.1`.
+- **Stuff folder:** `C:\Program Files (x86)\Tahoma2D\tahomastuff` (also `C:\Users\sandr\AppData\Local\Tahoma2D` exists on this host).
+- **`tcomposer.exe -help`:**
+  `tcomposer.exe srcName [ -o dstName ] [ -range from to | -frame fr ] [ -step n ] [ -shrink n ] [ -multimedia n ] [ -renderkeysonly n ] [ -rendertofolders n ] [ -farm data ] [ -id n ] [ -nthreads n ] [ -maxtilesize n ] [ -tmsg val ] [ -TAHOMA2DROOT folderpath ] [ -TAHOMA2DCONFIG folderpath ] ...`
+- **`tconverter.exe -help`:**
+  `tconverter.exe srcName dstName [ -w width ] [ -s sceneName ] [ -range from to | -frame fr ]`
+- **`tcleanup.exe -help` / no args:** exited with status 0 and printed no output.
+- **Sample scenes (`opentoonz/opentoonz_sample`, cloned locally under `demo-output/oracle/samples/`, never committed):**
+  - Commit: `ff0c39d431ee68014f91d7527582c88a02fc8c04`
+  - Scenes (`.tnz`): `cleanup.tnz`, `dwanko_run.tnz`, `tga_paint.tnz`
+  - Levels (`.tlv`): `dwanko/A_colormodel.tlv`, `dwanko/A_erased.tlv`, `dwanko/A_painted.tlv`, `dwanko/tga/A_converted.tlv`
+- **Reference renders (`tcomposer.exe <src> -o <out>\frame.png -TAHOMA2DROOT "C:\Program Files (x86)\Tahoma2D\tahomastuff"`):**
+  - `cleanup.tnz`: 6 PNG frames in 1.95s (`demo-output/oracle/ref/cleanup/manifest.json`)
+  - `dwanko_run.tnz`: 72 PNG frames in 7.99s (`demo-output/oracle/ref/dwanko_run/manifest.json`)
+  - `tga_paint.tnz`: 6 PNG frames in 0.21s (`demo-output/oracle/ref/tga_paint/manifest.json`)
+- **`tconverter.exe` observation:** Loading `dwanko/A_painted.tlv` succeeded (`Level loaded`, 6 frames), but converting frames to `.png` or `.tif` (`frame.png`, `frame..png`, `frame..tif`, and `-s dwanko_run.tnz`) reported `Frame 1..6: conversion failed!` and wrote 0 files. Scene-level rendering via `tcomposer.exe` works cleanly and serves as the primary pixel oracle.
+- **Harness commands added:** `cargo xtask oracle --list`, `cargo xtask oracle <scene.tnz>`, `cargo xtask oracle --diff <a.png> <b.png> [--exact|--visual] [--out <diff.png>]`, `cargo xtask oracle-level <level.tlv>`, and `cargo test -p cel-core --test oracle -- --ignored`.
