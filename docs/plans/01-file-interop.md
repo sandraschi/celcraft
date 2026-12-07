@@ -62,4 +62,24 @@ Removed on 2026-12-03 when the clean room was restored (see `docs/CLEAN_ROOM.md`
 
 ### From real files
 
-(Empty. Each entry: the fact, the file it was seen in, the byte offset or the command and its output.)
+Observed black-box by a clean session on 2026-12-07 from `demo-output/oracle/samples/` (`opentoonz/opentoonz_sample` commit `ff0c39d431ee68014f91d7527582c88a02fc8c04`; hex dumps saved under `demo-output/oracle/dissect/`, git-ignored):
+
+1. **`.tpl` palette (`dwanko/A_painted.tpl`, 80 lines):**
+   - XML root `<palette name="">`, `<version> 71 0 </version>`, optional `<refImgPath>`, `<styles>`, `<stylepages>`, `<shortcuts>`.
+   - Each `<style>` inside `<styles>` is 0-indexed in document order: `<name...> <type_id> <r> <g> <b> <a>` (observed: style 0 `color_0 3 255 255 255 0`, style 1 `solid_line 3 42 28 12 255`, style 2 `_1 color 3 255 0 0 255` showing spaces inside style names, style 15 `scarf 3 198 75 66 255`). Type `3` is plain RGBA colour.
+   - Implemented in `crates/cel-core/src/tpl.rs` (`read_tpl`, `write_tpl`).
+2. **`.tnz` scene (`dwanko_run.tnz`, 2325 lines, `<tnz framecount="72" version="71.0">`):**
+   - Multi-line tag bodies for `<cameraRes>` (`1920 1080`), `<fps>` (`24` under `<output name="main">`), `<path>` (`"$scenefolder\\dwanko\\A_painted.tlv"`).
+   - `<levelSet><levels>` defines 10 `<level id='N'>` blocks whose bare first line is the level name, followed by `<info .../>` and `<path>`. `<folder name="Cast"><levels>` repeats self-closing `<level id='N'/>` references.
+   - `<xsheet><columns>` contains `<levelColumn id='N'>` blocks with `<cells><cell> <start_row_0> <count> <level id='L'/>(<frame_id>|"-") <increment> </cell></cells>`.
+   - `<fxnodes>...</fxnodes>` holds the effect graph (lines 1811..2283).
+   - Implemented in `crates/cel-core/src/tnz_import.rs` (`parse_tnz`, `resolve_tnz_path`, `export_tnz_v2`).
+3. **`.tlv` level headers (hex-dumped first 128 bytes of all 4 `.tlv` samples):**
+   - Bytes `0..8`: ASCII magic `TLV14B1a` (`54 4c 56 31 34 42 31 61`).
+   - Bytes `8..48`: 40-byte null-padded generator string (`OpenToonz 1.2.0 CM(f1)` in `A_painted.tlv`, `A_erased.tlv`, `A_converted.tlv`; `OpenToonz 1.0 CM(f1)` in `A_colormodel.tlv`).
+   - Bytes `48..52`: `u32 LE` = `16` (`0x10`).
+   - Bytes `52..56`: `u32 LE` = width (`1237` = `0x04d5` in `A_painted.tlv`; `1738` = `0x06ca` in `A_converted.tlv`).
+   - Bytes `56..60`: `u32 LE` = height (`807` = `0x0327` in `A_painted.tlv`; `1100` = `0x044c` in `A_converted.tlv`).
+   - Bytes `60..64`: `u32 LE` = frame count (`6` in all 4 files).
+   - Bytes `64..68` and `68..72`: two `u32 LE` near-EOF table offsets (`0x0007e114` and `0x0007e162` in 516,528-byte `A_painted.tlv`; `0x000357ad` and `0x000357fb` in 219,209-byte `A_converted.tlv`).
+   - Bytes `72..76`: ASCII `LZO ` (`4c 5a 4f 20`), confirming LZO frame compression (requires a permissively licensed Rust LZO decoder compatible with `deny.toml` in Step 2).

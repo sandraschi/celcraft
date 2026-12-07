@@ -23,5 +23,8 @@ Every non-code asset in this repository is listed here with its author, source a
 | `docs/images/workstation-dark-meadow-kite.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | workstation, dark skin; shows the machine-generated meadow plate |
 | `docs/images/workstation-dark-alley-cat.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | workstation, dark skin; shows the machine-generated alley plate |
 | `docs/images/workstation-light-meadow-kite.png` | CelCraft contributors | window capture of CelCraft, 2026-12-01 | MIT OR Apache-2.0 | workstation, light skin; shows the machine-generated meadow plate |
+| `docs/booklet/celcraft-manual-v2.5.0.pdf` | CelCraft contributors | generated from repo docs with `scripts/build_booklet.py`, 2026-12-07 | MIT OR Apache-2.0 | A5 Owner's Manual booklet |
+| `docs/booklet/celcraft-manual-v2.5.0.epub` | CelCraft contributors | generated from repo docs with `scripts/epub_booklet_builder.py`, 2026-12-07 | MIT OR Apache-2.0 | Reflowable EPUB 3 Owner's Manual |
+| `docs/booklet/cover_preview.png` | CelCraft contributors | rendered cover preview for the Owner's Manual booklet, 2026-12-07 | MIT OR Apache-2.0 | booklet cover thumbnail |
 
 The demo cels (kite, cat, HUD) are not asset files. They are drawn by code in `crates/cel-core/src/demos.rs`.

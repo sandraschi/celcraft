@@ -12,6 +12,7 @@ pub mod scene;
 pub mod skills;
 pub mod storyboard;
 pub mod tnz_import;
+pub mod tpl;
 pub mod tween;
 pub mod xsheet;
 
@@ -19,5 +20,9 @@ pub use dispatch::{dispatch, Command};
 pub use layered_ingest::{import_layered_slices, LayerSlice};
 pub use palette::{Palette, Swatch};
 pub use project::{CharacterMatte, Plate, Project, ProjectPreset, Shot};
-pub use tnz_import::{export_project_to_tnz, import_tnz_to_project, parse_tnz, TnzScene};
+pub use tnz_import::{
+    export_project_to_tnz, export_tnz_v2, import_tnz_to_project, parse_tnz, resolve_tnz_path,
+    TnzScene,
+};
+pub use tpl::{read_tpl, write_tpl};
 pub use xsheet::{CellExposure, Column, XSheet};

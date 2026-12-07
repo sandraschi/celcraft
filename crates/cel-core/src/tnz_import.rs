@@ -6,6 +6,7 @@
 
 use crate::project::Project;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct TnzLevel {
@@ -17,7 +18,7 @@ pub struct TnzLevel {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct TnzColumn {
     pub level_id: u32,
-    /// Vector of (start_frame, hold_duration)
+    /// Vector of (start_frame_1based, hold_duration)
     pub exposures: Vec<(u32, u32)>,
 }
 
@@ -29,9 +30,54 @@ pub struct TnzScene {
     pub fps: f32,
     pub levels: Vec<TnzLevel>,
     pub columns: Vec<TnzColumn>,
+    /// Raw `<fxnodes>...</fxnodes>` subtree preserved verbatim for round-trip safety.
+    #[serde(default)]
+    pub opaque_fxnodes: Option<String>,
+    /// Unknown top-level XML blocks preserved verbatim for round-trip safety.
+    #[serde(default)]
+    pub unknown_blocks: Vec<String>,
 }
 
-/// Parses an OpenToonz .tnz scene document into a `TnzScene`.
+/// Resolve an OpenToonz/Tahoma2D project-relative level path (`$scenefolder\\...`,
+/// `+drawings\\...`, `+inputs\\...`, `+extras\\...`, or plain relative path)
+/// against `scene_dir`.
+pub fn resolve_tnz_path(raw_path: &str, scene_dir: &Path) -> PathBuf {
+    let cleaned = raw_path
+        .trim()
+        .trim_matches('"')
+        .replace("\\\\", "/")
+        .replace('\\', "/");
+
+    if let Some(rest) = cleaned.strip_prefix("$scenefolder/") {
+        return scene_dir.join(rest);
+    }
+    for (prefix, folder) in [
+        ("+drawings/", "drawings"),
+        ("+inputs/", "inputs"),
+        ("+extras/", "extras"),
+        ("+outputs/", "outputs"),
+    ] {
+        if let Some(rest) = cleaned.strip_prefix(prefix) {
+            let root = scene_dir
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .filter(|n| n.eq_ignore_ascii_case("scenes"))
+                .and_then(|_| scene_dir.parent())
+                .unwrap_or(scene_dir);
+            return root.join(folder).join(rest);
+        }
+    }
+
+    let p = Path::new(&cleaned);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        scene_dir.join(p)
+    }
+}
+
+/// Parses an OpenToonz/Tahoma2D `.tnz` scene document (both legacy single-line
+/// CelCraft fixtures and real multi-line v71.0 XML) into a `TnzScene`.
 pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
     let mut name = "Imported Toonz Scene".to_string();
     let mut width = 1920;
@@ -43,18 +89,95 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
     let mut in_camera = false;
     let mut in_level = false;
     let mut in_column = false;
+    let mut in_level_column = false;
+    let mut in_cells = false;
+    let mut pending_tag: Option<&'static str> = None;
+    let mut got_main_fps = false;
 
     let mut curr_level_id = 0;
     let mut curr_level_name = String::new();
     let mut curr_level_path = String::new();
 
     let mut curr_col_level_id = 0;
-    let mut curr_col_exposures = Vec::new();
+    let mut curr_col_exposures: Vec<(u32, u32)> = Vec::new();
+    let mut cell_buf = String::new();
 
     for line in contents.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("<camera>") {
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        // Handle pending multi-line value tags (e.g. `<cameraRes>\n  1920 1080\n</cameraRes>`)
+        if let Some(tag) = pending_tag {
+            let close = format!("</{tag}>");
+            if trimmed.starts_with(&close) {
+                if tag == "cell" {
+                    parse_real_cell_entry(
+                        &cell_buf,
+                        &mut curr_col_level_id,
+                        &mut curr_col_exposures,
+                    );
+                    cell_buf.clear();
+                }
+                if trimmed.contains("</camera>") {
+                    in_camera = false;
+                }
+                pending_tag = None;
+                continue;
+            }
+            match tag {
+                "cameraRes" => {
+                    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+                    if parts.len() >= 2 {
+                        if let (Ok(w), Ok(h)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                            width = w;
+                            height = h;
+                        }
+                    }
+                }
+                "fps" => {
+                    if !got_main_fps {
+                        if let Ok(f) = trimmed.parse::<f32>() {
+                            fps = f;
+                            got_main_fps = true;
+                        }
+                    }
+                }
+                "path" => {
+                    if in_level {
+                        curr_level_path = trimmed.trim_matches('"').to_string();
+                    }
+                }
+                "cell" => {
+                    if !cell_buf.is_empty() {
+                        cell_buf.push(' ');
+                    }
+                    cell_buf.push_str(trimmed);
+                }
+                _ => {}
+            }
+            continue;
+        }
+
+        if trimmed.contains("<camera>") {
             in_camera = true;
+            if trimmed.contains("<cameraRes>") {
+                if let Some(val) = extract_tag_value(trimmed, "cameraRes") {
+                    let parts: Vec<&str> = val.split_whitespace().collect();
+                    if parts.len() >= 2 {
+                        if let (Ok(w), Ok(h)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                            width = w;
+                            height = h;
+                        }
+                    }
+                } else {
+                    pending_tag = Some("cameraRes");
+                }
+            }
+            if trimmed.contains("</camera>") {
+                in_camera = false;
+            }
         } else if trimmed.starts_with("</camera>") {
             in_camera = false;
         } else if in_camera {
@@ -71,20 +194,34 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
                             height = h;
                         }
                     }
+                } else {
+                    pending_tag = Some("cameraRes");
                 }
             } else if trimmed.starts_with("<frameRate>") {
                 if let Some(val) = extract_tag_value(trimmed, "frameRate") {
                     if let Ok(f) = val.parse::<f32>() {
                         fps = f;
+                        got_main_fps = true;
                     }
                 }
             }
-        } else if trimmed.starts_with("<level ") {
+        } else if trimmed.contains("<fps>") {
+            if let Some(val) = extract_tag_value(trimmed, "fps") {
+                if !got_main_fps {
+                    if let Ok(f) = val.parse::<f32>() {
+                        fps = f;
+                        got_main_fps = true;
+                    }
+                }
+            } else {
+                pending_tag = Some("fps");
+            }
+        } else if trimmed.starts_with("<level ") && !trimmed.contains("/>") {
             in_level = true;
             curr_level_id = extract_attr_u32(trimmed, "id").unwrap_or(0);
             curr_level_name.clear();
             curr_level_path.clear();
-        } else if trimmed.starts_with("</level>") {
+        } else if trimmed.starts_with("</level>") && in_level {
             in_level = false;
             levels.push(TnzLevel {
                 id: curr_level_id,
@@ -104,12 +241,20 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
                 if let Some(val) = extract_tag_value(trimmed, "levelPath") {
                     curr_level_path = val.trim_matches('"').to_string();
                 }
+            } else if trimmed.starts_with("<path>") {
+                if let Some(val) = extract_tag_value(trimmed, "path") {
+                    curr_level_path = val.trim_matches('"').to_string();
+                } else {
+                    pending_tag = Some("path");
+                }
+            } else if !trimmed.starts_with('<') && curr_level_name.is_empty() {
+                curr_level_name = trimmed.trim_matches('"').to_string();
             }
         } else if trimmed.starts_with("<column ") {
             in_column = true;
             curr_col_level_id = 0;
             curr_col_exposures.clear();
-        } else if trimmed.starts_with("</column>") {
+        } else if trimmed.starts_with("</column>") && in_column {
             in_column = false;
             columns.push(TnzColumn {
                 level_id: curr_col_level_id,
@@ -127,8 +272,36 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
                 let count = extract_attr_u32(trimmed, "count").unwrap_or(1);
                 curr_col_exposures.push((frame, count));
             }
+        } else if trimmed.starts_with("<levelColumn ") {
+            in_level_column = true;
+            in_cells = false;
+            curr_col_level_id = 0;
+            curr_col_exposures.clear();
+        } else if trimmed.starts_with("</levelColumn>") && in_level_column {
+            in_level_column = false;
+            in_cells = false;
+            columns.push(TnzColumn {
+                level_id: curr_col_level_id,
+                exposures: curr_col_exposures.clone(),
+            });
+        } else if in_level_column {
+            if trimmed.starts_with("<cells>") {
+                in_cells = true;
+            } else if trimmed.starts_with("</cells>") {
+                in_cells = false;
+            } else if in_cells && trimmed.starts_with("<cell>") {
+                if let Some(val) = extract_tag_value(trimmed, "cell") {
+                    parse_real_cell_entry(val, &mut curr_col_level_id, &mut curr_col_exposures);
+                } else {
+                    cell_buf.clear();
+                    pending_tag = Some("cell");
+                }
+            }
         }
     }
+
+    let opaque_fxnodes = extract_raw_block(contents, "<fxnodes>", "</fxnodes>");
+    let unknown_blocks = collect_unknown_blocks(contents);
 
     Ok(TnzScene {
         name,
@@ -137,7 +310,120 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
         fps,
         levels,
         columns,
+        opaque_fxnodes,
+        unknown_blocks,
     })
+}
+
+/// Parse a real `.tnz` `<cell>` body:
+/// `<start_row_0based> <count> <level id='L'/>(<frame_id>|"-") <increment>`
+///
+/// When `increment == 0`, this is a single hold exposure `(start_row + 1, count)`.
+/// When `increment > 0`, it expands into `count` consecutive 1-frame exposures
+/// starting at `start_row + 1`.
+fn parse_real_cell_entry(body: &str, col_level_id: &mut u32, exposures: &mut Vec<(u32, u32)>) {
+    let Some(lvl_pos) = body.find("<level ") else {
+        return;
+    };
+    let prefix = body[..lvl_pos].trim();
+    let prefix_parts: Vec<&str> = prefix.split_whitespace().collect();
+    if prefix_parts.len() < 2 {
+        return;
+    }
+    let Ok(start_row_0) = prefix_parts[0].parse::<u32>() else {
+        return;
+    };
+    let Ok(count) = prefix_parts[1].parse::<u32>() else {
+        return;
+    };
+
+    let after_lvl = &body[lvl_pos..];
+    let Some(tag_end) = after_lvl.find("/>") else {
+        return;
+    };
+    let lvl_tag = &after_lvl[..tag_end + 2];
+    if let Some(lid) = extract_attr_u32(lvl_tag, "id") {
+        *col_level_id = lid;
+    }
+
+    let suffix = after_lvl[tag_end + 2..].trim();
+    let suffix_parts: Vec<&str> = suffix.split_whitespace().collect();
+    let increment = suffix_parts
+        .get(1)
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+
+    let start_frame_1 = start_row_0.saturating_add(1);
+    if increment == 0 {
+        exposures.push((start_frame_1, count.max(1)));
+    } else {
+        for step in 0..count {
+            exposures.push((start_frame_1.saturating_add(step), 1));
+        }
+    }
+}
+
+fn extract_raw_block(contents: &str, open: &str, close: &str) -> Option<String> {
+    let start = contents.find(open)?;
+    let end = contents[start..].find(close)? + start + close.len();
+    Some(contents[start..end].to_string())
+}
+
+/// Capture any unknown top-level custom XML blocks (e.g. `<customExt>...</customExt>`)
+/// so round-tripping through `export_tnz_v2` preserves them verbatim.
+fn collect_unknown_blocks(contents: &str) -> Vec<String> {
+    const KNOWN: &[&str] = &[
+        "tnz",
+        "generator",
+        "version",
+        "properties",
+        "camera",
+        "levels",
+        "levelSet",
+        "columns",
+        "xsheet",
+        "fxnodes",
+        "history",
+        "notes",
+    ];
+    let mut blocks = Vec::new();
+    let mut i = 0;
+    let bytes = contents.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'<' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_alphabetic() {
+            let rest = &contents[i + 1..];
+            let name_len = rest
+                .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                .unwrap_or(rest.len());
+            let tag_name = &rest[..name_len];
+            let close_tag = format!("</{tag_name}>");
+            if let Some(rel_end) = contents[i..].find(&close_tag) {
+                let end = i + rel_end + close_tag.len();
+                if !KNOWN.contains(&tag_name) {
+                    blocks.push(contents[i..end].to_string());
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    blocks
+}
+
+/// Export a `TnzScene` (preserving `opaque_fxnodes` and `unknown_blocks` verbatim).
+pub fn export_tnz_v2(scene: &TnzScene) -> String {
+    let proj = import_tnz_to_project(scene);
+    let mut out = export_project_to_tnz(&proj);
+    if let Some(fx) = &scene.opaque_fxnodes {
+        out.push_str(fx);
+        out.push('\n');
+    }
+    for blk in &scene.unknown_blocks {
+        out.push_str(blk);
+        out.push('\n');
+    }
+    out
 }
 
 /// Converts a parsed `TnzScene` into a CelCraft `Project` AST.
@@ -267,11 +553,15 @@ fn extract_tag_value<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
 }
 
 fn extract_attr_u32(line: &str, attr: &str) -> Option<u32> {
-    let pattern = format!("{}=\"", attr);
-    if let Some(pos) = line.find(&pattern) {
-        let val_start = pos + pattern.len();
-        if let Some(end) = line[val_start..].find('"') {
-            return line[val_start..val_start + end].parse::<u32>().ok();
+    for quote in ['"', '\''] {
+        let pattern = format!("{attr}={quote}");
+        if let Some(pos) = line.find(&pattern) {
+            let val_start = pos + pattern.len();
+            if let Some(end) = line[val_start..].find(quote) {
+                if let Ok(v) = line[val_start..val_start + end].parse::<u32>() {
+                    return Some(v);
+                }
+            }
         }
     }
     None
@@ -333,5 +623,102 @@ mod tests {
         let exported = export_project_to_tnz(&proj);
         assert!(exported.contains("<cameraName> \"Pastoral Shot 04\" </cameraName>"));
         assert!(exported.contains("<cell frame=\"1\" count=\"3\"/>"));
+    }
+
+    #[test]
+    fn cell_ranges_with_increment_expand_to_exposures() {
+        let real_style = r#"
+<tnz framecount="12" version="71.0">
+  <properties>
+    <cameras><camera><cameraRes>
+      1280 720
+    </cameraRes></camera></cameras>
+    <outputs><output name="main"><fps>
+      24
+    </fps></output></outputs>
+  </properties>
+  <levelSet>
+    <levels>
+      <level id='8'>
+        A_painted
+        <path>
+          "$scenefolder\\dwanko\\A_painted.tlv"
+        </path>
+      </level>
+    </levels>
+  </levelSet>
+  <xsheet>
+    <columns>
+      <levelColumn id='17'>
+        <cells>
+          <cell>
+            0 3 <level id='8'/>0001 0
+          </cell>
+          <cell>
+            3 4 <level id='8'/>0002 1
+          </cell>
+        </cells>
+      </levelColumn>
+    </columns>
+  </xsheet>
+</tnz>
+"#;
+        let scene = parse_tnz(real_style).unwrap();
+        assert_eq!(scene.width, 1280);
+        assert_eq!(scene.height, 720);
+        assert!((scene.fps - 24.0).abs() < 1e-4);
+        assert_eq!(scene.levels.len(), 1);
+        assert_eq!(scene.levels[0].name, "A_painted");
+        assert_eq!(scene.columns.len(), 1);
+        assert_eq!(scene.columns[0].level_id, 8);
+        // 0 3 ... 0 -> (1, 3); 3 4 ... 1 -> (4, 1), (5, 1), (6, 1), (7, 1)
+        assert_eq!(
+            scene.columns[0].exposures,
+            vec![(1, 3), (4, 1), (5, 1), (6, 1), (7, 1)]
+        );
+    }
+
+    #[test]
+    fn project_relative_level_paths_resolve() {
+        let scene_dir = Path::new("/proj/scenes");
+        assert_eq!(
+            resolve_tnz_path("\"$scenefolder\\\\dwanko\\\\A_painted.tlv\"", scene_dir),
+            PathBuf::from("/proj/scenes/dwanko/A_painted.tlv")
+        );
+        assert_eq!(
+            resolve_tnz_path("\"+drawings\\\\hero.tlv\"", scene_dir),
+            PathBuf::from("/proj/drawings/hero.tlv")
+        );
+        assert_eq!(
+            resolve_tnz_path("\"+extras\\\\sky.png\"", scene_dir),
+            PathBuf::from("/proj/extras/sky.png")
+        );
+    }
+
+    #[test]
+    fn unknown_elements_survive_a_round_trip() {
+        let doc = r#"
+<camera>
+  <cameraName> "Roundtrip Scene" </cameraName>
+  <cameraRes> 1920 1080 </cameraRes>
+  <frameRate> 24.0 </frameRate>
+</camera>
+<fxnodes>
+  <fx id="42"><glow radius="12"/></fx>
+</fxnodes>
+<studioMeta version="3">keep-me-verbatim</studioMeta>
+"#;
+        let scene = parse_tnz(doc).unwrap();
+        assert!(scene
+            .opaque_fxnodes
+            .as_deref()
+            .is_some_and(|s| s.contains("<glow radius=\"12\"/>")));
+        assert!(scene
+            .unknown_blocks
+            .iter()
+            .any(|b| b.contains("keep-me-verbatim")));
+        let out = export_tnz_v2(&scene);
+        assert!(out.contains("<glow radius=\"12\"/>"));
+        assert!(out.contains("<studioMeta version=\"3\">keep-me-verbatim</studioMeta>"));
     }
 }
