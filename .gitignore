@@ -8,3 +8,7 @@ Thumbs.db
 *.exe
 demo-output/
 /dist
+
+# editor and agent backup files
+*.bak-*
+*.bak_*
