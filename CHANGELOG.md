@@ -5,6 +5,26 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2.6.0 - 2026-12-08
+
+Changes since v2.5.0 (commit subjects, newest first):
+
+- feat(cel-core): Plan 01 clean-room .tpl palette reader, .tnz v2 scene parser, and CI gate fixes
+- docs(booklet): add DesignCraft A5 PDF + EPUB 3 Owner's Manual and vendored builder
+- feat(xtask,oracle): Plan 00 clean-room black-box Tahoma2D oracle harness and ignored oracle tests
+- feat(demos): the girl walks the meadow, the alley cat is a walking tabby
+- fix(cel-ui): Plan 08 Step 1 layout wrapping, chat header row, UI scale persistence, Ctrl+wheel routing, drawing-view bg toggle, and 9-skin contrast
+- feat(demos): a girl flies the kite in Meadow Kite
+- docs: restore the clean room
+- docs(plans): record Sandra's decisions and first findings from the upstream source
+- docs: parity plan set, part 2 (plans 03 to 11)
+- docs: roadmap and parity plan set, part 1 (index, oracle, files, levels)
+- docs: ornate kite and per-demo loop length, real render folder, new screenshots
+- fix(ui): four workstation exports still wrote into demo-output/
+- feat(demos): an ornate kite for Meadow Kite
+- feat(demos): two-second kite loop, loop length per demo
+- feat(demos): the meadow kite climbs, stalls and drops instead of bobbing
+
 ## [Unreleased]
 ### Added
 - **Plan 01 Steps 1, 3, and 4 (clean-room `.tpl` palette reader/writer and `.tnz` v2 scene reader):**

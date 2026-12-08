@@ -1,3 +1,35 @@
+# CelCraft v2.6.0
+
+Changes since v2.5.0:
+
+- feat(cel-core): Plan 01 clean-room .tpl palette reader, .tnz v2 scene parser, and CI gate fixes
+- docs(booklet): add DesignCraft A5 PDF + EPUB 3 Owner's Manual and vendored builder
+- feat(xtask,oracle): Plan 00 clean-room black-box Tahoma2D oracle harness and ignored oracle tests
+- feat(demos): the girl walks the meadow, the alley cat is a walking tabby
+- fix(cel-ui): Plan 08 Step 1 layout wrapping, chat header row, UI scale persistence, Ctrl+wheel routing, drawing-view bg toggle, and 9-skin contrast
+- feat(demos): a girl flies the kite in Meadow Kite
+- docs: restore the clean room
+- docs(plans): record Sandra's decisions and first findings from the upstream source
+- docs: parity plan set, part 2 (plans 03 to 11)
+- docs: roadmap and parity plan set, part 1 (index, oracle, files, levels)
+- docs: ornate kite and per-demo loop length, real render folder, new screenshots
+- fix(ui): four workstation exports still wrote into demo-output/
+- feat(demos): an ornate kite for Meadow Kite
+- feat(demos): two-second kite loop, loop length per demo
+- feat(demos): the meadow kite climbs, stalls and drops instead of bobbing
+
+## Install
+
+Download the per-user `celcraft-2.6.0-setup.exe` (no admin rights, adds a
+Start Menu entry and an uninstaller) or the plain `.exe` files below.
+`SHA256SUMS.txt` lists the checksums. The owner's manual is attached as PDF
+(print, A5) and EPUB (phone, tablet, e-reader). The exes are unsigned:
+Windows SmartScreen may ask, choose "More info" then "Run anyway".
+
+---
+
+_Previous release notes, kept for reference (full history in CHANGELOG.md):_
+
 # CelCraft v2.5.0 (2026-12-01)
 
 ## Highlights (beta compliance, cross-platform build, and a first look at the window)
