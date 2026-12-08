@@ -28,3 +28,10 @@ Every non-code asset in this repository is listed here with its author, source a
 | `docs/booklet/cover_preview.png` | CelCraft contributors | rendered cover preview for the Owner's Manual booklet, 2026-12-07 | MIT OR Apache-2.0 | booklet cover thumbnail |
 
 The demo cels (kite, cat, HUD) are not asset files. They are drawn by code in `crates/cel-core/src/demos.rs`.
+
+## Release documentation assets
+
+- `docs/booklet/celcraft-manual-v2.5.0.designcraft` -- Owner's manual generated from this repository's own Markdown docs and screenshots with Storytold DesignCraft (`designcraft-cli`) by Sandra Schipal (`MIT OR Apache-2.0`).
+- `docs/booklet/celcraft-manual-v2.6.0.designcraft` -- Owner's manual generated from this repository's own Markdown docs and screenshots with Storytold DesignCraft (`designcraft-cli`) by Sandra Schipal (`MIT OR Apache-2.0`).
+- `docs/booklet/celcraft-manual-v2.6.0.epub` -- Owner's manual generated from this repository's own Markdown docs and screenshots with Storytold DesignCraft (`designcraft-cli`) by Sandra Schipal (`MIT OR Apache-2.0`).
+- `docs/booklet/celcraft-manual-v2.6.0.pdf` -- Owner's manual generated from this repository's own Markdown docs and screenshots with Storytold DesignCraft (`designcraft-cli`) by Sandra Schipal (`MIT OR Apache-2.0`).
