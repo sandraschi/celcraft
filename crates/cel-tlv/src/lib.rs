@@ -10,6 +10,7 @@ pub mod barrier;
 pub mod fill;
 pub mod legacy_tlv;
 pub mod rle;
+pub mod toonz_tlv;
 pub mod vector_ink;
 pub mod vector_tape;
 
@@ -18,6 +19,7 @@ pub use barrier::BarrierMask;
 pub use fill::flood_fill;
 pub use legacy_tlv::{decode_tlv, encode_tlv, LegacyTlvFile};
 pub use rle::{canvas_from_rle, rle_decode_u32, rle_encode_packed, rle_encode_u32};
+pub use toonz_tlv::{read_level, write_level, ToonzFrame, ToonzFrameId, ToonzLevel};
 pub use vector_ink::{draw_bezier_ink, BezierInk};
 pub use vector_tape::VectorTapeSegment;
 

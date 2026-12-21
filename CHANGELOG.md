@@ -5,6 +5,12 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- **Plan 01 Step 2 (clean-room `TLV14B1a` level reader/writer + pure-Rust LZO1X decoder):**
+  - Added `crates/cel-tlv/src/toonz_tlv.rs` (`read_level`, `write_level`, `lzo1x_decompress`, `lzo1x_encode_literals`, `#![forbid(unsafe_code)]`, zero external dependencies) implementing the `TLV14B1a` 72-byte header, 13-byte frame offset table with letter suffixes (`12a`), 36-byte frame header + DPI, 12-byte raster sub-header, LZO1X decompression, inverted tone polarity (`255 - tlv_tone`), and bottom-to-top Y-up row flipping into CelCraft `TlvCanvas`.
+  - Added 4 unit tests in `cel-tlv` (`rejects_a_file_with_an_unknown_magic`, `reads_frame_table_of_a_two_frame_level`, `ink_paint_and_tone_survive_decode`, `lzo1x_decompresses_literal_and_backref_matches`) and real-sample ignored oracle test `every_sample_tlv_decodes_all_frames_cleanly` in `crates/cel-core/tests/oracle.rs` (verified on all 24 frames across `A_painted.tlv`, `A_erased.tlv`, `A_colormodel.tlv`, and `tga/A_converted.tlv`).
+
 ## 2.6.0 - 2026-12-08
 
 Changes since v2.5.0 (commit subjects, newest first):

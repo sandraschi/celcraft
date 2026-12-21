@@ -134,3 +134,71 @@ fn real_sample_tnz_and_tpl_parse_cleanly() {
         Some("solid_line")
     );
 }
+
+#[test]
+#[ignore = "requires local opentoonz_sample .tlv files under CELCRAFT_ORACLE_DIR (default demo-output/oracle)"]
+#[allow(clippy::panic)]
+fn every_sample_tlv_decodes_all_frames_cleanly() {
+    let dwanko = oracle_dir().join("samples").join("dwanko");
+    let cases = [
+        (dwanko.join("A_painted.tlv"), 1237u32, 807u32, 6usize),
+        (dwanko.join("A_erased.tlv"), 1237, 807, 6),
+        (dwanko.join("A_colormodel.tlv"), 1237, 807, 6),
+        (dwanko.join("tga").join("A_converted.tlv"), 1738, 1100, 6),
+    ];
+
+    for (path, exp_w, exp_h, exp_frames) in cases {
+        let bytes = std::fs::read(&path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+        let level = cel_tlv::read_level(&bytes)
+            .unwrap_or_else(|e| panic!("read_level failed on {}: {e}", path.display()));
+        assert_eq!(level.width, exp_w, "width mismatch on {}", path.display());
+        assert_eq!(level.height, exp_h, "height mismatch on {}", path.display());
+        assert_eq!(
+            level.frames.len(),
+            exp_frames,
+            "frame count mismatch on {}",
+            path.display()
+        );
+    }
+
+    // Verify upright orientation on A_painted.tlv frame 1:
+    // eyes/cheek/nose (paint 7,8,9) must sit ABOVE clothes (paint 11,12) in top-down Y.
+    let bytes = std::fs::read(dwanko.join("A_painted.tlv"))
+        .unwrap_or_else(|e| panic!("failed to read A_painted.tlv: {e}"));
+    let level = cel_tlv::read_level(&bytes)
+        .unwrap_or_else(|e| panic!("read_level failed on A_painted.tlv: {e}"));
+    let f1 = &level.frames[0].canvas;
+    let mut eye_y_sum: u64 = 0;
+    let mut eye_n: u64 = 0;
+    let mut clothes_y_sum: u64 = 0;
+    let mut clothes_n: u64 = 0;
+    for y in 0..f1.height() {
+        for x in 0..f1.width() {
+            if let Ok(px) = f1.get_pixel(x, y) {
+                match px.paint_style() {
+                    7..=9 => {
+                        eye_y_sum += u64::from(y);
+                        eye_n += 1;
+                    }
+                    11 | 12 => {
+                        clothes_y_sum += u64::from(y);
+                        clothes_n += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(eye_n > 500, "expected painted face pixels, got {eye_n}");
+    assert!(
+        clothes_n > 10_000,
+        "expected painted clothes pixels, got {clothes_n}"
+    );
+    let eye_avg = eye_y_sum as f64 / eye_n as f64;
+    let clothes_avg = clothes_y_sum as f64 / clothes_n as f64;
+    assert!(
+        eye_avg < clothes_avg,
+        "frame 1 should be upright (top-down): eye_avg={eye_avg:.1} must be < clothes_avg={clothes_avg:.1}"
+    );
+}
