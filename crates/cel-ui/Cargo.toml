@@ -21,6 +21,9 @@ serde_json = { workspace = true }
 raw-window-handle = "0.6"
 dirs = "7.0.0"
 
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }
+
 [build-dependencies]
 embed-resource = "3"
 

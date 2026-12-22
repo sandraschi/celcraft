@@ -324,6 +324,13 @@ impl SkinPalette {
 
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
             ctx.style_mut_of(theme, |style| {
+                // Room to breathe: egui's defaults (8x3 between items, 4x1 inside
+                // buttons) read as one solid block on a tool-heavy window.
+                style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+                style.spacing.button_padding = egui::vec2(10.0, 4.0);
+                style.spacing.interact_size.y = 26.0;
+                style.spacing.menu_margin = Margin::same(10);
+                style.spacing.window_margin = Margin::same(16);
                 style
                     .text_styles
                     .insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
@@ -824,6 +831,8 @@ mod tests {
     fn workstation_text_colours_go_through_the_contrast_helper() {
         for (name, src) in [
             ("app.rs", include_str!("app.rs")),
+            ("side_panel.rs", include_str!("app/side_panel.rs")),
+            ("timeline.rs", include_str!("app/timeline.rs")),
             ("chat_dock.rs", include_str!("chat_dock.rs")),
         ] {
             let needle = [".color(", "Color32::from_rgb("].concat();

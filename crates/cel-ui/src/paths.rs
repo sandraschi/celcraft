@@ -136,6 +136,8 @@ mod tests {
         let needle = ["\"demo", "-output/"].concat();
         for (name, src) in [
             ("app.rs", include_str!("app.rs")),
+            ("side_panel.rs", include_str!("app/side_panel.rs")),
+            ("timeline.rs", include_str!("app/timeline.rs")),
             ("kanban.rs", include_str!("kanban.rs")),
             ("depot.rs", include_str!("depot.rs")),
             ("sections.rs", include_str!("sections.rs")),

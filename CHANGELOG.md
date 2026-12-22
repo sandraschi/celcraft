@@ -11,6 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `crates/cel-tlv/src/toonz_tlv.rs` (`read_level`, `write_level`, `lzo1x_decompress`, `lzo1x_encode_literals`, `#![forbid(unsafe_code)]`, zero external dependencies) implementing the `TLV14B1a` 72-byte header, 13-byte frame offset table with letter suffixes (`12a`), 36-byte frame header + DPI, 12-byte raster sub-header, LZO1X decompression, inverted tone polarity (`255 - tlv_tone`), and bottom-to-top Y-up row flipping into CelCraft `TlvCanvas`.
   - Added 4 unit tests in `cel-tlv` (`rejects_a_file_with_an_unknown_magic`, `reads_frame_table_of_a_two_frame_level`, `ink_paint_and_tone_survive_decode`, `lzo1x_decompresses_literal_and_backref_matches`) and real-sample ignored oracle test `every_sample_tlv_decodes_all_frames_cleanly` in `crates/cel-core/tests/oracle.rs` (verified on all 24 frames across `A_painted.tlv`, `A_erased.tlv`, `A_colormodel.tlv`, and `tga/A_converted.tlv`).
 
+### Changed
+- **The workstation has room to breathe.** Everything used to be open at once around a stage fixed at 270 px.
+  - The left panel keeps the tools, brush size and the two active colours in reach. Brush details, Onion skin, Camera, Post-FX, Atmosphere, Dialogue and Palette are sections that fold; only Palette starts open, a folded header says what is set, and what you leave open is remembered (`LayoutPrefs` in `settings.json`). The panel scrolls, so a long palette is no longer cut off.
+  - The stage takes all the height that is left (about 390 px instead of 270 in a 1280x800 window).
+  - One transport row with a full-width scrubber. The X-sheet docks below it, can be resized, and switches on and off from that row; the shots row shows when asked for or when there is more than one shot.
+  - X-sheet cells show the drawing number for a key, a bar for a hold and nothing when empty.
+  - Isolate shows on the palette row under the pointer. Skin and backdrop choosers share one Look menu. The chat starts closed (Ctrl+J). More space between and inside controls in every tab.
+  - The procedural backdrop no longer runs behind the workstation's controls; the other tabs keep it.
+  - The left panel and the timeline moved out of `app.rs` into `app/side_panel.rs` and `app/timeline.rs`.
+
+### Removed
+- **The X-sheet's "LPC Phoneme" and "Mouth Exposure" columns.** They were made up: A, I, U, E, O repeated by row number, whatever the audio. Real lip-sync writes to the Dialogue column, now under Dialogue, Lip-sync from WAV. The "LPC Lip-Sync Tracks" checkbox did nothing and is gone.
+
+### Fixed
+- Arrow and triangle characters the bundled font does not have, in the X-sheet and the shortcuts list, are words or plain signs now.
+- X-sheet timecode follows the project's frame rate instead of always 24.
+- Redrawing the stage no longer overwrites the message in the status bar.
+
+### Tests
+- `app/layout_tests.rs` runs the whole window headless through `egui_kittest`: folded by default, opens and folds on click, remembered across a restart, all headers in view, stage height, and nothing past the right edge at 960, 1280, 1600 and 1920 px with everything open. An ignored test writes pictures of the window.
+
 ## 2.6.0 - 2026-12-08
 
 Changes since v2.5.0 (commit subjects, newest first):

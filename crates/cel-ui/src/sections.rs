@@ -72,6 +72,75 @@ impl Default for LlmConfig {
 
 const SETTINGS_FILE: &str = "settings.json";
 
+/// The folding sections of the workstation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Brush,
+    Palette,
+    Onion,
+    Camera,
+    PostFx,
+    Atmosphere,
+    Sound,
+    Shots,
+}
+
+/// Which sections are open. Only what most people need all the time starts
+/// open; the rest is one click away and stays the way it was left.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutPrefs {
+    pub brush: bool,
+    pub palette: bool,
+    pub onion: bool,
+    pub camera: bool,
+    pub post_fx: bool,
+    pub atmosphere: bool,
+    pub sound: bool,
+    pub shots: bool,
+    pub chat: bool,
+}
+
+impl Default for LayoutPrefs {
+    fn default() -> Self {
+        Self {
+            brush: false,
+            palette: true,
+            onion: false,
+            camera: false,
+            post_fx: false,
+            atmosphere: false,
+            sound: false,
+            shots: false,
+            chat: false,
+        }
+    }
+}
+
+impl LayoutPrefs {
+    fn slot(&mut self, which: Section) -> &mut bool {
+        match which {
+            Section::Brush => &mut self.brush,
+            Section::Palette => &mut self.palette,
+            Section::Onion => &mut self.onion,
+            Section::Camera => &mut self.camera,
+            Section::PostFx => &mut self.post_fx,
+            Section::Atmosphere => &mut self.atmosphere,
+            Section::Sound => &mut self.sound,
+            Section::Shots => &mut self.shots,
+        }
+    }
+
+    pub fn is_open(&self, which: Section) -> bool {
+        *self.clone().slot(which)
+    }
+
+    pub fn toggle(&mut self, which: Section) {
+        let slot = self.slot(which);
+        *slot = !*slot;
+    }
+}
+
 /// User-facing workstation settings shown in the Settings tab.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -81,6 +150,8 @@ pub struct AppSettings {
     pub ui_scale: f32,
     #[serde(default)]
     pub show_background_while_drawing: bool,
+    #[serde(default)]
+    pub layout: LayoutPrefs,
     pub default_width: u32,
     pub default_height: u32,
     pub default_fps: f32,
@@ -97,6 +168,7 @@ impl Default for AppSettings {
             backdrop: BackdropStyle::RobotCircuit,
             ui_scale: 1.0,
             show_background_while_drawing: false,
+            layout: LayoutPrefs::default(),
             default_width: 1920,
             default_height: 1080,
             default_fps: 24.0,
@@ -421,12 +493,12 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalett
             ui.label("1. Open the Demos tab above and click 'Load & Play Demo' on Meadow Kite to see a complete scene immediately.");
             ui.label("2. Switch back to Workstation and press Play on the timeline to watch the scene animate with live bloom, sun shafts, and drifting cherry blossoms.");
             ui.label("3. Pick the Pen tool in the left sidebar and sketch directly on the Stage. Use middle-mouse drag to pan and Ctrl + mouse wheel to zoom up to 800%.");
-            ui.label("4. Toggle either sidebar, the Tab Bar, all 9 Trade-Dress Skins (including Baroque Velvet & Gold), or all 7 Procedural Backdrops from the View menu or top bar.");
+            ui.label("4. Toggle either sidebar, the Tab Bar, all 9 Trade-Dress Skins (including Baroque Velvet & Gold), or all 7 Procedural Backdrops from the View menu or Look in the top bar.");
         }
         HelpSectionTab::DrawingAndInk => {
             ui.label(RichText::new("Drawing, Inking & Coloring").strong().size(16.0));
             ui.add_space(4.0);
-            ui.label("- Pen: Draws anti-aliased or soft round strokes (adjust Brush radius, Hardness, and Opacity in the left Toolbox). Active Windows Ink pens automatically scale stroke width and coverage with pressure.");
+            ui.label("- Pen: Draws anti-aliased or soft round strokes (Brush size is under the tools on the left; Hardness and Opacity are in Brush details). Active Windows Ink pens automatically scale stroke width and coverage with pressure.");
             ui.label("- Bucket: Flood-fills the Paint channel underneath your ink lines without erasing linework. Turn on Directional Autogap to close small line gaps automatically.");
             ui.label("- Tape: Draws a solid 255-tone bridge to close large gaps before filling.");
             ui.label("- Picker: Clicks any pixel on the Stage to sample its Ink and Paint swatch indices.");
@@ -440,7 +512,7 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalett
             ui.add_space(6.0);
             ui.label("- Click any cell to toggle an exposure on or off.");
             ui.label("- Press K to mark a Keyframe, H to toggle a Hold, + / - to extend or shorten duration, and Delete to clear.");
-            ui.label("- Turn on Onion Skinning in the left sidebar to see red-tinted past drawings and cyan-tinted future drawings ghosted right onto the Stage.");
+            ui.label("- Open Onion skin in the left sidebar and turn it on to see red-tinted past drawings and cyan-tinted future drawings ghosted right onto the Stage.");
             ui.label("- Use the Shots bar to add, rename, and switch between multiple shots in one project.");
         }
         HelpSectionTab::CinematicLighting => {
@@ -455,6 +527,7 @@ pub fn render_help_tab(ui: &mut Ui, active: &mut HelpSectionTab, pal: SkinPalett
         HelpSectionTab::ShortcutsAndMcp => {
             ui.label(RichText::new("Keyboard Shortcuts & Automation").strong().size(16.0));
             ui.add_space(4.0);
+            ui.label("- Click a heading in the left sidebar (Camera, Post-FX, Atmosphere, ...) to open or fold it; CelCraft remembers what you left open. Window -> Reset Panel Layout folds everything back.");
             ui.label("- View -> Show Left Sidebar / Show Right Sidebar (Chat/Meta) / Show Tab Bar (Ctrl+B)");
             ui.label("- Ctrl+J: Show / hide right AI Chat sidebar");
             ui.label("- Ctrl+Z / Ctrl+Y: Undo / Redo (20 steps)");

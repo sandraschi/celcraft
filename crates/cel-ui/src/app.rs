@@ -10,6 +10,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 
+mod side_panel;
+mod timeline;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActiveDialog {
     CommandPalette,
@@ -51,7 +54,6 @@ pub struct CelApp {
     selected_tool: String,
     autogap_enabled: bool,
     normal_map_enabled: bool,
-    lip_sync_active: bool,
 
     // Tier 4: Onion Skinning (Milestone 4.1)
     onion_skin_enabled: bool,
@@ -186,6 +188,7 @@ impl Default for CelApp {
             exposures.insert((f, 2), (1, true)); // BG Holds
         }
 
+        let settings = crate::sections::AppSettings::load();
         Self {
             project_name: "Pastoral Meadow".into(),
             resolution: "1920x1080".into(),
@@ -223,7 +226,6 @@ impl Default for CelApp {
             selected_tool: "Pen".into(),
             autogap_enabled: true,
             normal_map_enabled: true,
-            lip_sync_active: true,
             onion_skin_enabled: true,
             onion_backward_frames: 2,
             onion_forward_frames: 1,
@@ -235,7 +237,10 @@ impl Default for CelApp {
             help_tab: HelpTab::GettingStarted,
             selected_skill_idx: 0,
             command_palette_query: String::new(),
-            chat_dock: crate::chat_dock::ChatDockState::default(),
+            chat_dock: crate::chat_dock::ChatDockState {
+                open: settings.layout.chat,
+                ..Default::default()
+            },
             welcome: crate::welcome::WelcomeState::default(),
             multiplane_enabled: true,
             camera_pan_x: 0.0,
@@ -285,7 +290,7 @@ impl Default for CelApp {
             kanban: crate::kanban::KanbanState::default(),
             depot: crate::depot::DepotState::default(),
             llm: crate::sections::LlmConfig::default(),
-            settings: crate::sections::AppSettings::load(),
+            settings,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             save_path: crate::paths::default_path("project.celcraft"),
@@ -492,7 +497,12 @@ impl CelApp {
             .and_then(|v| v.as_str())
             .unwrap_or("ok")
             .to_string();
-        self.status_text = format!("{short} -> {status}");
+        // Redrawing the stage and reading the shot list back are not news; they
+        // used to overwrite every message.
+        let routine = label.starts_with("Stage") || label.starts_with("ListShots");
+        if status != "ok" || !routine {
+            self.status_text = format!("{short} -> {status}");
+        }
         Some(res)
     }
 
@@ -1001,174 +1011,6 @@ impl CelApp {
         }
     }
 
-    /// Render the 3D Multiplane Camera, Post-FX, and Atmosphere control rows.
-    /// Compact slider width + wrapped sub-rows ensure nothing clips at 1280, 1600, or 1920 px.
-    fn render_camera_fx_group(&mut self, ui: &mut egui::Ui) -> egui::Response {
-        let avail_w = ui.available_width();
-        ui.group(|ui| {
-            ui.set_max_width((avail_w - 16.0).max(200.0));
-            ui.spacing_mut().slider_width = 76.0;
-            let mut cam_changed = false;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("3D Multiplane Camera:")
-                        .strong()
-                        .color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))),
-                );
-                cam_changed |= ui
-                    .add(
-                        egui::Slider::new(&mut self.camera_focal_distance, 200.0..=3000.0)
-                            .text("Focal"),
-                    )
-                    .changed();
-                cam_changed |= ui
-                    .add(egui::Slider::new(&mut self.camera_aperture, 0.0..=32.0).text("Bokeh"))
-                    .changed();
-                if ui.button("Keyframe Camera").clicked() {
-                    let _ = self.engine(Command::SetCameraKeyframe {
-                        frame: self.current_frame,
-                        pos_x: self.camera_pan_x,
-                        pos_y: self.camera_pan_y,
-                        pos_z: self.camera_dolly_z,
-                        focal_distance: self.camera_focal_distance,
-                        aperture: self.camera_aperture,
-                        easing: "ease_in_out".into(),
-                    });
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                cam_changed |= ui
-                    .add(egui::Slider::new(&mut self.camera_pan_x, -500.0..=500.0).text("Pan X"))
-                    .changed();
-                cam_changed |= ui
-                    .add(egui::Slider::new(&mut self.camera_pan_y, -500.0..=500.0).text("Pan Y"))
-                    .changed();
-                cam_changed |= ui
-                    .add(
-                        egui::Slider::new(&mut self.camera_dolly_z, -1000.0..=1000.0)
-                            .text("Dolly Z"),
-                    )
-                    .changed();
-            });
-            if cam_changed {
-                self.push_camera();
-            }
-
-            let mut fx_changed = false;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("Post-FX:")
-                        .strong()
-                        .color(crate::skins::legible(ui, Color32::from_rgb(255, 200, 110))),
-                );
-                fx_changed |= ui
-                    .add(egui::Slider::new(&mut self.fx_bloom, 0.0..=1.5).text("Bloom"))
-                    .changed();
-                fx_changed |= ui
-                    .add(egui::Slider::new(&mut self.fx_sun_shafts, 0.0..=1.0).text("Shafts"))
-                    .changed();
-                egui::ComboBox::from_id_salt("fx_grade_combo")
-                    .selected_text(&self.fx_grade)
-                    .width(110.0)
-                    .show_ui(ui, |ui| {
-                        for preset in &[
-                            "none",
-                            "golden_hour",
-                            "twilight",
-                            "pastoral",
-                            "cyberpunk_neon",
-                        ] {
-                            if ui
-                                .selectable_value(&mut self.fx_grade, (*preset).into(), *preset)
-                                .changed()
-                            {
-                                fx_changed = true;
-                            }
-                        }
-                    });
-            });
-            ui.horizontal_wrapped(|ui| {
-                fx_changed |= ui
-                    .add(egui::Slider::new(&mut self.fx_rim_light, 0.0..=1.0).text("Rim"))
-                    .changed();
-                fx_changed |= ui
-                    .add(egui::Slider::new(&mut self.fx_grain, 0.0..=0.15).text("Grain"))
-                    .changed();
-            });
-            if fx_changed {
-                self.paint_rev = self.paint_rev.wrapping_add(1);
-                let _ = self.engine(Command::ConfigurePostFx {
-                    bloom_strength: self.fx_bloom,
-                    bloom_threshold: 0.72,
-                    bloom_radius: 8,
-                    sun_shafts: self.fx_sun_shafts,
-                    sun_x: 0.78,
-                    sun_y: 0.18,
-                    rim_light: self.fx_rim_light,
-                    grade_preset: self.fx_grade.clone(),
-                    grain: self.fx_grain,
-                });
-            }
-
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("Atmosphere:")
-                        .strong()
-                        .color(crate::skins::legible(ui, Color32::from_rgb(255, 185, 210))),
-                );
-                let mut p_changed = false;
-                egui::ComboBox::from_id_salt("particle_kind_combo")
-                    .selected_text(&self.particle_kind)
-                    .width(120.0)
-                    .show_ui(ui, |ui| {
-                        for kind in &["none", "rain", "snow", "cherry_blossoms", "dust_motes"] {
-                            if ui
-                                .selectable_value(&mut self.particle_kind, (*kind).into(), *kind)
-                                .changed()
-                            {
-                                p_changed = true;
-                            }
-                        }
-                    });
-                p_changed |= ui
-                    .add(egui::Slider::new(&mut self.particle_density, 0..=300).text("Density"))
-                    .changed();
-                if p_changed {
-                    self.paint_rev = self.paint_rev.wrapping_add(1);
-                    let _ = self.engine(Command::ConfigureParticles {
-                        kind: self.particle_kind.clone(),
-                        density: self.particle_density,
-                        wind_x: 0.18,
-                        fall_speed: 0.55,
-                        size: 1.0,
-                        opacity: 0.75,
-                    });
-                }
-                if ui.button("Add Plate Layer...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("PNG Image", &["png"])
-                        .pick_file()
-                    {
-                        let path_s = path.to_string_lossy().to_string();
-                        let name = path
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "Layer".into());
-                        let _ = self.engine(Command::AddLayer {
-                            name,
-                            plate_path: Some(path_s),
-                            column: None,
-                            z_depth: 1200.0,
-                            opacity: 1.0,
-                            blend: "normal".into(),
-                        });
-                    }
-                }
-            });
-        })
-        .response
-    }
-
     /// Pixels the stage shows for the current frame, with their size.
     ///
     /// Camera View returns the engine composite untouched (long edge capped at
@@ -1671,7 +1513,6 @@ impl CelApp {
             .and_then(|v| v.as_array())
             .map(|rows| rows.len())
             .unwrap_or(0);
-        self.lip_sync_active = true;
         self.sync_xsheet_from_engine();
         self.status_text =
             format!("Lip-sync from {path}: {exposures} mouth exposures on the Dialogue column");
@@ -2064,7 +1905,7 @@ impl CelApp {
                                     ui.end_row();
 
                                     let shortcuts = [
-                                        ("↑ / ↓", "Scrub / Move Active Frame", "X-Sheet"),
+                                        ("Up / Down", "Scrub / Move Active Frame", "X-Sheet"),
                                         ("K", "Insert / Mark Keyframe", "X-Sheet"),
                                         ("H", "Toggle Extended Hold", "X-Sheet"),
                                         ("+ / =", "Extend Exposure Duration (+1)", "X-Sheet"),
@@ -3231,6 +3072,9 @@ impl eframe::App for CelApp {
                         self.show_stage = true;
                         self.show_xsheet = true;
                         self.zoom = 1.0;
+                        self.settings.layout = crate::sections::LayoutPrefs::default();
+                        self.chat_dock.open = self.settings.layout.chat;
+                        self.settings.save();
                         self.status_text = "Reset layout to default workstation panels".into();
                         ui.close();
                     }
@@ -3376,30 +3220,33 @@ impl eframe::App for CelApp {
                         }
                     }
                     ui.separator();
-                    egui::ComboBox::from_id_salt("topbar_backdrop_combo")
-                        .selected_text(self.settings.backdrop.label())
-                        .width(135.0)
-                        .show_ui(ui, |ui| {
-                            for b in crate::skins::BackdropStyle::ALL {
-                                ui.selectable_value(&mut self.settings.backdrop, b, b.label());
-                            }
-                        });
-                    egui::ComboBox::from_id_salt("topbar_skin_combo")
-                        .selected_text(self.settings.skin.label())
-                        .width(145.0)
-                        .show_ui(ui, |ui| {
-                            for s in crate::skins::SkinId::ALL {
-                                if ui
-                                    .selectable_value(&mut self.settings.skin, s, s.label())
-                                    .clicked()
-                                {
-                                    if s != crate::skins::SkinId::DaylightStudio {
-                                        self.settings.last_dark_skin = s;
-                                    }
-                                    self.settings.backdrop = s.recommended_backdrop();
+                    ui.menu_button("Look", |ui| {
+                        ui.label(RichText::new("Skin").strong());
+                        for s in crate::skins::SkinId::ALL {
+                            if ui
+                                .selectable_label(self.settings.skin == s, s.label())
+                                .clicked()
+                            {
+                                self.settings.skin = s;
+                                if s != crate::skins::SkinId::DaylightStudio {
+                                    self.settings.last_dark_skin = s;
                                 }
+                                self.settings.backdrop = s.recommended_backdrop();
+                                self.settings.save();
                             }
-                        });
+                        }
+                        ui.separator();
+                        ui.label(RichText::new("Backdrop").strong());
+                        for b in crate::skins::BackdropStyle::ALL {
+                            if ui
+                                .selectable_label(self.settings.backdrop == b, b.label())
+                                .clicked()
+                            {
+                                self.settings.backdrop = b;
+                                self.settings.save();
+                            }
+                        }
+                    });
                     ui.separator();
                     ui.label(RichText::new(&self.project_name).strong());
                 });
@@ -3452,12 +3299,7 @@ impl eframe::App for CelApp {
         // Bottom status footer
         egui::Panel::bottom("bottom_panel").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Status:");
                 ui.label(RichText::new(&self.status_text).color(pal.text_primary));
-                ui.separator();
-                ui.label(format!("Tab: {}", self.active_tab.label()));
-                ui.separator();
-                ui.label(format!("Skin: {}", self.settings.skin.label()));
                 ui.separator();
                 ui.label(format!("Tool: {}", self.selected_tool));
                 ui.separator();
@@ -3490,114 +3332,7 @@ impl eframe::App for CelApp {
             && self.left_sidebar_open
             && (self.show_toolbox || self.show_palette)
         {
-            egui::Panel::left("palette_studio")
-                .default_size(260.0)
-                .show(ui, |ui| {
-                    if self.show_toolbox {
-                        ui.heading("Toolbox");
-                        ui.horizontal_wrapped(|ui| {
-                            for tool in &["Pen", "Bucket", "Tape", "Picker", "Eraser", "Select"] {
-                                if ui
-                                    .selectable_label(self.selected_tool == *tool, *tool)
-                                    .clicked()
-                                {
-                                    self.selected_tool = (*tool).into();
-                                    self.status_text = format!("Selected Tool: {tool}");
-                                }
-                            }
-                        });
-
-                        ui.add_space(4.0);
-                        ui.add(
-                            egui::Slider::new(&mut self.brush_radius, 0..=12).text("Brush radius"),
-                        );
-                        ui.add(
-                            egui::Slider::new(&mut self.brush_hardness, 0.0..=1.0).text("Hardness"),
-                        );
-                        ui.add(
-                            egui::Slider::new(&mut self.brush_opacity, 0.05..=1.0).text("Opacity"),
-                        );
-                        ui.label(format!(
-                            "Ink #{}   Paint #{}",
-                            self.ink_style, self.paint_style
-                        ));
-                        ui.checkbox(&mut self.autogap_enabled, "Directional Autogap");
-                        ui.checkbox(
-                            &mut self.normal_map_enabled,
-                            "2.5D Rim Lighting (Normal Maps)",
-                        );
-                        ui.checkbox(&mut self.lip_sync_active, "LPC Lip-Sync Tracks");
-
-                        ui.separator();
-                        ui.heading("Onion Skinning");
-                        ui.checkbox(&mut self.onion_skin_enabled, "Enable Onion Skinning");
-                        if self.onion_skin_enabled {
-                            ui.horizontal(|ui| {
-                                ui.label("Backward:");
-                                ui.add(
-                                    egui::DragValue::new(&mut self.onion_backward_frames)
-                                        .range(1..=5),
-                                );
-                                ui.label("Forward:");
-                                ui.add(
-                                    egui::DragValue::new(&mut self.onion_forward_frames)
-                                        .range(0..=3),
-                                );
-                            });
-                        }
-                    }
-
-                    if self.show_toolbox && self.show_palette {
-                        ui.separator();
-                    }
-                    if self.show_palette {
-                        ui.heading("Palette Studio");
-                        ui.horizontal(|ui| {
-                            ui.label(format!("Swatches: {}", self.swatches.len()));
-                            if self.isolated_swatch.is_some()
-                                && ui.button("Clear Isolate").clicked()
-                            {
-                                self.isolated_swatch = None;
-                                self.status_text = "Cleared swatch isolation mode".into();
-                            }
-                        });
-                        ui.separator();
-
-                        let mut pending_recolor: Option<(u16, [u8; 3])> = None;
-                        for s in &mut self.swatches {
-                            let is_isolated = self.isolated_swatch == Some(s.index);
-                            ui.group(|ui| {
-                                ui.horizontal(|ui| {
-                                    let mut rgb = [s.color.r(), s.color.g(), s.color.b()];
-                                    if ui.color_edit_button_srgb(&mut rgb).changed() {
-                                        // Applied to the engine palette after the loop.
-                                        s.color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                                        pending_recolor = Some((s.index, rgb));
-                                    }
-                                    ui.label(
-                                        RichText::new(format!("{}: {}", s.index, s.name)).strong(),
-                                    );
-                                    if ui
-                                        .button(if is_isolated { "Un-Isolate" } else { "Isolate" })
-                                        .clicked()
-                                    {
-                                        if is_isolated {
-                                            self.isolated_swatch = None;
-                                            self.status_text = "Cleared isolate mode".into();
-                                        } else {
-                                            self.isolated_swatch = Some(s.index);
-                                            self.status_text =
-                                                format!("Isolated Swatch #{}: {}", s.index, s.name);
-                                        }
-                                    }
-                                });
-                            });
-                        }
-                        if let Some((index, rgb)) = pending_recolor {
-                            self.set_swatch_color(index, rgb);
-                        }
-                    }
-                });
+            self.render_side_panel(ui);
         }
 
         // Right dock: Hidable Local-First Ctrl+J AI Chat Sidebar (MUST precede CentralPanel)
@@ -3622,6 +3357,7 @@ impl eframe::App for CelApp {
                 swatch_count: self.swatches.len(),
             };
             egui::Panel::right("celcraft_chat_dock")
+                .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(12))
                 .resizable(true)
                 .default_size(default_w)
                 .size_range(260.0..=max_w)
@@ -3636,627 +3372,631 @@ impl eframe::App for CelApp {
         let mut pending_demo: Option<crate::sections::RichDemo> = None;
         let mut pending_depot_action = crate::depot::DepotAction::None;
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            let time_sec = ui.ctx().input(|i| i.time as f32);
-            crate::skins::paint_backdrop(
-                ui.painter(),
-                ui.max_rect(),
-                pal,
-                self.settings.backdrop,
-                time_sec,
-            );
-            if self.settings.backdrop.animated() {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(66));
+        // The workstation keeps a plain surface behind its controls and artwork;
+        // the procedural backdrop belongs to the other tabs.
+        let at_work = self.active_tab == crate::sections::WorkspaceTab::Workstation;
+        let mut central = egui::Frame::central_panel(ui.style());
+        if at_work {
+            central = central.inner_margin(0);
+        }
+        egui::CentralPanel::default().frame(central).show(ui, |ui| {
+            if !at_work {
+                let time_sec = ui.ctx().input(|i| i.time as f32);
+                crate::skins::paint_backdrop(
+                    ui.painter(),
+                    ui.max_rect(),
+                    pal,
+                    self.settings.backdrop,
+                    time_sec,
+                );
+                if self.settings.backdrop.animated() {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(66));
+                }
             }
 
             match self.active_tab {
-            crate::sections::WorkspaceTab::Kanban => {
-                self.kanban.ui(ui, pal);
-            }
-            crate::sections::WorkspaceTab::Depot => {
-                pending_depot_action = self.depot.ui(ui, pal);
-            }
-            crate::sections::WorkspaceTab::Demos => {
-                pending_demo = crate::sections::render_demos_tab(ui, pal);
-            }
-            crate::sections::WorkspaceTab::Llm => {
-                pending_chat_prompt = crate::sections::render_llm_tab(ui, &mut self.llm, pal);
-            }
-            crate::sections::WorkspaceTab::Settings => {
-                let _ = crate::sections::render_settings_tab(ui, &mut self.settings, pal);
-            }
-            crate::sections::WorkspaceTab::Help => {
-                crate::sections::render_help_tab(ui, &mut self.help_section_tab, pal);
-            }
-            crate::sections::WorkspaceTab::Workstation => {
-                ui.vertical(|ui| {
-            if self.show_stage {
-            ui.horizontal(|ui| {
-                let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
-                ui.heading(format!("Stage Viewport ({sw}x{sh})"));
-                ui.label(format!("Zoom: {:.0}%", self.zoom * 100.0));
-                ui.add(
-                    egui::Slider::new(&mut self.stage_angle_deg, -180.0..=180.0)
-                        .suffix(" deg")
-                        .text("Rotate"),
-                );
-                if ui.button("Reset View").clicked() {
-                    self.zoom = 1.0;
-                    self.stage_pan = Vec2::ZERO;
-                    self.stage_angle_deg = 0.0;
+                crate::sections::WorkspaceTab::Kanban => {
+                    self.kanban.ui(ui, pal);
                 }
-                if self.selected_tool == "Select" {
-                    let region = match (self.marquee_start, self.marquee_end) {
-                        (Some((u0, v0)), Some((u1, v1))) => {
-                            let x0 = (u0.min(u1) * self.project_w as f32).round() as u32;
-                            let y0 = (v0.min(v1) * self.project_h as f32).round() as u32;
-                            let x1 = (u0.max(u1) * self.project_w as f32).round() as u32;
-                            let y1 = (v0.max(v1) * self.project_h as f32).round() as u32;
-                            Some([x0, y0, x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1)])
-                        }
-                        _ => None,
-                    };
-                    if ui.button("Nudge +16px").clicked() {
-                        self.push_undo_snapshot();
-                        let _ = self.engine(Command::TransformCel {
-                            frame: self.current_frame,
-                            region,
-                            dx: 16.0,
-                            dy: 0.0,
-                            scale: 1.0,
-                            angle_deg: 0.0,
-                        });
-                        self.preview_loaded_frame = 0;
-                        self.load_stage_preview();
-                    }
-                    if ui.button("Scale 1.1x").clicked() {
-                        self.push_undo_snapshot();
-                        let _ = self.engine(Command::TransformCel {
-                            frame: self.current_frame,
-                            region,
-                            dx: 0.0,
-                            dy: 0.0,
-                            scale: 1.1,
-                            angle_deg: 0.0,
-                        });
-                        self.preview_loaded_frame = 0;
-                        self.load_stage_preview();
-                    }
-                    if ui.button("Rotate +15 deg").clicked() {
-                        self.push_undo_snapshot();
-                        let _ = self.engine(Command::TransformCel {
-                            frame: self.current_frame,
-                            region,
-                            dx: 0.0,
-                            dy: 0.0,
-                            scale: 1.0,
-                            angle_deg: 15.0,
-                        });
-                        self.preview_loaded_frame = 0;
-                        self.load_stage_preview();
-                    }
+                crate::sections::WorkspaceTab::Depot => {
+                    pending_depot_action = self.depot.ui(ui, pal);
                 }
-            });
-
-            let viewport_height = 270.0;
-            let (response, painter) = ui.allocate_painter(
-                Vec2::new(ui.available_width(), viewport_height),
-                egui::Sense::click_and_drag(),
-            );
-            let rect = response.rect;
-            self.last_stage_rect = Some(rect);
-
-            // Middle-mouse drag pans the stage canvas.
-            if response.dragged_by(egui::PointerButton::Middle) {
-                self.stage_pan += response.drag_delta();
-            }
-
-            // Handle Stylus Right-Click / Secondary Button for Radial HUD
-            if response.secondary_clicked() {
-                self.radial_hud_open = true;
-                self.radial_hud_pos = response.interact_pointer_pos();
-            }
-
-            // Draw canvas background
-            painter.rect_filled(rect, 4.0, Color32::from_rgb(32, 34, 40));
-
-            let center = rect.center() + self.stage_pan;
-
-            // Real engine pixels: render the current frame through cel_core::animation.
-            self.refresh_stage(ui.ctx());
-            let tex_id = self.texture.as_ref().map(|t| t.id());
-            if let Some(tex_id) = tex_id {
-                let (sw, sh) = crate::viewport::stage_dimensions(self.project_w, self.project_h);
-                let aspect = sw as f32 / sh.max(1) as f32;
-                let mut draw_w = rect.width().min(rect.height() * aspect) * self.zoom;
-                let mut draw_h = draw_w / aspect;
-                if draw_h > rect.height() * self.zoom {
-                    draw_h = rect.height() * self.zoom;
-                    draw_w = draw_h * aspect;
+                crate::sections::WorkspaceTab::Demos => {
+                    pending_demo = crate::sections::render_demos_tab(ui, pal);
                 }
-                let uv = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-                let image_rect =
-                    egui::Rect::from_center_size(center, Vec2::new(draw_w, draw_h));
-                let corners = [
-                    crate::viewport::uv_to_screen(0.0, 0.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                    crate::viewport::uv_to_screen(1.0, 0.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                    crate::viewport::uv_to_screen(1.0, 1.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                    crate::viewport::uv_to_screen(0.0, 1.0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                ];
-                let mut mesh = egui::Mesh::with_texture(tex_id);
-                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[0].0, corners[0].1), uv: Pos2::new(0.0, 0.0), color: Color32::WHITE });
-                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[1].0, corners[1].1), uv: Pos2::new(1.0, 0.0), color: Color32::WHITE });
-                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[2].0, corners[2].1), uv: Pos2::new(1.0, 1.0), color: Color32::WHITE });
-                mesh.vertices.push(egui::epaint::Vertex { pos: Pos2::new(corners[3].0, corners[3].1), uv: Pos2::new(0.0, 1.0), color: Color32::WHITE });
-                mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-                painter.add(egui::Shape::mesh(mesh));
-
-                // Marquee Select tool
-                if self.selected_tool == "Select" {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        if let Some(uv_pt) = crate::viewport::screen_to_uv(
-                            pos.x,
-                            pos.y,
-                            center.x,
-                            center.y,
-                            draw_w,
-                            draw_h,
-                            self.stage_angle_deg,
-                        ) {
-                            if response.drag_started_by(egui::PointerButton::Primary) {
-                                self.marquee_start = Some(uv_pt);
-                                self.marquee_end = Some(uv_pt);
-                            } else if response.dragged_by(egui::PointerButton::Primary) {
-                                self.marquee_end = Some(uv_pt);
-                            }
-                        }
-                    }
-                    if let (Some((u0, v0)), Some((u1, v1))) = (self.marquee_start, self.marquee_end) {
-                        let pts = [
-                            crate::viewport::uv_to_screen(u0, v0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                            crate::viewport::uv_to_screen(u1, v0, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                            crate::viewport::uv_to_screen(u1, v1, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                            crate::viewport::uv_to_screen(u0, v1, center.x, center.y, draw_w, draw_h, self.stage_angle_deg),
-                        ];
-                        let stroke = Stroke::new(1.5, Color32::from_rgb(0, 220, 255));
-                        for i in 0..4 {
-                            let a = pts[i];
-                            let b = pts[(i + 1) % 4];
-                            painter.line_segment([Pos2::new(a.0, a.1), Pos2::new(b.0, b.1)], stroke);
-                        }
-                    }
+                crate::sections::WorkspaceTab::Llm => {
+                    pending_chat_prompt = crate::sections::render_llm_tab(ui, &mut self.llm, pal);
                 }
-
-                // Pen and Eraser follow pressure and a one-pole lazy point. Tape stays direct.
-                let drawing = matches!(self.selected_tool.as_str(), "Pen" | "Tape" | "Eraser");
-                if drawing {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        let uv_opt = crate::viewport::screen_to_uv(
-                            pos.x,
-                            pos.y,
-                            center.x,
-                            center.y,
-                            draw_w,
-                            draw_h,
-                            self.stage_angle_deg,
-                        );
-                        if response.drag_started_by(egui::PointerButton::Primary) && uv_opt.is_some() {
-                            self.push_undo_snapshot();
-                            self.stroke_last = None;
-                            self.lazy_pos = None;
-                            self.stroke_raw = None;
-                        }
-                        if response.dragged_by(egui::PointerButton::Primary)
-                            || response.drag_started_by(egui::PointerButton::Primary)
-                        {
-                            if let Some((u, v)) = uv_opt {
-                            self.last_fill_uv = Some((u, v));
-                            let raw_x = u * (sw.saturating_sub(1)) as f32;
-                            let raw_y = v * (sh.saturating_sub(1)) as f32;
-                            let tape = self.selected_tool == "Tape";
-                            let followed = if tape {
-                                (raw_x, raw_y)
-                            } else {
-                                let prev = self.lazy_pos.map(|p| (p.x, p.y));
-                                cel_ink::lazy_follow(prev, raw_x, raw_y, 0.42)
-                            };
-                            let cx = followed.0.round() as i32;
-                            let cy = followed.1.round() as i32;
-                            if self.paint.is_none() || self.paint_frame != self.current_frame {
-                                self.stroke_last = None;
-                            }
-                            let (lx, ly) = match self.stroke_last {
-                                Some(p) => (p.x as i32, p.y as i32),
-                                None => (cx, cy),
-                            };
-                            let erase = self.selected_tool == "Eraser";
-                            let ink_tone = if tape { 255 } else { stroke_ink_tone(ui) };
-                            let preview_r = if tape {
-                                self.brush_radius
-                            } else {
-                                cel_ink::radius_from_force(self.brush_radius, pointer_force(ui))
-                            };
-                            self.stage_stroke(StrokeSeg {
-                                lx,
-                                ly,
-                                cx,
-                                cy,
-                                ink_tone,
-                                erase,
-                                preview_r,
-                            });
-                            self.lazy_pos = Some(Pos2::new(followed.0, followed.1));
-                            self.stroke_raw = Some(Pos2::new(raw_x, raw_y));
-                            self.stroke_last = Some(Pos2::new(cx as f32, cy as f32));
-                            }
-                        }
-                        if response.drag_stopped() {
-                            if self.selected_tool != "Tape" {
-                                if let (Some(lazy), Some(raw)) = (self.lazy_pos, self.stroke_raw) {
-                                    let dx = (lazy.x - raw.x).abs();
-                                    let dy = (lazy.y - raw.y).abs();
-                                    if dx > 0.5 || dy > 0.5 {
-                                        self.stage_stroke(StrokeSeg {
-                                            lx: lazy.x.round() as i32,
-                                            ly: lazy.y.round() as i32,
-                                            cx: raw.x.round() as i32,
-                                            cy: raw.y.round() as i32,
-                                            ink_tone: stroke_ink_tone(ui),
-                                            erase: self.selected_tool == "Eraser",
-                                            preview_r: cel_ink::radius_from_force(
-                                                self.brush_radius,
-                                                pointer_force(ui),
-                                            ),
+                crate::sections::WorkspaceTab::Settings => {
+                    let _ = crate::sections::render_settings_tab(ui, &mut self.settings, pal);
+                }
+                crate::sections::WorkspaceTab::Help => {
+                    crate::sections::render_help_tab(ui, &mut self.help_section_tab, pal);
+                }
+                crate::sections::WorkspaceTab::Workstation => {
+                    // The timeline and the X-sheet dock below; the stage takes the rest.
+                    let dock = egui::Frame::side_top_panel(ui.style())
+                        .inner_margin(egui::Margin::symmetric(14, 10));
+                    if self.show_xsheet && self.show_stage {
+                        let most = (ui.available_height() * 0.6).max(140.0);
+                        egui::Panel::bottom("xsheet_dock")
+                            .resizable(true)
+                            .default_size(210.0)
+                            .size_range(120.0..=most)
+                            .frame(dock)
+                            .show(ui, |ui| self.render_xsheet(ui));
+                    }
+                    egui::Panel::bottom("transport_dock")
+                        .frame(dock)
+                        .show(ui, |ui| self.render_transport(ui));
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(14, 10))
+                        .show(ui, |ui| {
+                            if self.show_stage {
+                                ui.horizontal_wrapped(|ui| {
+                                    let (sw, sh) = crate::viewport::stage_dimensions(
+                                        self.project_w,
+                                        self.project_h,
+                                    );
+                                    ui.heading("Stage");
+                                    ui.label(format!("{sw} x {sh}, {:.0}%", self.zoom * 100.0));
+                                    egui::containers::menu::MenuButton::new("Rotate")
+                                        .config(
+                                            egui::containers::menu::MenuConfig::new()
+                                                .close_behavior(
+                                                    egui::PopupCloseBehavior::CloseOnClickOutside,
+                                                ),
+                                        )
+                                        .ui(ui, |ui| {
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    &mut self.stage_angle_deg,
+                                                    -180.0..=180.0,
+                                                )
+                                                .suffix(" deg"),
+                                            );
                                         });
+                                    let moved = (self.zoom - 1.0).abs() > 0.001
+                                        || self.stage_pan != Vec2::ZERO
+                                        || self.stage_angle_deg.abs() > 0.001;
+                                    if moved && ui.button("Reset View").clicked() {
+                                        self.zoom = 1.0;
+                                        self.stage_pan = Vec2::ZERO;
+                                        self.stage_angle_deg = 0.0;
                                     }
-                                }
-                            }
-                            self.stroke_last = None;
-                            self.lazy_pos = None;
-                            self.stroke_raw = None;
-                            if self.selected_tool == "Tape" {
-                                self.status_text = format!(
-                                    "Tape bridge, ink #{} on frame {}",
-                                    self.ink_style, self.current_frame
+                                    if self.selected_tool == "Select" {
+                                        let region = match (self.marquee_start, self.marquee_end) {
+                                            (Some((u0, v0)), Some((u1, v1))) => {
+                                                let x0 = (u0.min(u1) * self.project_w as f32)
+                                                    .round()
+                                                    as u32;
+                                                let y0 = (v0.min(v1) * self.project_h as f32)
+                                                    .round()
+                                                    as u32;
+                                                let x1 = (u0.max(u1) * self.project_w as f32)
+                                                    .round()
+                                                    as u32;
+                                                let y1 = (v0.max(v1) * self.project_h as f32)
+                                                    .round()
+                                                    as u32;
+                                                Some([
+                                                    x0,
+                                                    y0,
+                                                    x1.saturating_sub(x0).max(1),
+                                                    y1.saturating_sub(y0).max(1),
+                                                ])
+                                            }
+                                            _ => None,
+                                        };
+                                        if ui.button("Nudge +16px").clicked() {
+                                            self.push_undo_snapshot();
+                                            let _ = self.engine(Command::TransformCel {
+                                                frame: self.current_frame,
+                                                region,
+                                                dx: 16.0,
+                                                dy: 0.0,
+                                                scale: 1.0,
+                                                angle_deg: 0.0,
+                                            });
+                                            self.preview_loaded_frame = 0;
+                                            self.load_stage_preview();
+                                        }
+                                        if ui.button("Scale 1.1x").clicked() {
+                                            self.push_undo_snapshot();
+                                            let _ = self.engine(Command::TransformCel {
+                                                frame: self.current_frame,
+                                                region,
+                                                dx: 0.0,
+                                                dy: 0.0,
+                                                scale: 1.1,
+                                                angle_deg: 0.0,
+                                            });
+                                            self.preview_loaded_frame = 0;
+                                            self.load_stage_preview();
+                                        }
+                                        if ui.button("Rotate +15 deg").clicked() {
+                                            self.push_undo_snapshot();
+                                            let _ = self.engine(Command::TransformCel {
+                                                frame: self.current_frame,
+                                                region,
+                                                dx: 0.0,
+                                                dy: 0.0,
+                                                scale: 1.0,
+                                                angle_deg: 15.0,
+                                            });
+                                            self.preview_loaded_frame = 0;
+                                            self.load_stage_preview();
+                                        }
+                                    }
+                                });
+
+                                let viewport_height = ui.available_height().max(160.0);
+                                let (response, painter) = ui.allocate_painter(
+                                    Vec2::new(ui.available_width(), viewport_height),
+                                    egui::Sense::click_and_drag(),
                                 );
-                            }
-                        }
-                    }
-                } else if self.selected_tool == "Picker" && response.clicked() {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        if image_rect.contains(pos) {
-                            let u = ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
-                            let v = ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
-                            self.last_fill_uv = Some((u, v));
-                            let x = (u * self.project_w.saturating_sub(1) as f32) as u32;
-                            let y = (v * self.project_h.saturating_sub(1) as f32) as u32;
-                            if let Some(res) = self.engine(Command::SampleCel {
-                                frame: self.current_frame,
-                                x,
-                                y,
-                            }) {
-                                let ink = res.get("ink_style").and_then(|v| v.as_u64()).unwrap_or(0);
-                                let paint = res.get("paint_style").and_then(|v| v.as_u64()).unwrap_or(0);
-                                if ink > 0 {
-                                    self.ink_style = ink as u16;
+                                let rect = response.rect;
+                                self.last_stage_rect = Some(rect);
+
+                                // Middle-mouse drag pans the stage canvas.
+                                if response.dragged_by(egui::PointerButton::Middle) {
+                                    self.stage_pan += response.drag_delta();
                                 }
-                                if paint > 0 {
-                                    self.paint_style = paint as u16;
+
+                                // Handle Stylus Right-Click / Secondary Button for Radial HUD
+                                if response.secondary_clicked() {
+                                    self.radial_hud_open = true;
+                                    self.radial_hud_pos = response.interact_pointer_pos();
                                 }
-                                self.status_text = format!(
+
+                                // Draw canvas background
+                                painter.rect_filled(rect, 4.0, Color32::from_rgb(32, 34, 40));
+
+                                let center = rect.center() + self.stage_pan;
+
+                                // Real engine pixels: render the current frame through cel_core::animation.
+                                self.refresh_stage(ui.ctx());
+                                let tex_id = self.texture.as_ref().map(|t| t.id());
+                                if let Some(tex_id) = tex_id {
+                                    let (sw, sh) = crate::viewport::stage_dimensions(
+                                        self.project_w,
+                                        self.project_h,
+                                    );
+                                    let aspect = sw as f32 / sh.max(1) as f32;
+                                    let mut draw_w =
+                                        rect.width().min(rect.height() * aspect) * self.zoom;
+                                    let mut draw_h = draw_w / aspect;
+                                    if draw_h > rect.height() * self.zoom {
+                                        draw_h = rect.height() * self.zoom;
+                                        draw_w = draw_h * aspect;
+                                    }
+                                    let uv =
+                                        egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                                    let image_rect = egui::Rect::from_center_size(
+                                        center,
+                                        Vec2::new(draw_w, draw_h),
+                                    );
+                                    let corners = [
+                                        crate::viewport::uv_to_screen(
+                                            0.0,
+                                            0.0,
+                                            center.x,
+                                            center.y,
+                                            draw_w,
+                                            draw_h,
+                                            self.stage_angle_deg,
+                                        ),
+                                        crate::viewport::uv_to_screen(
+                                            1.0,
+                                            0.0,
+                                            center.x,
+                                            center.y,
+                                            draw_w,
+                                            draw_h,
+                                            self.stage_angle_deg,
+                                        ),
+                                        crate::viewport::uv_to_screen(
+                                            1.0,
+                                            1.0,
+                                            center.x,
+                                            center.y,
+                                            draw_w,
+                                            draw_h,
+                                            self.stage_angle_deg,
+                                        ),
+                                        crate::viewport::uv_to_screen(
+                                            0.0,
+                                            1.0,
+                                            center.x,
+                                            center.y,
+                                            draw_w,
+                                            draw_h,
+                                            self.stage_angle_deg,
+                                        ),
+                                    ];
+                                    let mut mesh = egui::Mesh::with_texture(tex_id);
+                                    mesh.vertices.push(egui::epaint::Vertex {
+                                        pos: Pos2::new(corners[0].0, corners[0].1),
+                                        uv: Pos2::new(0.0, 0.0),
+                                        color: Color32::WHITE,
+                                    });
+                                    mesh.vertices.push(egui::epaint::Vertex {
+                                        pos: Pos2::new(corners[1].0, corners[1].1),
+                                        uv: Pos2::new(1.0, 0.0),
+                                        color: Color32::WHITE,
+                                    });
+                                    mesh.vertices.push(egui::epaint::Vertex {
+                                        pos: Pos2::new(corners[2].0, corners[2].1),
+                                        uv: Pos2::new(1.0, 1.0),
+                                        color: Color32::WHITE,
+                                    });
+                                    mesh.vertices.push(egui::epaint::Vertex {
+                                        pos: Pos2::new(corners[3].0, corners[3].1),
+                                        uv: Pos2::new(0.0, 1.0),
+                                        color: Color32::WHITE,
+                                    });
+                                    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+                                    painter.add(egui::Shape::mesh(mesh));
+
+                                    // Marquee Select tool
+                                    if self.selected_tool == "Select" {
+                                        if let Some(pos) = response.interact_pointer_pos() {
+                                            if let Some(uv_pt) = crate::viewport::screen_to_uv(
+                                                pos.x,
+                                                pos.y,
+                                                center.x,
+                                                center.y,
+                                                draw_w,
+                                                draw_h,
+                                                self.stage_angle_deg,
+                                            ) {
+                                                if response
+                                                    .drag_started_by(egui::PointerButton::Primary)
+                                                {
+                                                    self.marquee_start = Some(uv_pt);
+                                                    self.marquee_end = Some(uv_pt);
+                                                } else if response
+                                                    .dragged_by(egui::PointerButton::Primary)
+                                                {
+                                                    self.marquee_end = Some(uv_pt);
+                                                }
+                                            }
+                                        }
+                                        if let (Some((u0, v0)), Some((u1, v1))) =
+                                            (self.marquee_start, self.marquee_end)
+                                        {
+                                            let pts = [
+                                                crate::viewport::uv_to_screen(
+                                                    u0,
+                                                    v0,
+                                                    center.x,
+                                                    center.y,
+                                                    draw_w,
+                                                    draw_h,
+                                                    self.stage_angle_deg,
+                                                ),
+                                                crate::viewport::uv_to_screen(
+                                                    u1,
+                                                    v0,
+                                                    center.x,
+                                                    center.y,
+                                                    draw_w,
+                                                    draw_h,
+                                                    self.stage_angle_deg,
+                                                ),
+                                                crate::viewport::uv_to_screen(
+                                                    u1,
+                                                    v1,
+                                                    center.x,
+                                                    center.y,
+                                                    draw_w,
+                                                    draw_h,
+                                                    self.stage_angle_deg,
+                                                ),
+                                                crate::viewport::uv_to_screen(
+                                                    u0,
+                                                    v1,
+                                                    center.x,
+                                                    center.y,
+                                                    draw_w,
+                                                    draw_h,
+                                                    self.stage_angle_deg,
+                                                ),
+                                            ];
+                                            let stroke =
+                                                Stroke::new(1.5, Color32::from_rgb(0, 220, 255));
+                                            for i in 0..4 {
+                                                let a = pts[i];
+                                                let b = pts[(i + 1) % 4];
+                                                painter.line_segment(
+                                                    [Pos2::new(a.0, a.1), Pos2::new(b.0, b.1)],
+                                                    stroke,
+                                                );
+                                            }
+                                        }
+                                    }
+
+                                    // Pen and Eraser follow pressure and a one-pole lazy point. Tape stays direct.
+                                    let drawing = matches!(
+                                        self.selected_tool.as_str(),
+                                        "Pen" | "Tape" | "Eraser"
+                                    );
+                                    if drawing {
+                                        if let Some(pos) = response.interact_pointer_pos() {
+                                            let uv_opt = crate::viewport::screen_to_uv(
+                                                pos.x,
+                                                pos.y,
+                                                center.x,
+                                                center.y,
+                                                draw_w,
+                                                draw_h,
+                                                self.stage_angle_deg,
+                                            );
+                                            if response
+                                                .drag_started_by(egui::PointerButton::Primary)
+                                                && uv_opt.is_some()
+                                            {
+                                                self.push_undo_snapshot();
+                                                self.stroke_last = None;
+                                                self.lazy_pos = None;
+                                                self.stroke_raw = None;
+                                            }
+                                            if response.dragged_by(egui::PointerButton::Primary)
+                                                || response
+                                                    .drag_started_by(egui::PointerButton::Primary)
+                                            {
+                                                if let Some((u, v)) = uv_opt {
+                                                    self.last_fill_uv = Some((u, v));
+                                                    let raw_x = u * (sw.saturating_sub(1)) as f32;
+                                                    let raw_y = v * (sh.saturating_sub(1)) as f32;
+                                                    let tape = self.selected_tool == "Tape";
+                                                    let followed = if tape {
+                                                        (raw_x, raw_y)
+                                                    } else {
+                                                        let prev =
+                                                            self.lazy_pos.map(|p| (p.x, p.y));
+                                                        cel_ink::lazy_follow(
+                                                            prev, raw_x, raw_y, 0.42,
+                                                        )
+                                                    };
+                                                    let cx = followed.0.round() as i32;
+                                                    let cy = followed.1.round() as i32;
+                                                    if self.paint.is_none()
+                                                        || self.paint_frame != self.current_frame
+                                                    {
+                                                        self.stroke_last = None;
+                                                    }
+                                                    let (lx, ly) = match self.stroke_last {
+                                                        Some(p) => (p.x as i32, p.y as i32),
+                                                        None => (cx, cy),
+                                                    };
+                                                    let erase = self.selected_tool == "Eraser";
+                                                    let ink_tone = if tape {
+                                                        255
+                                                    } else {
+                                                        stroke_ink_tone(ui)
+                                                    };
+                                                    let preview_r = if tape {
+                                                        self.brush_radius
+                                                    } else {
+                                                        cel_ink::radius_from_force(
+                                                            self.brush_radius,
+                                                            pointer_force(ui),
+                                                        )
+                                                    };
+                                                    self.stage_stroke(StrokeSeg {
+                                                        lx,
+                                                        ly,
+                                                        cx,
+                                                        cy,
+                                                        ink_tone,
+                                                        erase,
+                                                        preview_r,
+                                                    });
+                                                    self.lazy_pos =
+                                                        Some(Pos2::new(followed.0, followed.1));
+                                                    self.stroke_raw = Some(Pos2::new(raw_x, raw_y));
+                                                    self.stroke_last =
+                                                        Some(Pos2::new(cx as f32, cy as f32));
+                                                }
+                                            }
+                                            if response.drag_stopped() {
+                                                if self.selected_tool != "Tape" {
+                                                    if let (Some(lazy), Some(raw)) =
+                                                        (self.lazy_pos, self.stroke_raw)
+                                                    {
+                                                        let dx = (lazy.x - raw.x).abs();
+                                                        let dy = (lazy.y - raw.y).abs();
+                                                        if dx > 0.5 || dy > 0.5 {
+                                                            self.stage_stroke(StrokeSeg {
+                                                                lx: lazy.x.round() as i32,
+                                                                ly: lazy.y.round() as i32,
+                                                                cx: raw.x.round() as i32,
+                                                                cy: raw.y.round() as i32,
+                                                                ink_tone: stroke_ink_tone(ui),
+                                                                erase: self.selected_tool
+                                                                    == "Eraser",
+                                                                preview_r:
+                                                                    cel_ink::radius_from_force(
+                                                                        self.brush_radius,
+                                                                        pointer_force(ui),
+                                                                    ),
+                                                            });
+                                                        }
+                                                    }
+                                                }
+                                                self.stroke_last = None;
+                                                self.lazy_pos = None;
+                                                self.stroke_raw = None;
+                                                if self.selected_tool == "Tape" {
+                                                    self.status_text = format!(
+                                                        "Tape bridge, ink #{} on frame {}",
+                                                        self.ink_style, self.current_frame
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    } else if self.selected_tool == "Picker" && response.clicked() {
+                                        if let Some(pos) = response.interact_pointer_pos() {
+                                            if image_rect.contains(pos) {
+                                                let u = ((pos.x - image_rect.min.x)
+                                                    / image_rect.width())
+                                                .clamp(0.0, 1.0);
+                                                let v = ((pos.y - image_rect.min.y)
+                                                    / image_rect.height())
+                                                .clamp(0.0, 1.0);
+                                                self.last_fill_uv = Some((u, v));
+                                                let x = (u * self.project_w.saturating_sub(1)
+                                                    as f32)
+                                                    as u32;
+                                                let y = (v * self.project_h.saturating_sub(1)
+                                                    as f32)
+                                                    as u32;
+                                                if let Some(res) = self.engine(Command::SampleCel {
+                                                    frame: self.current_frame,
+                                                    x,
+                                                    y,
+                                                }) {
+                                                    let ink = res
+                                                        .get("ink_style")
+                                                        .and_then(|v| v.as_u64())
+                                                        .unwrap_or(0);
+                                                    let paint = res
+                                                        .get("paint_style")
+                                                        .and_then(|v| v.as_u64())
+                                                        .unwrap_or(0);
+                                                    if ink > 0 {
+                                                        self.ink_style = ink as u16;
+                                                    }
+                                                    if paint > 0 {
+                                                        self.paint_style = paint as u16;
+                                                    }
+                                                    self.status_text = format!(
                                     "Picked ink #{ink}, paint #{paint} at {x},{y}"
                                 );
-                            }
-                        }
-                    }
-                } else if self.selected_tool == "Bucket" && response.clicked() {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        if image_rect.contains(pos) {
-                            let u = ((pos.x - image_rect.min.x) / image_rect.width()).clamp(0.0, 1.0);
-                            let v = ((pos.y - image_rect.min.y) / image_rect.height()).clamp(0.0, 1.0);
-                            self.last_fill_uv = Some((u, v));
-                            self.fill_at(u, v);
-                        }
-                    }
-                }
+                                                }
+                                            }
+                                        }
+                                    } else if self.selected_tool == "Bucket" && response.clicked() {
+                                        if let Some(pos) = response.interact_pointer_pos() {
+                                            if image_rect.contains(pos) {
+                                                let u = ((pos.x - image_rect.min.x)
+                                                    / image_rect.width())
+                                                .clamp(0.0, 1.0);
+                                                let v = ((pos.y - image_rect.min.y)
+                                                    / image_rect.height())
+                                                .clamp(0.0, 1.0);
+                                                self.last_fill_uv = Some((u, v));
+                                                self.fill_at(u, v);
+                                            }
+                                        }
+                                    }
 
-                // Real onion skin: the previous frame, drawn translucent on top.
-                if self.onion_skin_enabled {
-                    if let Some(prev) = self.onion_texture.as_ref().map(|t| t.id()) {
-                        painter.image(
-                            prev,
-                            image_rect,
-                            uv,
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 70),
-                        );
-                    }
-                }
-                painter.rect_stroke(
-                    image_rect,
-                    2.0,
-                    Stroke::new(1.0, Color32::from_rgb(0, 215, 235)),
-                    egui::StrokeKind::Inside,
-                );
-            } else {
-                painter.text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "engine runtime unavailable",
-                    egui::FontId::proportional(16.0),
-                    Color32::LIGHT_RED,
-                );
-            }
-
-            // Stylus Radial HUD overlay
-            if self.radial_hud_open {
-                let hud_center = self.radial_hud_pos.unwrap_or(center);
-                painter.circle_filled(
-                    hud_center,
-                    60.0,
-                    Color32::from_rgba_unmultiplied(20, 22, 28, 230),
-                );
-                painter.circle_stroke(
-                    hud_center,
-                    60.0,
-                    Stroke::new(2.0, Color32::from_rgb(0, 215, 235)),
-                );
-
-                let tools = ["Pen", "Bucket", "Tape", "Picker", "Eraser"];
-                let count = tools.len() as f32;
-                for (idx, &tool_name) in tools.iter().enumerate() {
-                    let angle = (idx as f32) * (std::f32::consts::TAU / count) - std::f32::consts::FRAC_PI_2;
-                    let btn_x = hud_center.x + angle.cos() * 38.0;
-                    let btn_y = hud_center.y + angle.sin() * 38.0;
-                    let btn_pos = Pos2::new(btn_x, btn_y);
-
-                    painter.circle_filled(btn_pos, 14.0, Color32::from_rgb(45, 48, 56));
-                    painter.text(
-                        btn_pos,
-                        egui::Align2::CENTER_CENTER,
-                        &tool_name[0..1],
-                        egui::FontId::proportional(12.0),
-                        Color32::WHITE,
-                    );
-                }
-
-                if response.clicked() {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        let dist = pos.distance(hud_center);
-                        if dist <= 60.0 {
-                            for (idx, &tool_name) in tools.iter().enumerate() {
-                                let angle = (idx as f32) * (std::f32::consts::TAU / count) - std::f32::consts::FRAC_PI_2;
-                                let btn_pos = Pos2::new(hud_center.x + angle.cos() * 38.0, hud_center.y + angle.sin() * 38.0);
-                                if pos.distance(btn_pos) <= 16.0 {
-                                    self.selected_tool = tool_name.into();
-                                    self.status_text = format!("Radial HUD: Selected {tool_name}");
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    self.radial_hud_open = false;
-                }
-            }
-
-            if self.multiplane_enabled {
-                let _ = self.render_camera_fx_group(ui);
-            }
-            }
-
-            ui.separator();
-
-            // Tier 7: dialogue waveform strip.
-            if !self.waveform.is_empty() {
-                let (resp, painter) = ui.allocate_painter(
-                    Vec2::new(ui.available_width(), 36.0),
-                    egui::Sense::hover(),
-                );
-                let r = resp.rect;
-                painter.rect_filled(r, 2.0, Color32::from_rgb(24, 26, 32));
-                let n = self.waveform.len().max(1);
-                let mid = r.center().y;
-                for (i, peak) in self.waveform.iter().enumerate() {
-                    let x = r.left() + r.width() * (i as f32 + 0.5) / n as f32;
-                    let half = peak.clamp(0.0, 1.0) * (36.0 * 0.45);
-                    painter.line_segment(
-                        [Pos2::new(x, mid - half), Pos2::new(x, mid + half)],
-                        Stroke::new(1.0, Color32::from_rgb(0, 215, 235)),
-                    );
-                }
-            }
-
-            // Timeline: real playback driven by the frame clock.
-            ui.horizontal(|ui| {
-                let dt = ui.ctx().input(|i| i.stable_dt).min(0.25);
-                if self.playing {
-                    self.play_accum += dt;
-                    let step = 1.0 / self.fps.max(1.0);
-                    while self.play_accum >= step {
-                        self.play_accum -= step;
-                        self.current_frame = if self.current_frame >= self.total_frames {
-                            1
-                        } else {
-                            self.current_frame + 1
-                        };
-                    }
-                    ui.ctx().request_repaint();
-                }
-                if ui
-                    .button(if self.playing { "Pause" } else { "Play" })
-                    .clicked()
-                {
-                    self.playing = !self.playing;
-                    self.play_accum = 0.0;
-                    if self.playing {
-                        self.seek_audio(false);
-                    } else {
-                        let _ = self.engine(Command::StopAudio);
-                    }
-                }
-                if ui.button("|<").clicked() {
-                    self.current_frame = 1;
-                }
-                if ui.button("<").clicked() {
-                    self.current_frame = self.current_frame.saturating_sub(1).max(1);
-                }
-                if ui.button(">").clicked() {
-                    self.current_frame = (self.current_frame + 1).min(self.total_frames);
-                }
-                if ui.button(">|").clicked() {
-                    self.current_frame = self.total_frames;
-                }
-                let mut frame = self.current_frame;
-                let frame_slider =
-                    ui.add(egui::Slider::new(&mut frame, 1..=self.total_frames).text("frame"));
-                if frame_slider.dragged() {
-                    self.current_frame = frame;
-                    self.seek_audio(true);
-                } else if frame_slider.changed() {
-                    self.current_frame = frame;
-                }
-                ui.label(format!("{:.0} fps", self.fps));
-                let secs = (self.current_frame.saturating_sub(1)) as f32 / self.fps.max(1.0);
-                ui.label(format!("t={secs:.2}s"));
-            });
-            if !self.shots_loaded {
-                self.reload_shots();
-            }
-            ui.horizontal(|ui| {
-                ui.label("Shots");
-                let names = self.shot_names.clone();
-                for (index, name) in names.iter().enumerate() {
-                    if ui
-                        .selectable_label(index == self.active_shot, name)
-                        .clicked()
-                    {
-                        let _ = self.engine(Command::SelectShot {
-                            index: index as u32,
-                        });
-                        self.active_shot = index;
-                        self.shot_rename = name.clone();
-                        self.preview_loaded_frame = 0;
-                    }
-                }
-                if ui.button("Add Shot").clicked() {
-                    let start = self.total_frames.saturating_add(1);
-                    let end = start.saturating_add(23);
-                    let _ = self.engine(Command::AddShot {
-                        name: String::new(),
-                        start_frame: start,
-                        end_frame: end,
-                    });
-                    self.shots_loaded = false;
-                }
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.shot_rename).desired_width(120.0),
-                );
-                if ui.button("Rename").clicked() {
-                    let name = self.shot_rename.clone();
-                    let _ = self.engine(Command::RenameShot {
-                        index: self.active_shot as u32,
-                        name,
-                    });
-                    self.shots_loaded = false;
-                }
-            });
-
-            ui.separator();
-
-            // Real-Time Virtualized Spreadsheet Exposure Sheet (X-Sheet)
-            if self.show_xsheet {
-            ui.horizontal(|ui| {
-                ui.heading("X-Sheet (Spreadsheet Workstation)");
-                ui.label(RichText::new("Hotkeys: [↑/↓] Frame • [K] Keyframe • [H] Hold • [+] Extend • [-] Reduce • [Del] Clear").color(crate::skins::legible(ui, Color32::from_rgb(170, 180, 195))));
-            });
-
-            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                egui::Grid::new("spreadsheet_xsheet").striped(true).min_col_width(75.0).show(ui, |ui| {
-                    ui.label(RichText::new("Frame").strong());
-                    ui.label(RichText::new("Timecode").strong());
-                    for (c_idx, col) in self.columns.iter().enumerate() {
-                        let is_active_col = c_idx == self.selected_column;
-                        let text = if is_active_col {
-                            RichText::new(format!("[ {col} ]")).color(crate::skins::legible(ui, Color32::from_rgb(0, 215, 235))).strong()
-                        } else {
-                            RichText::new(col).strong()
-                        };
-                        if ui.button(text).clicked() {
-                            self.selected_column = c_idx;
-                        }
-                    }
-                    ui.label(RichText::new("LPC Phoneme").strong());
-                    ui.label(RichText::new("Mouth Exposure").strong());
-                    ui.end_row();
-
-                    let phonemes = ["A", "I", "U", "E", "O", "Closed"];
-                    for f in 1..=self.total_frames {
-                        let is_active_frame = f == self.current_frame;
-
-                        let f_text = if is_active_frame {
-                            RichText::new(format!("▶ {f:03}")).color(crate::skins::legible(ui, Color32::from_rgb(255, 215, 0))).strong()
-                        } else {
-                            RichText::new(format!("  {f:03}"))
-                        };
-                        if ui.selectable_label(is_active_frame, f_text).clicked() {
-                            self.current_frame = f;
-                            self.status_text = format!("Active Frame: {f}");
-                        }
-
-                        let sec = (f - 1) / 24;
-                        let sub_frame = (f - 1) % 24;
-                        ui.label(format!("00:{sec:02}:{sub_frame:02}"));
-
-                        for c_idx in 0..self.columns.len() {
-                            let cell_info = self.exposures.get(&(f, c_idx));
-                            let (label, color) = match cell_info {
-                                Some((lf, false)) => (format!("[{}{} Key]", &self.columns[c_idx][0..1], lf), Color32::from_rgb(100, 220, 255)),
-                                Some((_, true)) => ("[  || Hold  ]".into(), Color32::from_rgb(160, 165, 175)),
-                                None => ("-".into(), Color32::from_rgb(80, 85, 95)),
-                            };
-
-                            let btn = ui.button(RichText::new(label).color(crate::skins::legible(ui, color)));
-                            if btn.clicked() {
-                                self.current_frame = f;
-                                self.selected_column = c_idx;
-                                self.select_all_scope = false;
-                                let col = self
-                                    .columns
-                                    .get(c_idx)
-                                    .cloned()
-                                    .unwrap_or_else(|| "Col_A".to_string());
-                                if cell_info.is_some() {
-                                    self.exposures.remove(&(f, c_idx));
-                                    let _ = self.engine(Command::XSheetClearCell {
-                                        column: col,
-                                        frame: f,
-                                    });
+                                    // Real onion skin: the previous frame, drawn translucent on top.
+                                    if self.onion_skin_enabled {
+                                        if let Some(prev) =
+                                            self.onion_texture.as_ref().map(|t| t.id())
+                                        {
+                                            painter.image(
+                                                prev,
+                                                image_rect,
+                                                uv,
+                                                Color32::from_rgba_unmultiplied(255, 255, 255, 70),
+                                            );
+                                        }
+                                    }
+                                    painter.rect_stroke(
+                                        image_rect,
+                                        2.0,
+                                        Stroke::new(1.0, Color32::from_rgb(0, 215, 235)),
+                                        egui::StrokeKind::Inside,
+                                    );
                                 } else {
-                                    self.exposures.insert((f, c_idx), (f, false));
-                                    let _ = self.engine(Command::XSheetSetCell {
-                                        column: col,
-                                        frame: f,
-                                        level_frame: f,
-                                        is_hold: false,
-                                    });
+                                    painter.text(
+                                        rect.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        "engine runtime unavailable",
+                                        egui::FontId::proportional(16.0),
+                                        Color32::LIGHT_RED,
+                                    );
                                 }
+
+                                // Stylus Radial HUD overlay
+                                if self.radial_hud_open {
+                                    let hud_center = self.radial_hud_pos.unwrap_or(center);
+                                    painter.circle_filled(
+                                        hud_center,
+                                        60.0,
+                                        Color32::from_rgba_unmultiplied(20, 22, 28, 230),
+                                    );
+                                    painter.circle_stroke(
+                                        hud_center,
+                                        60.0,
+                                        Stroke::new(2.0, Color32::from_rgb(0, 215, 235)),
+                                    );
+
+                                    let tools = ["Pen", "Bucket", "Tape", "Picker", "Eraser"];
+                                    let count = tools.len() as f32;
+                                    for (idx, &tool_name) in tools.iter().enumerate() {
+                                        let angle = (idx as f32) * (std::f32::consts::TAU / count)
+                                            - std::f32::consts::FRAC_PI_2;
+                                        let btn_x = hud_center.x + angle.cos() * 38.0;
+                                        let btn_y = hud_center.y + angle.sin() * 38.0;
+                                        let btn_pos = Pos2::new(btn_x, btn_y);
+
+                                        painter.circle_filled(
+                                            btn_pos,
+                                            14.0,
+                                            Color32::from_rgb(45, 48, 56),
+                                        );
+                                        painter.text(
+                                            btn_pos,
+                                            egui::Align2::CENTER_CENTER,
+                                            &tool_name[0..1],
+                                            egui::FontId::proportional(12.0),
+                                            Color32::WHITE,
+                                        );
+                                    }
+
+                                    if response.clicked() {
+                                        if let Some(pos) = response.interact_pointer_pos() {
+                                            let dist = pos.distance(hud_center);
+                                            if dist <= 60.0 {
+                                                for (idx, &tool_name) in tools.iter().enumerate() {
+                                                    let angle = (idx as f32)
+                                                        * (std::f32::consts::TAU / count)
+                                                        - std::f32::consts::FRAC_PI_2;
+                                                    let btn_pos = Pos2::new(
+                                                        hud_center.x + angle.cos() * 38.0,
+                                                        hud_center.y + angle.sin() * 38.0,
+                                                    );
+                                                    if pos.distance(btn_pos) <= 16.0 {
+                                                        self.selected_tool = tool_name.into();
+                                                        self.status_text = format!(
+                                                            "Radial HUD: Selected {tool_name}"
+                                                        );
+                                                        break;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        self.radial_hud_open = false;
+                                    }
+                                }
+                            } else if self.show_xsheet {
+                                self.render_xsheet(ui);
                             }
-                        }
-
-                        let ph_idx = ((f - 1) as usize) % phonemes.len();
-                        let ph = phonemes[ph_idx];
-                        ui.label(format!("[{ph}]"));
-                        ui.label(RichText::new(format!("Shape: {ph}")).color(crate::skins::legible(ui, Color32::from_rgb(255, 200, 100))));
-
-                        ui.end_row();
-                    }
-                });
-            });
+                        });
+                }
             }
         });
-            }
+
+        // Remember whether the chat was left open, whichever way it was toggled.
+        if self.settings.layout.chat != self.chat_dock.open {
+            self.settings.layout.chat = self.chat_dock.open;
+            self.settings.save();
         }
-        });
 
         if let Some(demo) = pending_demo {
             self.load_rich_demo(demo);
@@ -4345,11 +4085,14 @@ impl eframe::App for CelApp {
 }
 
 #[cfg(test)]
+mod layout_tests;
+
+#[cfg(test)]
 mod ui_tests {
     use super::*;
 
     /// The engine project is process-global, so tests that load one take turns.
-    fn engine_lock() -> std::sync::MutexGuard<'static, ()> {
+    pub(super) fn engine_lock() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -4600,58 +4343,5 @@ mod ui_tests {
             plate_px, paper_px,
             "drawing view with background on should show plate pixels instead of paper"
         );
-    }
-
-    #[test]
-    fn no_widget_overflows_at_1280_1600_1920() {
-        for (width, height) in [(1280.0_f32, 720.0_f32), (1600.0, 900.0), (1920.0, 1080.0)] {
-            let mut app = CelApp {
-                multiplane_enabled: true,
-                ..Default::default()
-            };
-            app.chat_dock.open = true;
-            let ctx = egui::Context::default();
-            let raw = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    Pos2::ZERO,
-                    Vec2::new(width, height),
-                )),
-                ..Default::default()
-            };
-            let mut max_right = 0.0_f32;
-            let mut out = ctx.run_ui(raw, |ui| {
-                // Verify the wrapped Camera, Post-FX, Atmosphere, and Chat Dock headers
-                // stay inside the panel right edge at 1280 / 1600 / 1920 px widths.
-                let chat_ctx = crate::chat_dock::ChatContext {
-                    project_name: &app.project_name,
-                    resolution: &app.resolution,
-                    fps: app.fps,
-                    current_frame: app.current_frame,
-                    total_frames: app.total_frames,
-                    selected_tool: &app.selected_tool,
-                    swatch_count: app.swatches.len(),
-                };
-                egui::Panel::right("test_chat_overflow")
-                    .default_size(340.0)
-                    .show(ui, |ui| {
-                        app.chat_dock.ui(ui, None, &chat_ctx);
-                        max_right = max_right.max(ui.min_rect().right());
-                    });
-                egui::CentralPanel::default().show(ui, |ui| {
-                    let panel_right = ui.max_rect().right();
-                    let resp = app.render_camera_fx_group(ui);
-                    assert!(
-                        resp.rect.right() <= panel_right + 2.0,
-                        "wrapped camera/fx group overflowed at {width}x{height}: {} > {panel_right}",
-                        resp.rect.right()
-                    );
-                });
-            });
-            assert!(
-                max_right <= width + 2.0,
-                "chat sidebar overflowed viewport at {width}x{height}: {max_right} > {width}"
-            );
-            out.textures_delta.clear();
-        }
     }
 }
