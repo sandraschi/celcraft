@@ -280,7 +280,7 @@ impl ChatDockState {
         } else if q.contains("skill") {
             let list: Vec<String> = SKILLS
                 .iter()
-                .map(|s| format!("• {} ({}) — {}", s.name, s.uri, s.description))
+                .map(|s| format!("• {} ({}) - {}", s.name, s.uri, s.description))
                 .collect();
             let preview = skill_read("celcraft-workflow")
                 .ok()
@@ -316,7 +316,7 @@ impl ChatDockState {
         } else {
             (
                 format!(
-                    "Active project: {} ({} @ {:.0} fps), Frame {}/{}, Tool: {}.\nTry asking about: status, palette, xsheet, cas, skills, export, lipsync, or cutout — or open Help -> Project Files & Docs... for the full manual.",
+                    "Active project: {} ({} @ {:.0} fps), Frame {}/{}, Tool: {}.\nTry asking about: status, palette, xsheet, cas, skills, export, lipsync, or cutout - or open Help -> Project Files & Docs... for the full manual.",
                     ctx_info.project_name,
                     ctx_info.resolution,
                     ctx_info.fps,

@@ -10,18 +10,18 @@
 Fix the "celcraft exe has no icon" bug:
 
 1. **New asset files** (no new dependency):
-   - `crates/cel-ui/assets/celcraft-icon.svg` — original mark (indigo cel, cream C-ring, two coral peg-bar holes)
-   - `crates/cel-ui/assets/icon-256.png` — runtime window/taskbar icon
-   - `crates/cel-ui/assets/gen-cel-icon.py` — regenerates PNG + ICO from the SVG
-   - `crates/cel-ui/assets/README.md` — documentation for the assets
+   - `crates/cel-ui/assets/celcraft-icon.svg` - original mark (indigo cel, cream C-ring, two coral peg-bar holes)
+   - `crates/cel-ui/assets/icon-256.png` - runtime window/taskbar icon
+   - `crates/cel-ui/assets/gen-cel-icon.py` - regenerates PNG + ICO from the SVG
+   - `crates/cel-ui/assets/README.md` - documentation for the assets
 
 2. **Wrapper resource** (no new dependency):
-   - `crates/cel-ui/windows/app.ico` — Explorer exe icon (16/32/48/256)
-   - `crates/cel-ui/windows/app.rc` — added `1 ICON "app.ico"` (reuses existing `embed-resource` path)
-   - `crates/cel-ui/build.rs` — `rerun-if-changed` for `app.rc`/`app.ico`
+   - `crates/cel-ui/windows/app.ico` - Explorer exe icon (16/32/48/256)
+   - `crates/cel-ui/windows/app.rc` - added `1 ICON "app.ico"` (reuses existing `embed-resource` path)
+   - `crates/cel-ui/build.rs` - `rerun-if-changed` for `app.rc`/`app.ico`
 
 3. **Runtime icon** (zero dependency):
-   - `crates/cel-ui/src/main.rs` — `app_icon()` function decodes `icon-256.png` via `eframe::icon_data::from_png_bytes`, applied to `viewport.with_icon()` in `NativeOptions`.
+   - `crates/cel-ui/src/main.rs` - `app_icon()` function decodes `icon-256.png` via `eframe::icon_data::from_png_bytes`, applied to `viewport.with_icon()` in `NativeOptions`.
    - Added `bundled_window_icon_decodes` test (runs in `--smoke`); icon failure silently degrades (window opens, no crash).
    - Window title em dash changed to hyphen on the touched lines (ASCII rule).
 

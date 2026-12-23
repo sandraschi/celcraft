@@ -1,6 +1,6 @@
 # CelCraft Help & Workstation Manual
 
-**Version 1.6.0** — Digital ink-and-paint and classical 2D animation workstation in pure, safe Rust.
+**Version 1.6.0** - Digital ink-and-paint and classical 2D animation workstation in pure, safe Rust.
 Designed as a modern, clean-room replacement for OpenToonz and the legacy a well-known Japanese feature studio / Toonz Harlequin toolchain.
 
 ---
