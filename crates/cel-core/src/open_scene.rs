@@ -171,14 +171,18 @@ pub fn open_scene(path: &Path) -> Result<(Project, OpenSceneReport), String> {
                 };
 
                 let xs_col = project.xsheet.ensure_column(&level.name, &level_key);
-                for &(start_frame, count) in &col.exposures {
+                for (exp_idx, &(start_frame, count)) in col.exposures.iter().enumerate() {
+                    let drawing = col
+                        .level_frames
+                        .get(exp_idx)
+                        .copied()
+                        .unwrap_or_else(|| start_frame.max(1));
                     for hold_step in 0..count {
                         let frame_num = start_frame.saturating_add(hold_step);
                         let is_hold = hold_step > 0;
-                        // Map the exposure into the level's drawing number (1-based).
                         project
                             .xsheet
-                            .set_cell_at(frame_num, xs_col, start_frame.max(1), is_hold);
+                            .set_cell_at(frame_num, xs_col, drawing, is_hold);
                     }
                 }
                 if first_cel_col.is_none() {

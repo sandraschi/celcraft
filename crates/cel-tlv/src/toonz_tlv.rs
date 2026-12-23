@@ -288,26 +288,96 @@ pub fn lzo1x_decompress(src: &[u8], expected_len: usize) -> Result<Vec<u8>, TlvE
     }
 }
 
-/// Encode raw bytes as a valid LZO1X literal-only stream terminated by the standard EOF marker.
-/// Any compliant LZO1X decompressor (including Tahoma2D) decodes this identically.
+/// Encode raw 32-bit pixel bytes as a valid LZO1X stream using literal runs and
+/// M3 back-references (`dist = 4`) for repeated 4-byte pixels, terminated by the
+/// standard EOF marker (`0x11 0x00 0x00`).
 pub fn lzo1x_encode_literals(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len() + 32);
-    if !raw.is_empty() {
-        if raw.len() <= 238 {
-            out.push((raw.len() + 17) as u8);
-            out.extend_from_slice(raw);
-        } else {
-            // Use standard literal-run encoding: 0x00, (len - 18) in 255-chunks, then literals.
-            out.push(0x00);
-            let mut rem = raw.len() - 18;
-            while rem > 255 {
-                out.push(0x00);
-                rem -= 255;
+    let mut out = Vec::with_capacity(raw.len() / 2 + 32);
+    let mut pos: usize = 0;
+    let mut first_block = true;
+
+    let emit_literals = |out: &mut Vec<u8>, lits: &[u8], first: &mut bool| {
+        if lits.is_empty() {
+            return;
+        }
+        if *first {
+            *first = false;
+            if lits.len() <= 238 {
+                out.push((lits.len() + 17) as u8);
+                out.extend_from_slice(lits);
+                return;
             }
-            out.push(rem as u8);
-            out.extend_from_slice(raw);
+        }
+        if lits.len() >= 4 {
+            let n = lits.len() - 3;
+            if n <= 15 {
+                out.push(n as u8);
+            } else {
+                out.push(0x00);
+                let mut rem = n - 15;
+                while rem > 255 {
+                    out.push(0x00);
+                    rem -= 255;
+                }
+                out.push(rem as u8);
+            }
+            out.extend_from_slice(lits);
+        } else {
+            // 1..3 literals only occur at EOF if not preceded by a match; pad via
+            // initial-block encoding when possible (first block handles 1..238).
+            out.push((lits.len() + 17) as u8);
+            out.extend_from_slice(lits);
+        }
+    };
+
+    while pos < raw.len() {
+        // Gather literals until we hit a run of >= 2 identical 4-byte pixels (8+ bytes).
+        let lit_start = pos;
+        while pos < raw.len() {
+            if pos >= 4
+                && pos + 8 <= raw.len()
+                && raw[pos..pos + 4] == raw[pos - 4..pos]
+                && raw[pos + 4..pos + 8] == raw[pos - 4..pos]
+            {
+                let lit_len = pos - lit_start;
+                // Outside first block, literal runs must be 0 or >= 4 bytes.
+                if lit_len == 0 || first_block || lit_len >= 4 {
+                    break;
+                }
+            }
+            pos += 4.min(raw.len() - pos);
+        }
+
+        let lit_len = pos - lit_start;
+        if lit_len > 0 {
+            emit_literals(&mut out, &raw[lit_start..pos], &mut first_block);
+        }
+
+        // Emit an M3 match (dist = 4) for as many repeated bytes as match `raw[pos - 4]`.
+        if pos >= 4 && pos + 4 <= raw.len() && raw[pos..pos + 4] == raw[pos - 4..pos] {
+            let mut mlen: usize = 0;
+            while pos + mlen < raw.len() && raw[pos + mlen] == raw[pos + mlen - 4] {
+                mlen += 1;
+            }
+            // M3 match: len = mlen - 2, dist = 4 -> (dist - 1) = 3, lo = (3 << 2) | 0 = 12, hi = 0.
+            let enc_len = mlen - 2;
+            if enc_len <= 31 {
+                out.push((32 + enc_len) as u8);
+            } else {
+                out.push(32);
+                let mut rem = enc_len - 31;
+                while rem > 255 {
+                    out.push(0x00);
+                    rem -= 255;
+                }
+                out.push(rem as u8);
+            }
+            out.push(3 << 2);
+            out.push(0x00);
+            pos += mlen;
         }
     }
+
     // Standard LZO1X end-of-stream marker
     out.extend_from_slice(&[0x11, 0x00, 0x00]);
     out
@@ -555,6 +625,14 @@ pub fn write_level(level: &ToonzLevel) -> Result<Vec<u8>, TlvError> {
         out.extend_from_slice(&size.to_le_bytes());
     }
     let icon_table_off = out.len() as u32;
+    // Write matching thumbnail/icon offset table (frame_count * 13 bytes)
+    // so readers that validate both tables before EOF succeed cleanly.
+    for &(num, letter_b, off, size) in &table_entries {
+        out.extend_from_slice(&num.to_le_bytes());
+        out.push(letter_b);
+        out.extend_from_slice(&off.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+    }
     // Patch table offsets in header
     out[64..68].copy_from_slice(&frame_table_off.to_le_bytes());
     out[68..72].copy_from_slice(&icon_table_off.to_le_bytes());

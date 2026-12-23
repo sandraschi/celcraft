@@ -251,3 +251,125 @@ fn open_scene_loads_real_dwanko_run_and_renders_frames() {
         "expected rendered dwanko_run frame 1 to contain visible pixels, got {non_black}"
     );
 }
+
+#[test]
+#[ignore = "requires Tahoma2D tcomposer.exe installed locally"]
+#[allow(clippy::panic)]
+fn the_reference_opens_a_level_written_by_celcraft() {
+    let tahoma_dir = std::env::var_os("TAHOMA2D_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)\Tahoma2D"));
+    let tcomposer = tahoma_dir.join("tcomposer.exe");
+    assert!(
+        tcomposer.is_file(),
+        "tcomposer.exe not found at {}",
+        tcomposer.display()
+    );
+
+    let work_dir = oracle_dir().join("roundtrip");
+    let _ = std::fs::remove_dir_all(&work_dir);
+    std::fs::create_dir_all(&work_dir)
+        .unwrap_or_else(|e| panic!("failed to create {}: {e}", work_dir.display()));
+
+    // Build a 2-frame 64x48 painted cel level with a solid red box on frame 1
+    // and a solid blue box on frame 2.
+    let mut c1 = cel_tlv::TlvCanvas::new(64, 48);
+    let mut c2 = cel_tlv::TlvCanvas::new(64, 48);
+    for y in 12..36 {
+        for x in 16..48 {
+            let _ = c1.set_pixel(x, y, cel_tlv::PackedPixel::new(0, 1, 0));
+            let _ = c2.set_pixel(x, y, cel_tlv::PackedPixel::new(0, 2, 0));
+        }
+    }
+    let level = cel_tlv::ToonzLevel {
+        width: 64,
+        height: 48,
+        dpi_x: 72.0,
+        dpi_y: 72.0,
+        frames: vec![
+            cel_tlv::ToonzFrame {
+                id: cel_tlv::ToonzFrameId {
+                    number: 1,
+                    letter: None,
+                },
+                dpi_x: 72.0,
+                dpi_y: 72.0,
+                canvas: c1,
+            },
+            cel_tlv::ToonzFrame {
+                id: cel_tlv::ToonzFrameId {
+                    number: 2,
+                    letter: None,
+                },
+                dpi_x: 72.0,
+                dpi_y: 72.0,
+                canvas: c2,
+            },
+        ],
+    };
+    let tlv_bytes =
+        cel_tlv::write_level(&level).unwrap_or_else(|e| panic!("write_level failed: {e}"));
+    let tlv_path = work_dir.join("CelTest.tlv");
+    std::fs::write(&tlv_path, &tlv_bytes)
+        .unwrap_or_else(|e| panic!("failed to write {}: {e}", tlv_path.display()));
+
+    let mut pal = cel_core::Palette::new("CelTestPal");
+    let _ = pal.set_swatch(1, "Red", cel_tlv::ColorRgba::new(1.0, 0.0, 0.0, 1.0), None);
+    let _ = pal.set_swatch(2, "Blue", cel_tlv::ColorRgba::new(0.0, 0.0, 1.0, 1.0), None);
+    let tpl_path = work_dir.join("CelTest.tpl");
+    std::fs::write(&tpl_path, cel_core::write_tpl(&pal))
+        .unwrap_or_else(|e| panic!("failed to write {}: {e}", tpl_path.display()));
+
+    let tnz_path = work_dir.join("celcraft_roundtrip.tnz");
+    let tnz_xml = cel_core::export_tnz_toonz_v71(64, 48, 24.0, 72.0, "CelTest", "CelTest.tlv", 2);
+    std::fs::write(&tnz_path, &tnz_xml)
+        .unwrap_or_else(|e| panic!("failed to write {}: {e}", tnz_path.display()));
+
+    let out_png = work_dir.join("out.png");
+    let mut cmd = std::process::Command::new(&tcomposer);
+    cmd.current_dir(&work_dir)
+        .arg(&tnz_path)
+        .arg("-o")
+        .arg(&out_png);
+    let stuff = tahoma_dir.join("tahomastuff");
+    if stuff.is_dir() {
+        cmd.arg("-TAHOMA2DROOT").arg(&stuff);
+    }
+    let out = cmd
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run tcomposer: {e}"));
+    assert!(
+        out.status.success(),
+        "tcomposer failed ({}): stdout={} stderr={}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let f1 = work_dir.join("out.0001.png");
+    let f2 = work_dir.join("out.0002.png");
+    assert!(f1.is_file(), "missing rendered {}", f1.display());
+    assert!(f2.is_file(), "missing rendered {}", f2.display());
+
+    let img1 = image::open(&f1)
+        .unwrap_or_else(|e| panic!("open {} failed: {e}", f1.display()))
+        .to_rgba8();
+    let img2 = image::open(&f2)
+        .unwrap_or_else(|e| panic!("open {} failed: {e}", f2.display()))
+        .to_rgba8();
+    assert_eq!(img1.dimensions(), (64, 48));
+    assert_eq!(img2.dimensions(), (64, 48));
+
+    // Center pixel (32, 24): frame 1 must be pure red, frame 2 must be pure blue!
+    let p1 = img1.get_pixel(32, 24).0;
+    let p2 = img2.get_pixel(32, 24).0;
+    assert!(
+        p1[0] > 240 && p1[1] < 15 && p1[2] < 15 && p1[3] > 240,
+        "tcomposer frame 1 center pixel should be red, got {p1:?}"
+    );
+    assert!(
+        p2[0] < 15 && p2[1] < 15 && p2[2] > 240 && p2[3] > 240,
+        "tcomposer frame 2 center pixel should be blue, got {p2:?}"
+    );
+}

@@ -23,8 +23,8 @@ pub use open_scene::{open_scene, OpenSceneReport};
 pub use palette::{Palette, Swatch};
 pub use project::{CharacterMatte, Plate, Project, ProjectPreset, Shot};
 pub use tnz_import::{
-    export_project_to_tnz, export_tnz_v2, import_tnz_to_project, parse_tnz, resolve_tnz_path,
-    TnzScene,
+    export_project_to_tnz, export_tnz_toonz_v71, export_tnz_v2, import_tnz_to_project, parse_tnz,
+    resolve_tnz_path, TnzScene,
 };
 pub use tpl::{read_tpl, write_tpl};
 pub use xsheet::{CellExposure, Column, XSheet};

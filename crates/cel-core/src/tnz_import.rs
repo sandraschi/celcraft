@@ -20,6 +20,9 @@ pub struct TnzColumn {
     pub level_id: u32,
     /// Vector of (start_frame_1based, hold_duration)
     pub exposures: Vec<(u32, u32)>,
+    /// 1-based drawing number inside `level_id` for each entry in `exposures`.
+    #[serde(default)]
+    pub level_frames: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -100,6 +103,7 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
 
     let mut curr_col_level_id = 0;
     let mut curr_col_exposures: Vec<(u32, u32)> = Vec::new();
+    let mut curr_col_level_frames: Vec<u32> = Vec::new();
     let mut cell_buf = String::new();
 
     for line in contents.lines() {
@@ -117,6 +121,7 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
                         &cell_buf,
                         &mut curr_col_level_id,
                         &mut curr_col_exposures,
+                        &mut curr_col_level_frames,
                     );
                     cell_buf.clear();
                 }
@@ -254,11 +259,13 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
             in_column = true;
             curr_col_level_id = 0;
             curr_col_exposures.clear();
+            curr_col_level_frames.clear();
         } else if trimmed.starts_with("</column>") && in_column {
             in_column = false;
             columns.push(TnzColumn {
                 level_id: curr_col_level_id,
                 exposures: curr_col_exposures.clone(),
+                level_frames: curr_col_level_frames.clone(),
             });
         } else if in_column {
             if trimmed.starts_with("<levelId>") {
@@ -271,18 +278,21 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
                 let frame = extract_attr_u32(trimmed, "frame").unwrap_or(1);
                 let count = extract_attr_u32(trimmed, "count").unwrap_or(1);
                 curr_col_exposures.push((frame, count));
+                curr_col_level_frames.push(frame);
             }
         } else if trimmed.starts_with("<levelColumn ") {
             in_level_column = true;
             in_cells = false;
             curr_col_level_id = 0;
             curr_col_exposures.clear();
+            curr_col_level_frames.clear();
         } else if trimmed.starts_with("</levelColumn>") && in_level_column {
             in_level_column = false;
             in_cells = false;
             columns.push(TnzColumn {
                 level_id: curr_col_level_id,
                 exposures: curr_col_exposures.clone(),
+                level_frames: curr_col_level_frames.clone(),
             });
         } else if in_level_column {
             if trimmed.starts_with("<cells>") {
@@ -291,7 +301,12 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
                 in_cells = false;
             } else if in_cells && trimmed.starts_with("<cell>") {
                 if let Some(val) = extract_tag_value(trimmed, "cell") {
-                    parse_real_cell_entry(val, &mut curr_col_level_id, &mut curr_col_exposures);
+                    parse_real_cell_entry(
+                        val,
+                        &mut curr_col_level_id,
+                        &mut curr_col_exposures,
+                        &mut curr_col_level_frames,
+                    );
                 } else {
                     cell_buf.clear();
                     pending_tag = Some("cell");
@@ -321,7 +336,12 @@ pub fn parse_tnz(contents: &str) -> Result<TnzScene, String> {
 /// When `increment == 0`, this is a single hold exposure `(start_row + 1, count)`.
 /// When `increment > 0`, it expands into `count` consecutive 1-frame exposures
 /// starting at `start_row + 1`.
-fn parse_real_cell_entry(body: &str, col_level_id: &mut u32, exposures: &mut Vec<(u32, u32)>) {
+fn parse_real_cell_entry(
+    body: &str,
+    col_level_id: &mut u32,
+    exposures: &mut Vec<(u32, u32)>,
+    level_frames: &mut Vec<u32>,
+) {
     let Some(lvl_pos) = body.find("<level ") else {
         return;
     };
@@ -348,6 +368,14 @@ fn parse_real_cell_entry(body: &str, col_level_id: &mut u32, exposures: &mut Vec
 
     let suffix = after_lvl[tag_end + 2..].trim();
     let suffix_parts: Vec<&str> = suffix.split_whitespace().collect();
+    let first_drawing = suffix_parts
+        .first()
+        .and_then(|tok| {
+            let digits: String = tok.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u32>().ok()
+        })
+        .unwrap_or(1)
+        .max(1);
     let increment = suffix_parts
         .get(1)
         .and_then(|s| s.parse::<u32>().ok())
@@ -356,9 +384,11 @@ fn parse_real_cell_entry(body: &str, col_level_id: &mut u32, exposures: &mut Vec
     let start_frame_1 = start_row_0.saturating_add(1);
     if increment == 0 {
         exposures.push((start_frame_1, count.max(1)));
+        level_frames.push(first_drawing);
     } else {
         for step in 0..count {
             exposures.push((start_frame_1.saturating_add(step), 1));
+            level_frames.push(first_drawing.saturating_add(step.saturating_mul(increment)));
         }
     }
 }
@@ -424,6 +454,296 @@ pub fn export_tnz_v2(scene: &TnzScene) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Write a standard v71.0 `.tnz` scene document referencing a single painted `.tlv`
+/// level (`$scenefolder\\<level_rel_path>`) so the reference `tcomposer` opens and
+/// renders it directly.
+pub fn export_tnz_toonz_v71(
+    width: u32,
+    height: u32,
+    fps: f32,
+    dpi: f64,
+    level_name: &str,
+    level_rel_path: &str,
+    frame_count: u32,
+) -> String {
+    let cam_w_in = f64::from(width) / dpi.max(1.0);
+    let cam_h_in = f64::from(height) / dpi.max(1.0);
+    let rel_escaped = level_rel_path.replace('/', "\\\\");
+    let fc = frame_count.max(1);
+    format!(
+        r#"<tnz framecount="{fc}" version="71.0">
+  <generator>
+    "CelCraft 2.6"
+  </generator>
+  <properties>
+    <cameras>
+      <camera>
+        <cameraSize>
+          {cam_w_in:.6} {cam_h_in:.6} 
+        </cameraSize>
+        <cameraRes>
+          {width} {height} 
+        </cameraRes>
+        <cameraXPrevalence>
+          1 
+        </cameraXPrevalence>
+        <interestRect>
+          0 0 -1 -1 
+        </interestRect>
+      </camera>
+    </cameras>
+    <outputs>
+      <output name="main">
+        <range>
+          0 -1 
+        </range>
+        <step>
+          1 
+        </step>
+        <shrink>
+          1 
+        </shrink>
+        <fps>
+          {fps:.0} 
+        </fps>
+        <path>
+          "+outputs\\.png"
+        </path>
+        <bpp>
+          32 
+        </bpp>
+      </output>
+    </outputs>
+  </properties>
+  <levelSet>
+    <levels>
+      <level id='1'>
+        {level_name} 
+        <info dpix="{dpi:.6}" dpiy="{dpi:.6}"/>
+        <path>
+          "$scenefolder\\{rel_escaped}"
+        </path>
+      </level>
+    </levels>
+    <folder name="Cast" type="default">
+      <levels>
+        <level id='1'/>
+      </levels>
+    </folder>
+  </levelSet>
+  <xsheet>
+    <columns>
+      <levelColumn id='2'>
+        <status>
+          0 
+        </status>
+        <cells>
+          <cell>
+            0 {fc} <level id='1'/>0001 1 
+          </cell>
+        </cells>
+        <fx>
+          <Toonz_columnFx id='3'>
+            <params>
+            </params>
+            <ports>
+            </ports>
+            <dagNodePos>
+              25005 25005 
+            </dagNodePos>
+            <numberId>
+              0 
+            </numberId>
+            <name>
+              LevelColumn 
+            </name>
+            <fxId>
+              "" 
+            </fxId>
+            <opened>
+              0 
+            </opened>
+          </Toonz_columnFx>
+        </fx>
+      </levelColumn>
+    </columns>
+    <pegbars>
+      <pegbar activeboth="yes" id="Camera1">
+        <parent handle="B" id="None" parentHandle="B">
+        </parent>
+        <isOpened>
+          0 
+        </isOpened>
+        <center>
+          0 0 0 0 
+        </center>
+        <status>
+          0 
+        </status>
+        <sx>
+          <default>
+            1 
+          </default>
+        </sx>
+        <sy>
+          <default>
+            1 
+          </default>
+        </sy>
+        <sc>
+          <default>
+            1 
+          </default>
+        </sc>
+        <nodePos>
+          24500 25550 
+        </nodePos>
+        <camera>
+          <cameraSize>
+            {cam_w_in:.6} {cam_h_in:.6} 
+          </cameraSize>
+          <cameraRes>
+            {width} {height} 
+          </cameraRes>
+          <cameraXPrevalence>
+            1 
+          </cameraXPrevalence>
+          <interestRect>
+            0 0 -1 -1 
+          </interestRect>
+        </camera>
+      </pegbar>
+      <pegbar id="Table">
+        <parent handle="B" id="None" parentHandle="B">
+        </parent>
+        <isOpened>
+          0 
+        </isOpened>
+        <center>
+          0 0 0 0 
+        </center>
+        <status>
+          0 
+        </status>
+        <sx>
+          <default>
+            1 
+          </default>
+        </sx>
+        <sy>
+          <default>
+            1 
+          </default>
+        </sy>
+        <sc>
+          <default>
+            1 
+          </default>
+        </sc>
+        <nodePos>
+          24500 25500 
+        </nodePos>
+      </pegbar>
+      <pegbar id="Col1">
+        <parent handle="B" id="Table" parentHandle="B">
+        </parent>
+        <isOpened>
+          0 
+        </isOpened>
+        <center>
+          0 0 0 0 
+        </center>
+        <status>
+          0 
+        </status>
+        <sx>
+          <default>
+            1 
+          </default>
+        </sx>
+        <sy>
+          <default>
+            1 
+          </default>
+        </sy>
+        <sc>
+          <default>
+            1 
+          </default>
+        </sc>
+        <nodePos>
+          24600 25500 
+        </nodePos>
+      </pegbar>
+      <grid_dimension>
+        1 
+      </grid_dimension>
+    </pegbars>
+    <fxnodes>
+      <terminal>
+        <fxnode>
+          <Toonz_columnFx id='3'/>
+        </fxnode>
+      </terminal>
+      <xsheet>
+        <Toonz_xsheetFx id='4'>
+          <params>
+          </params>
+          <ports>
+          </ports>
+          <dagNodePos>
+            25120 25000 
+          </dagNodePos>
+          <numberId>
+            0 
+          </numberId>
+          <name>
+            Xsheet 
+          </name>
+          <fxId>
+            "" 
+          </fxId>
+          <opened>
+            0 
+          </opened>
+        </Toonz_xsheetFx>
+      </xsheet>
+      <output>
+        <Toonz_outputFx id='5'>
+          <params>
+          </params>
+          <ports>
+            <source>
+              <Toonz_xsheetFx id='4'/>
+            </source>
+          </ports>
+          <dagNodePos>
+            25240 25000 
+          </dagNodePos>
+          <numberId>
+            0 
+          </numberId>
+          <name>
+            OutputFx 
+          </name>
+          <fxId>
+            "" 
+          </fxId>
+          <opened>
+            0 
+          </opened>
+        </Toonz_outputFx>
+      </output>
+      <grid_dimension>
+        1 
+      </grid_dimension>
+    </fxnodes>
+  </xsheet>
+</tnz>
+"#
+    )
 }
 
 /// Converts a parsed `TnzScene` into a CelCraft `Project` AST.
