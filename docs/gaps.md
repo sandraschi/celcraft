@@ -43,7 +43,7 @@ What a user coming from a traditional ink-and-paint package would miss, and what
 
 | Area | Status | Detail |
 |---|---|---|
-| `.tnz` / `.tlv` interop | partial | Scene XML import/export and level import/export for the subset CelCraft models. Not tested against a corpus of real studio files. |
+| `.tnz` / `.tlv` interop | partial | Clean-room `TLV14B1a` (LZO1X) reader/writer, `.tpl` palette reader/writer, `.tnz` v71.0 scene parser/exporter, and `OpenScene` end-to-end loader. Verified against real `opentoonz_sample` files (all 24 frames across 4 `.tlv` files decode cleanly; `dwanko_run.tnz` opens and renders; Tahoma2D `tcomposer.exe` opens and renders a CelCraft-written `.tlv` + `.tpl` + `.tnz` scene). `.pli` vector columns are skipped with warnings; full pixel-level camera/FX parity with reference renders is still open. |
 | Plates | partial | Reduced to 1280 px on import because the plate is stored inside the project file. |
 | Render | partial | PNG sequence, EXR, ProRes 4444 through FFmpeg, MP4/GIF preview. No render queue UI, no alpha-only pass. |
 | Undo | partial | Whole-project snapshots, 20 deep. |

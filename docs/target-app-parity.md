@@ -24,7 +24,7 @@ This is a stub. It lists what parity means and where CelCraft stands today; it i
 
 ## 3. Data parity
 
-- `.tnz` scene import and export, `.tlv` level import and export, for the subset of the formats CelCraft models. Round-trip is unit-tested on hand-written fixtures only.
+- `.tnz` v71.0 scene import/export (`parse_tnz`, `export_tnz_v2`, `export_tnz_toonz_v71`), `.tlv` (`TLV14B1a` LZO1X + legacy `TLV\x01`) level import/export, `.tpl` palette import/export, and `OpenScene { path }` end-to-end loader. Verified via ignored black-box oracle tests (`crates/cel-core/tests/oracle.rs`) against real `opentoonz_sample` files (all 24 frames across 4 `.tlv` levels decode; `dwanko_run.tnz` opens and composites; Tahoma2D `tcomposer.exe` opens and renders a CelCraft-written `.tlv` + `.tpl` + `.tnz` round-trip scene). `.pli` vector levels are skipped with structured warnings.
 - `.gpl` palette import and export.
 
 ## 4. Non-goals

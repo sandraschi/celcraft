@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Plan 01 Steps 6-9 (Tahoma2D `tcomposer.exe` bidirectional `.tlv` / `.tpl` / `.tnz` round-trip):**
+  - Added `level_frames: Vec<u32>` on `TnzColumn` (`crates/cel-core/src/tnz_import.rs`) and wired `crates/cel-core/src/open_scene.rs` to map each `.tnz` `<cell>` exposure to its exact 1-based drawing index.
+  - Added `export_tnz_toonz_v71` (`crates/cel-core/src/tnz_import.rs`, re-exported from `cel-core`) emitting v71.0 `.tnz` scenes with `<pegbars>` (`Camera1` `activeboth="yes"`, `Table`, `Col1`) and `<fxnodes>` (`Toonz_columnFx` -> `Toonz_xsheetFx` -> `Toonz_outputFx`) accepted directly by Tahoma2D `tcomposer.exe`.
+  - Upgraded `crates/cel-tlv/src/toonz_tlv.rs` `write_level` / `lzo1x_encode_literals` to emit Table 2 (thumbnail offset table) and LZO1X M3 (`dist = 4`) back-references for repeated 4-byte pixels so `comp_size < raw_size`.
+  - Added ignored oracle test `the_reference_opens_a_level_written_by_celcraft` in `crates/cel-core/tests/oracle.rs`: writes a 2-frame `64x48` `TLV14B1a` level + `.tpl` palette + v71.0 `.tnz` scene, runs Tahoma2D `tcomposer.exe`, and verifies exact red (frame 1) and blue (frame 2) rendered output pixels.
+  - Updated `docs/gaps.md`, `docs/target-app-parity.md`, and `docs/plans/01-file-interop.md` with the verified round-trip findings.
 - **Plan 01 Step 5 (`OpenScene { path }` end-to-end `.tnz` scene loader):**
   - Added `crates/cel-core/src/open_scene.rs` (`open_scene`, `OpenSceneReport`) opening real `.tnz` scenes on disk, resolving project-relative level paths (`$scenefolder`, `+drawings`, `+inputs`, `+extras`), decoding `TLV14B1a` (and legacy `TLV\x01`) character levels alongside sibling `.tpl` palettes, importing full-colour image plates (`.tif`, `.png`, `.jpg`, `.bmp`, `.webp`) as depth-sorted `SceneLayer`s, and skipping `.pli` vector levels with structured warnings instead of failing.
   - Wired `Command::OpenScene { path }` in `cel-core::dispatch`, `cel-mcp open-scene --path <scene.tnz> --json` CLI subcommand, and `cel_open_scene` MCP tool (MCP surface is now 77 tools).
