@@ -140,6 +140,8 @@ pub enum Command {
     },
     /// Import an OpenToonz .tnz scene file directly into the project AST.
     ImportTnz { tnz_content: String },
+    /// Open a `.tnz` scene file on disk along with its `.tlv` levels, `.tpl` palettes, and image plates.
+    OpenScene { path: String },
     /// Export the active project as an OpenToonz .tnz scene file.
     ExportTnz,
     /// Decode and import an OpenToonz binary .tlv level into the project.
@@ -1003,6 +1005,29 @@ pub async fn dispatch(cmd: Command) -> Value {
             }
             Err(e) => json!({ "error": e }),
         },
+        Command::OpenScene { path } => {
+            match crate::open_scene::open_scene(std::path::Path::new(&path)) {
+                Ok((proj, report)) => {
+                    let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
+                    *lock = Some(proj);
+                    json!({
+                        "status": "ok",
+                        "path": path,
+                        "scene_name": report.scene_name,
+                        "width": report.width,
+                        "height": report.height,
+                        "fps": report.fps,
+                        "total_frames": report.total_frames,
+                        "tlv_levels_loaded": report.tlv_levels_loaded,
+                        "tlv_drawings_loaded": report.tlv_drawings_loaded,
+                        "plate_layers_loaded": report.plate_layers_loaded,
+                        "palettes_loaded": report.palettes_loaded,
+                        "warnings": report.warnings
+                    })
+                }
+                Err(e) => json!({ "error": e }),
+            }
+        }
         Command::ExportTnz => with_project(|proj| {
             let tnz = export_project_to_tnz(proj);
             json!({

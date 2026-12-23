@@ -202,3 +202,52 @@ fn every_sample_tlv_decodes_all_frames_cleanly() {
         "frame 1 should be upright (top-down): eye_avg={eye_avg:.1} must be < clothes_avg={clothes_avg:.1}"
     );
 }
+
+#[test]
+#[ignore = "requires local opentoonz_sample files under CELCRAFT_ORACLE_DIR (default demo-output/oracle)"]
+#[allow(clippy::panic)]
+fn open_scene_loads_real_dwanko_run_and_renders_frames() {
+    let tnz = oracle_dir().join("samples").join("dwanko_run.tnz");
+    let (proj, report) = cel_core::open_scene(&tnz)
+        .unwrap_or_else(|e| panic!("open_scene failed on {}: {e}", tnz.display()));
+
+    assert_eq!(report.width, 1920);
+    assert_eq!(report.height, 1080);
+    assert!((report.fps - 24.0).abs() < 1e-4);
+    assert_eq!(report.tlv_levels_loaded, 1, "expected A_painted.tlv loaded");
+    assert_eq!(
+        report.tlv_drawings_loaded, 6,
+        "expected 6 drawings from A_painted.tlv"
+    );
+    assert_eq!(
+        report.palettes_loaded, 1,
+        "expected sibling A_painted.tpl loaded"
+    );
+    assert_eq!(
+        report.plate_layers_loaded, 7,
+        "expected 7 BG/*.tif plate layers"
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .filter(|w| w.contains(".pli"))
+            .count()
+            >= 2,
+        "expected 2 .pli vector level warnings, got {:?}",
+        report.warnings
+    );
+
+    let rgba = cel_core::scene::compose_delivery_rgba(&proj, 1, 640, 360);
+    assert_eq!(rgba.len(), 640 * 360 * 4);
+    let non_black = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0)
+        .count();
+    assert!(
+        non_black > 50_000,
+        "expected rendered dwanko_run frame 1 to contain visible pixels, got {non_black}"
+    );
+}

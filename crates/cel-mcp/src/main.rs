@@ -256,6 +256,13 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Open a .tnz scene file on disk along with its .tlv levels, .tpl palettes, and image plates
+    OpenScene {
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Export the current project as an OpenToonz .tnz scene file
     ExportTnz {
         #[arg(long)]
@@ -1233,6 +1240,10 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
             let res = rt().block_on(dispatch(Command::ImportTnz {
                 tnz_content: tnz_text,
             }));
+            print_output(&res, json);
+        }
+        Cmd::OpenScene { path, json } => {
+            let res = rt().block_on(dispatch(Command::OpenScene { path }));
             print_output(&res, json);
         }
         Cmd::ExportTnz { json } => {

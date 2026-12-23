@@ -405,6 +405,16 @@ fn tools() -> &'static [Tool] {
             }),
         },
         Tool {
+            name: "cel_open_scene",
+            description: "Open a .tnz scene file on disk along with its .tlv levels, sibling .tpl palettes, and background image plates.",
+            schema: || obj(json!({
+                "path": { "type": "string", "description": "Path to the .tnz scene file on disk" }
+            }), &["path"]),
+            build: |a| Ok(Command::OpenScene {
+                path: req_str(a, "path")?,
+            }),
+        },
+        Tool {
             name: "cel_export_tnz",
             description: "Export the active project as an OpenToonz .tnz scene file.",
             schema: || obj(json!({}), &[]),
