@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Plan 01 Step 5 (`OpenScene { path }` end-to-end `.tnz` scene loader):**
+  - Added `crates/cel-core/src/open_scene.rs` (`open_scene`, `OpenSceneReport`) opening real `.tnz` scenes on disk, resolving project-relative level paths (`$scenefolder`, `+drawings`, `+inputs`, `+extras`), decoding `TLV14B1a` (and legacy `TLV\x01`) character levels alongside sibling `.tpl` palettes, importing full-colour image plates (`.tif`, `.png`, `.jpg`, `.bmp`, `.webp`) as depth-sorted `SceneLayer`s, and skipping `.pli` vector levels with structured warnings instead of failing.
+  - Wired `Command::OpenScene { path }` in `cel-core::dispatch`, `cel-mcp open-scene --path <scene.tnz> --json` CLI subcommand, and `cel_open_scene` MCP tool (MCP surface is now 77 tools).
+  - Verified with `open_scene_loads_synthetic_tnz_tlv_tpl_and_skips_pli_with_warning` and ignored real-sample oracle test `open_scene_loads_real_dwanko_run_and_renders_frames` (`dwanko_run.tnz` -> 1 `.tlv` level / 6 drawings, 1 `.tpl` palette, 7 `BG/*.tif` plate layers, 2 `.pli` warnings, composited frame rendered).
 - **Plan 01 Step 2 (clean-room `TLV14B1a` level reader/writer + pure-Rust LZO1X decoder):**
   - Added `crates/cel-tlv/src/toonz_tlv.rs` (`read_level`, `write_level`, `lzo1x_decompress`, `lzo1x_encode_literals`, `#![forbid(unsafe_code)]`, zero external dependencies) implementing the `TLV14B1a` 72-byte header, 13-byte frame offset table with letter suffixes (`12a`), 36-byte frame header + DPI, 12-byte raster sub-header, LZO1X decompression, inverted tone polarity (`255 - tlv_tone`), and bottom-to-top Y-up row flipping into CelCraft `TlvCanvas`.
   - Added 4 unit tests in `cel-tlv` (`rejects_a_file_with_an_unknown_magic`, `reads_frame_table_of_a_two_frame_level`, `ink_paint_and_tone_survive_decode`, `lzo1x_decompresses_literal_and_backref_matches`) and real-sample ignored oracle test `every_sample_tlv_decodes_all_frames_cleanly` in `crates/cel-core/tests/oracle.rs` (verified on all 24 frames across `A_painted.tlv`, `A_erased.tlv`, `A_colormodel.tlv`, and `tga/A_converted.tlv`).

@@ -32,7 +32,7 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 | Area | State |
 | :--- | :--- |
 | Rust engine (ink/paint raster, hard + soft round brush, tapered Bezier ink, auto cel-shadow, eraser/picker, region transform, keyframe inbetweening, autogap fill, Sauvola binarize, peg warp, CPU/GPU normal maps, wgpu post-FX, procedural atmospheric particles, optical flow, LPC lip-sync, `.tlv`/`.tnz`/`.gpl`/sprite-sheet/storyboard interop, multi-layer Z-stack, keyframed camera & batch multi-shot render) | **Implemented**, unit-tested (117 workspace tests on 2026-12-01), zero unsafe |
-| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (76 tools) | **Implemented**; commands run engine code and return JSON |
+| CLI (`cel-mcp <cmd> --json`) and MCP stdio server (77 tools) | **Implemented**; commands run engine code and return JSON |
 | `render-animation` | **Implemented**: writes PNG frames at project resolution, assembles MP4/GIF with ffmpeg, muxes project dialogue WAV into `animation_dialogue.mp4` |
 | Audio & master delivery | **Implemented (Tier 7 + Tier 10):** CPAL playback (worker thread) with timeline seek/scrub (`SeekAudio`), WAV waveform peaks, WAV-to-X-sheet lip-sync, OpenEXR 16F write, ProRes 4444 FFmpeg stream, BLAKE3 canvas index. |
 | `render-frame` | **Partial (metadata only).** Computes the DAG and returns JSON; writes no pixels (the result says `metadata_only`). Use `export-exr` / `render-animation` for pixels. |
@@ -118,7 +118,7 @@ crates/
 |-- cel-render/     # L1: CPU DAG, normal maps, EXR, ProRes, Dx12 over-blend and parallax
 |-- cel-core/       # L1: Document AST, palette, X-sheet, animation renderer, Command::dispatch
 |-- cel-cutout/     # L1: foreground-v1 mask, ISNet ONNX, and ToonOut ONNX when the weights are cached
-|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (76 tools)
+|-- cel-mcp/        # L2: CLI (clap + --json) + MCP stdio server (77 tools)
 |-- cel-ink/        # Windows Ink shim: WM_POINTER pen pressure (the only unsafe crate)
 `-- cel-ui/         # L3: egui workstation: paint, timeline, save/open, render
 installer/
