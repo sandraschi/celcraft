@@ -5,6 +5,16 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2.7.0 - 2026-12-24
+
+Changes since v2.6.0 (commit subjects, newest first):
+
+- feat(cel-tlv,cel-core): Plan 01 Tahoma2D round-trip TLV14B1a LZO1X writer and v71 .tnz export
+- feat(cel-core,cel-mcp): Plan 01 Step 5 OpenScene .tnz/.tlv/.tpl/plate loader, CLI, MCP tool, and real-scene oracle test
+- feat(cel-ui): fold the less used controls and give the stage the room
+- feat(cel-tlv): Plan 01 Step 2 clean-room TLV14B1a reader/writer and pure-Rust LZO1X decoder
+- fix(mcp): negotiate protocolVersion on initialize instead of hardcoding 2026-07-28
+
 ## [Unreleased]
 ### Added
 - **Plan 01 Steps 6-9 (Tahoma2D `tcomposer.exe` bidirectional `.tlv` / `.tpl` / `.tnz` round-trip):**

@@ -1,3 +1,25 @@
+# CelCraft v2.7.0
+
+Changes since v2.6.0:
+
+- feat(cel-tlv,cel-core): Plan 01 Tahoma2D round-trip TLV14B1a LZO1X writer and v71 .tnz export
+- feat(cel-core,cel-mcp): Plan 01 Step 5 OpenScene .tnz/.tlv/.tpl/plate loader, CLI, MCP tool, and real-scene oracle test
+- feat(cel-ui): fold the less used controls and give the stage the room
+- feat(cel-tlv): Plan 01 Step 2 clean-room TLV14B1a reader/writer and pure-Rust LZO1X decoder
+- fix(mcp): negotiate protocolVersion on initialize instead of hardcoding 2026-07-28
+
+## Install
+
+Download the per-user `celcraft-2.7.0-setup.exe` (no admin rights, adds a
+Start Menu entry and an uninstaller) or the plain `.exe` files below.
+`SHA256SUMS.txt` lists the checksums. The owner's manual is attached as PDF
+(print, A5) and EPUB (phone, tablet, e-reader). The exes are unsigned:
+Windows SmartScreen may ask, choose "More info" then "Run anyway".
+
+---
+
+_Previous release notes, kept for reference (full history in CHANGELOG.md):_
+
 # CelCraft v2.6.0
 
 Changes since v2.5.0:
