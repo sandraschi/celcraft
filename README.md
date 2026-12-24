@@ -19,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-craft.ps1
 
 Installs the Windows app and the CLI (Start Menu shortcut, CLI on the user PATH). `-RegisterClients` also registers the MCP exe with the IDEs that are installed. `-Clients cursor,claude-desktop` limits that list. `-Mcpb` installs the Claude Desktop extension bundle.
 
-**Version 2.3.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
+**Version 2.7.0** | Digital ink-and-paint and classical animation workstation in pure, safe Rust.
 
 Designed as a modern, clean-room replacement for OpenToonz and the legacy a well-known Japanese feature studio / Toonz Harlequin toolchain.
 
@@ -44,7 +44,7 @@ This repo is explicit about the gap between the engine and the desktop UI (`Impl
 
 ### See a real animation now
 
-Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 1280x720 background plate, an ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. Meadow Kite is a two-second loop (24 drawings): a girl in a straw hat, seen from behind, flies an ornate kite (sunburst medallion, studded border, finials, streamers, a bowed tail) that climbs on a gust, stalls, drops and is hauled back up. Her raised arm follows the line, and her hair, skirt and ribbons move in the same wind. She is a second cel level in her own column, in front of the kite. The screenshots below were taken before she was added. Neon Alley Cat and Cockpit Target Lock are one-second loops (12 drawings). In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
+Three demos are bundled inside the binaries: `meadow-kite`, `alley-cat` and `cockpit-lock`. Each is a full project: a painted 1280x720 background plate, an ink-and-paint cel held on twos on its own layer, camera keyframes, post-FX and particles. Meadow Kite is a two-second loop (24 drawings): a girl in a straw hat, seen from behind, flies an ornate kite (sunburst medallion, studded border, finials, streamers, a bowed tail) that climbs on a gust, stalls, drops and is hauled back up. Her raised arm follows the line, and her hair, skirt and ribbons move in the same wind. She is a second cel level in her own column, in front of the kite. Neon Alley Cat and Cockpit Target Lock are one-second loops (12 drawings). In the app they are on the Demos tab. From the shell (`ffmpeg` on `PATH` for the MP4/GIF):
 
 ```powershell
 just demos       # all three -> demo-output/demos/<name>/frame_*.png + animation.mp4 + animation.gif
