@@ -291,6 +291,113 @@ impl Project {
         self.level_mut(level_id)
             .and_then(|lvl| lvl.drawing_mut(frame))
     }
+
+    /// Read the cel canvas for `(column, frame)` from `self.levels`, falling back
+    /// to legacy `self.canvases` when the level cast does not yet hold that drawing.
+    pub fn cel_for_column(&self, column: &str, frame: u32) -> Option<&TlvCanvas> {
+        let (level_id, frame_id) = scene::cel_ref_for_column(self, column, frame);
+        if let Some(canvas) = self.level(&level_id).and_then(|lvl| lvl.cel(frame_id)) {
+            return Some(canvas);
+        }
+        let legacy_key = scene::cel_key_for_column(self, column, frame);
+        self.canvases.get(&legacy_key)
+    }
+
+    /// Read the active shot character column's cel canvas for `frame`.
+    pub fn cel(&self, frame: u32) -> Option<&TlvCanvas> {
+        let col = scene::active_shot(self)
+            .map(|s| s.character_column.as_str())
+            .unwrap_or("Col_A");
+        self.cel_for_column(col, frame)
+    }
+
+    /// Return a mutable reference to the cel canvas for `(column, frame)` inside `self.levels`,
+    /// creating the level and drawing if absent (seeding from legacy `self.canvases` if present).
+    pub fn cel_for_column_mut(&mut self, column: &str, frame: u32) -> Option<&mut TlvCanvas> {
+        let (level_id, frame_id) = scene::cel_ref_for_column(self, column, frame);
+        let default_w = self.width.max(1);
+        let default_h = self.height.max(1);
+        let seed_legacy = if self
+            .level(&level_id)
+            .and_then(|lvl| lvl.cel(frame_id))
+            .is_none()
+        {
+            let legacy_key = scene::cel_key_for_column(self, column, frame);
+            self.canvases.get(&legacy_key).cloned()
+        } else {
+            None
+        };
+
+        let level_idx = if let Some(idx) = self.levels.iter().position(|lvl| lvl.id == level_id) {
+            idx
+        } else {
+            let (w, h) = seed_legacy
+                .as_ref()
+                .map(|c| (c.width(), c.height()))
+                .unwrap_or((default_w, default_h));
+            self.levels
+                .push(Level::new_cel(level_id, column.to_string(), w, h));
+            self.levels.len().saturating_sub(1)
+        };
+
+        let lvl = self.levels.get_mut(level_idx)?;
+        match lvl.drawings.entry(frame_id) {
+            std::collections::btree_map::Entry::Occupied(mut occ) => {
+                if !matches!(occ.get(), Drawing::Cel(_)) {
+                    let canvas =
+                        seed_legacy.unwrap_or_else(|| TlvCanvas::new(default_w, default_h));
+                    occ.insert(Drawing::Cel(canvas));
+                }
+                match occ.into_mut() {
+                    Drawing::Cel(canvas) => Some(canvas),
+                    Drawing::Image(_) => None,
+                }
+            }
+            std::collections::btree_map::Entry::Vacant(vac) => {
+                let canvas = seed_legacy.unwrap_or_else(|| TlvCanvas::new(default_w, default_h));
+                match vac.insert(Drawing::Cel(canvas)) {
+                    Drawing::Cel(canvas) => Some(canvas),
+                    Drawing::Image(_) => None,
+                }
+            }
+        }
+    }
+
+    /// Return a mutable reference to the active shot character column's cel canvas for `frame`.
+    pub fn cel_mut(&mut self, frame: u32) -> Option<&mut TlvCanvas> {
+        let col = scene::active_shot(self)
+            .map(|s| s.character_column.clone())
+            .unwrap_or_else(|| "Col_A".into());
+        self.cel_for_column_mut(&col, frame)
+    }
+
+    /// Insert or replace a cel canvas for `(column, frame)` in `self.levels`.
+    pub fn insert_cel_for_column(&mut self, column: &str, frame: u32, canvas: TlvCanvas) {
+        let (level_id, frame_id) = scene::cel_ref_for_column(self, column, frame);
+        let (w, h) = (canvas.width(), canvas.height());
+        if let Some(lvl) = self.level_mut(&level_id) {
+            lvl.insert_cel(frame_id, canvas);
+        } else {
+            let mut lvl = Level::new_cel(level_id, column.to_string(), w, h);
+            lvl.insert_cel(frame_id, canvas);
+            self.levels.push(lvl);
+        }
+    }
+
+    /// True if the project holds at least one drawing in `self.levels` or legacy `self.canvases`.
+    pub fn has_any_drawings(&self) -> bool {
+        self.levels.iter().any(|lvl| !lvl.drawings.is_empty()) || !self.canvases.is_empty()
+    }
+
+    /// Count of drawings in the project (`self.levels` if populated, else legacy `self.canvases`).
+    pub fn total_drawing_count(&self) -> usize {
+        let level_count: usize = self.levels.iter().map(|lvl| lvl.drawings.len()).sum();
+        if level_count > 0 {
+            level_count
+        } else {
+            self.canvases.len()
+        }
+    }
 }
 
 /// Migrate a pre-level project's flat `canvases` map (`paint_<n>` and `<level_id>_<n>`)

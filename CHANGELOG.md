@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Plan 02 Step 3 (core engine migrated to `Project::levels`):**
+  - Added `scene::cel_ref_for_column` / `scene::cel_ref` (`(LevelId, FrameId)`) and level-first `Project::cel_for_column*`, `Project::cel*`, `Project::insert_cel_for_column`, `Project::has_any_drawings`, and `Project::total_drawing_count` helpers (with automatic fallback to legacy `Project::canvases`).
+  - Migrated `scene.rs`, `dispatch.rs`, `tween.rs`, `storyboard.rs`, and `open_scene.rs` to read and write drawings directly through `Project::levels` (preserving real `.tlv` DPI, dimensions, `source_path`, and letter-suffix `FrameId`s in `OpenScene`).
 - **Plan 02 Steps 1-2 (`cel-core/src/level.rs` scene cast level model and legacy migration):**
   - Added `crates/cel-core/src/level.rs` (`FrameId` with letter-suffix ordering and string-keyed JSON serde, `Level`, `LevelKind`, `ColumnKind`, `PaletteRef`, `Drawing`, `migrate_legacy_canvases_to_levels`, `Project::level*` / `Project::drawing*` helpers).
   - Added `Project::levels` (`#[serde(default)]`) and typed `Column` fields (`kind`, `visible`, `locked`, `opacity`, `color_filter`, `parent` with serde defaults), bumped `CURRENT_FILE_FORMAT` to `3`, and wired legacy `canvases` -> `levels` migration in `scene::ensure_shot` (called by `OpenProject`, `SaveProject`, and `LoadProjectJson`) while keeping `canvases` intact for backward compatibility during Step 3.

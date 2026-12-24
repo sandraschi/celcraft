@@ -1255,7 +1255,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 Ok(mut proj) => {
                     scene::ensure_shot(&mut proj);
                     let name = proj.name.clone();
-                    let frames = proj.canvases.len();
+                    let frames = proj.total_drawing_count();
                     let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
                     *lock = Some(proj);
                     json!({ "status": "ok", "project_name": name, "canvases": frames })
@@ -1272,7 +1272,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                         "path": path,
                         "format": p.file_format,
                         "project_name": p.name,
-                        "canvases": p.canvases.len(),
+                        "canvases": p.total_drawing_count(),
                         "has_plate": p.plate.is_some(),
                         "has_matte": p.matte.is_some()
                     }),
@@ -1286,7 +1286,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 Ok(mut proj) => {
                     scene::ensure_shot(&mut proj);
                     let name = proj.name.clone();
-                    let frames = proj.canvases.len();
+                    let frames = proj.total_drawing_count();
                     let has_plate = proj.plate.is_some();
                     let has_matte = proj.matte.is_some();
                     let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
@@ -1316,10 +1316,9 @@ pub async fn dispatch(cmd: Command) -> Value {
         } => with_project(|p| {
             let (w, h) = (p.width, p.height);
             let key = scene::cel_key(p, frame);
-            let canvas = p
-                .canvases
-                .entry(key.clone())
-                .or_insert_with(|| TlvCanvas::new(w, h));
+            let Some(canvas) = p.cel_mut(frame) else {
+                return json!({ "status": "error", "error": "cel not available" });
+            };
             canvas.draw_brush_line(
                 x0,
                 y0,
@@ -1356,10 +1355,9 @@ pub async fn dispatch(cmd: Command) -> Value {
         } => with_project(|p| {
             let (w, h) = (p.width, p.height);
             let key = scene::cel_key(p, frame);
-            let canvas = p
-                .canvases
-                .entry(key.clone())
-                .or_insert_with(|| TlvCanvas::new(w, h));
+            let Some(canvas) = p.cel_mut(frame) else {
+                return json!({ "status": "error", "error": "cel not available" });
+            };
             let dabs = canvas.draw_soft_brush_line(
                 x0,
                 y0,
@@ -1408,15 +1406,38 @@ pub async fn dispatch(cmd: Command) -> Value {
                 }
             }
 
+            let char_col = scene::active_shot(p)
+                .map(|s| s.character_column.as_str())
+                .unwrap_or("Col_A");
+            let char_lvl_id = p
+                .xsheet
+                .find_column(char_col)
+                .map(|c| c.level_id.as_str())
+                .filter(|id| !id.is_empty())
+                .unwrap_or("level_a");
             let mut frame_pairs: Vec<(u32, &TlvCanvas)> = p
-                .canvases
-                .iter()
-                .filter_map(|(k, c)| {
-                    k.strip_prefix("paint_")
-                        .and_then(|s| s.parse::<u32>().ok())
-                        .map(|fid| (fid, c))
+                .level(char_lvl_id)
+                .map(|lvl| {
+                    lvl.drawings
+                        .iter()
+                        .filter_map(|(fid, d)| match d {
+                            crate::level::Drawing::Cel(c) => Some((fid.number, c)),
+                            crate::level::Drawing::Image(_) => None,
+                        })
+                        .collect()
                 })
-                .collect();
+                .unwrap_or_default();
+            if frame_pairs.is_empty() {
+                frame_pairs = p
+                    .canvases
+                    .iter()
+                    .filter_map(|(k, c)| {
+                        k.strip_prefix("paint_")
+                            .and_then(|s| s.parse::<u32>().ok())
+                            .map(|fid| (fid, c))
+                    })
+                    .collect();
+            }
             frame_pairs.sort_by_key(|(fid, _)| *fid);
             if frame_pairs.is_empty() {
                 return json!({
@@ -1483,10 +1504,23 @@ pub async fn dispatch(cmd: Command) -> Value {
                         p.xsheet.ensure_column(&col, "level_a");
                     }
                     for (fid, canvas) in tlv_file.frames {
-                        let key = format!("{prefix}_{fid}");
-                        p.canvases.insert(key, canvas);
                         if prefix == "paint" {
                             p.xsheet.set_exposure(&col, fid, fid, false);
+                            p.insert_cel_for_column(&col, fid, canvas);
+                        } else {
+                            let (w, h) = (canvas.width(), canvas.height());
+                            if let Some(lvl) = p.level_mut(&prefix) {
+                                lvl.insert_cel(crate::level::FrameId::new(fid), canvas);
+                            } else {
+                                let mut lvl = crate::level::Level::new_cel(
+                                    prefix.clone(),
+                                    prefix.clone(),
+                                    w,
+                                    h,
+                                );
+                                lvl.insert_cel(crate::level::FrameId::new(fid), canvas);
+                                p.levels.push(lvl);
+                            }
                         }
                     }
                     json!({
@@ -1646,7 +1680,15 @@ pub async fn dispatch(cmd: Command) -> Value {
             angle_deg,
         } => with_project(|p| {
             let key = scene::cel_key(p, frame);
-            let Some(canvas) = p.canvases.get_mut(&key) else {
+            if p.cel(frame).is_none() {
+                return json!({
+                    "status": "ok",
+                    "frame": frame,
+                    "canvas_key": key,
+                    "pixels_written": 0
+                });
+            }
+            let Some(canvas) = p.cel_mut(frame) else {
                 return json!({
                     "status": "ok",
                     "frame": frame,
@@ -1809,12 +1851,10 @@ pub async fn dispatch(cmd: Command) -> Value {
             end_radius,
             hardness,
         } => with_project(|p| {
-            let (w, h) = (p.width, p.height);
             let key = scene::cel_key(p, frame);
-            let canvas = p
-                .canvases
-                .entry(key.clone())
-                .or_insert_with(|| TlvCanvas::new(w, h));
+            let Some(canvas) = p.cel_mut(frame) else {
+                return json!({ "status": "error", "error": "cel not available" });
+            };
             let segs = cel_tlv::draw_bezier_ink(
                 canvas,
                 cel_tlv::BezierInk {
@@ -1844,7 +1884,10 @@ pub async fn dispatch(cmd: Command) -> Value {
             offset_y,
         } => with_project(|p| {
             let key = scene::cel_key(p, frame);
-            let Some(canvas) = p.canvases.get_mut(&key) else {
+            if p.cel(frame).is_none() {
+                return json!({ "status": "ok", "frame": frame, "shaded_pixels": 0 });
+            }
+            let Some(canvas) = p.cel_mut(frame) else {
                 return json!({ "status": "ok", "frame": frame, "shaded_pixels": 0 });
             };
             let shaded = crate::cel_shadow::apply_auto_cel_shadow(
@@ -1973,7 +2016,14 @@ pub async fn dispatch(cmd: Command) -> Value {
             radius,
         } => with_project(|p| {
             let key = scene::cel_key(p, frame);
-            let Some(canvas) = p.canvases.get_mut(&key) else {
+            if p.cel(frame).is_none() {
+                return json!({
+                    "status": "ok",
+                    "frame": frame,
+                    "erased": false
+                });
+            }
+            let Some(canvas) = p.cel_mut(frame) else {
                 return json!({
                     "status": "ok",
                     "frame": frame,
@@ -1990,8 +2040,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             })
         }),
         Command::SampleCel { frame, x, y } => with_project(|p| {
-            let key = scene::cel_key(p, frame);
-            let Some(canvas) = p.canvases.get(&key) else {
+            let Some(canvas) = p.cel(frame) else {
                 return json!({
                     "status": "ok",
                     "frame": frame,
@@ -2024,6 +2073,11 @@ pub async fn dispatch(cmd: Command) -> Value {
         Command::NewDrawing { frame } => with_project(|p| {
             let frame = frame.max(1);
             let mut next = 1u32;
+            if let Some(lvl) = p.level("level_a") {
+                for fid in lvl.drawings.keys() {
+                    next = next.max(fid.number.saturating_add(1));
+                }
+            }
             for key in p.canvases.keys() {
                 if let Some(rest) = key.strip_prefix("paint_") {
                     if let Ok(n) = rest.parse::<u32>() {
@@ -2032,10 +2086,9 @@ pub async fn dispatch(cmd: Command) -> Value {
                 }
             }
             let key = format!("paint_{next}");
-            p.canvases
-                .insert(key.clone(), TlvCanvas::new(p.width, p.height));
             p.xsheet.ensure_column("Col_A", "level_a");
             let exposed = p.xsheet.set_exposure("Col_A", frame, next, false);
+            p.insert_cel_for_column("Col_A", frame, TlvCanvas::new(p.width, p.height));
             json!({
                 "status": "ok",
                 "frame": frame,
@@ -2059,9 +2112,9 @@ pub async fn dispatch(cmd: Command) -> Value {
                         .filter(|level| *level > 0)
                         .unwrap_or(frame);
                     let key = format!("paint_{level}");
-                    p.canvases.insert(key.clone(), canvas);
                     p.xsheet.ensure_column("Col_A", "level_a");
                     let exposed = p.xsheet.set_exposure("Col_A", frame, level, false);
+                    p.insert_cel_for_column("Col_A", frame, canvas);
                     json!({
                         "status": "ok",
                         "path": path,
@@ -2390,13 +2443,33 @@ pub async fn dispatch(cmd: Command) -> Value {
         Command::CasIndex => with_project(|p| {
             let mut by_hash: std::collections::HashMap<String, Vec<String>> =
                 std::collections::HashMap::new();
-            for (key, canvas) in &p.canvases {
-                let mut hasher = blake3::Hasher::new();
-                for px in canvas.pixels() {
-                    hasher.update(&px.to_u32().to_le_bytes());
+            let mut count = 0usize;
+            for lvl in &p.levels {
+                for (fid, drawing) in &lvl.drawings {
+                    if let crate::level::Drawing::Cel(canvas) = drawing {
+                        let mut hasher = blake3::Hasher::new();
+                        for px in canvas.pixels() {
+                            hasher.update(&px.to_u32().to_le_bytes());
+                        }
+                        let hash = hasher.finalize().to_hex().to_string();
+                        by_hash
+                            .entry(hash)
+                            .or_default()
+                            .push(format!("{}_{fid}", lvl.id));
+                        count += 1;
+                    }
                 }
-                let hash = hasher.finalize().to_hex().to_string();
-                by_hash.entry(hash).or_default().push(key.clone());
+            }
+            if count == 0 {
+                for (key, canvas) in &p.canvases {
+                    let mut hasher = blake3::Hasher::new();
+                    for px in canvas.pixels() {
+                        hasher.update(&px.to_u32().to_le_bytes());
+                    }
+                    let hash = hasher.finalize().to_hex().to_string();
+                    by_hash.entry(hash).or_default().push(key.clone());
+                    count += 1;
+                }
             }
             let unique = by_hash.len();
             let duplicates: Vec<Vec<String>> = by_hash
@@ -2411,7 +2484,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 .collect();
             json!({
                 "status": "ok",
-                "canvases": p.canvases.len(),
+                "canvases": count,
                 "unique": unique,
                 "duplicate_groups": duplicates.len(),
                 "duplicates": duplicates,
@@ -2449,7 +2522,7 @@ pub async fn dispatch(cmd: Command) -> Value {
                 "fps": p.fps,
                 "total_frames": p.xsheet.total_frames,
                 "columns": columns,
-                "drawings": p.canvases.len(),
+                "drawings": p.total_drawing_count(),
                 "blank": scene::is_blank(p),
                 "has_plate": scene::background_plate(p).is_some(),
                 "layer_count": p.layers.len(),

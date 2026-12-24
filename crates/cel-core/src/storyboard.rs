@@ -91,8 +91,7 @@ pub fn build_cel_onion_skin_rle(
     let mut ghost_pixels = 0usize;
 
     let mut blend_ghost = |target_frame: u32, tint: [u8; 3], opacity: f32| {
-        let key = scene::cel_key(project, target_frame);
-        let Some(canvas) = project.canvases.get(&key) else {
+        let Some(canvas) = project.cel(target_frame) else {
             return;
         };
         let scaled = scene::downsample_canvas(canvas, w, h);

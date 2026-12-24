@@ -60,6 +60,7 @@ pub fn open_scene(path: &Path) -> Result<(Project, OpenSceneReport), String> {
         .max(1);
     project.xsheet = crate::xsheet::XSheet::empty(max_frame);
     project.layers.clear();
+    project.levels.clear();
     project.canvases.clear();
 
     let level_by_id: HashMap<u32, &TnzLevel> = scene.levels.iter().map(|l| (l.id, l)).collect();
@@ -130,21 +131,40 @@ pub fn open_scene(path: &Path) -> Result<(Project, OpenSceneReport), String> {
                         let decoded = read_level(&bytes).map_err(|e| {
                             format!("failed to decode TLV14B1a {}: {e}", resolved.display())
                         })?;
+                        let mut lvl = crate::level::Level::new_cel(
+                            key.clone(),
+                            level.name.clone(),
+                            decoded.width,
+                            decoded.height,
+                        );
+                        lvl.dpi = (decoded.dpi_x as f32, decoded.dpi_y as f32);
+                        lvl.source_path = Some(resolved.to_string_lossy().to_string());
                         for frame in decoded.frames {
-                            let canvas_key = format!("{key}_{}", frame.id.number);
-                            project.canvases.insert(canvas_key, frame.canvas);
+                            let fid = crate::level::FrameId {
+                                number: frame.id.number,
+                                suffix: frame.id.letter,
+                            };
+                            lvl.insert_cel(fid, frame.canvas);
                             report.tlv_drawings_loaded += 1;
                         }
+                        project.levels.push(lvl);
                     } else {
                         let legacy = decode_tlv(&bytes).map_err(|e| {
                             format!("failed to decode legacy TLV {}: {e}", resolved.display())
                         })?;
+                        let (w, h) = legacy
+                            .frames
+                            .first()
+                            .map(|(_, c)| (c.width(), c.height()))
+                            .unwrap_or((project.width, project.height));
+                        let mut lvl =
+                            crate::level::Level::new_cel(key.clone(), level.name.clone(), w, h);
+                        lvl.source_path = Some(resolved.to_string_lossy().to_string());
                         for (frame_num, frame_canvas) in legacy.frames {
-                            project
-                                .canvases
-                                .insert(format!("{key}_{frame_num}"), frame_canvas);
+                            lvl.insert_cel(crate::level::FrameId::new(frame_num), frame_canvas);
                             report.tlv_drawings_loaded += 1;
                         }
+                        project.levels.push(lvl);
                     }
                     report.tlv_levels_loaded += 1;
 

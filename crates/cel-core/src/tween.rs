@@ -55,18 +55,14 @@ pub fn generate_inbetweens(
     if to_frame <= from_frame {
         return Err("to_frame must be greater than from_frame".into());
     }
-    let from_key = scene::cel_key(project, from_frame);
-    let to_key = scene::cel_key(project, to_frame);
     let from_canvas = project
-        .canvases
-        .get(&from_key)
+        .cel(from_frame)
         .cloned()
-        .ok_or_else(|| format!("source cel `{from_key}` not found"))?;
+        .ok_or_else(|| format!("source cel for frame {from_frame} not found"))?;
     let to_canvas = project
-        .canvases
-        .get(&to_key)
+        .cel(to_frame)
         .cloned()
-        .ok_or_else(|| format!("target cel `{to_key}` not found"))?;
+        .ok_or_else(|| format!("target cel for frame {to_frame} not found"))?;
 
     let (cx0, cy0, bw0, bh0) =
         canvas_bounds(&from_canvas).ok_or_else(|| "source cel is empty".to_string())?;
@@ -96,11 +92,10 @@ pub fn generate_inbetweens(
         let scale = 1.0 + (target_scale - 1.0) * smooth_t;
         let _ = mid.transform_region(None, dx, dy, scale, 0.0);
 
-        let key = format!("paint_{target_frame}");
-        project.canvases.insert(key, mid);
         project
             .xsheet
             .set_exposure(&col, target_frame, target_frame, false);
+        project.insert_cel_for_column(&col, target_frame, mid);
         created_frames.push(target_frame);
     }
     Ok(created_frames)
@@ -127,8 +122,7 @@ pub fn export_sprite_sheet(
 
     for i in 0..count {
         let frame = start_frame + i;
-        let key = scene::cel_key(project, frame);
-        if let Some(canvas) = project.canvases.get(&key) {
+        if let Some(canvas) = project.cel(frame) {
             let scaled = scene::downsample_canvas(canvas, cw, ch);
             let rgba = animation::composite_rgba(&scaled, &project.palette);
             for y in 0..ch {
@@ -235,7 +229,7 @@ mod tests {
 
         let frames = generate_inbetweens(&mut proj, 1, 5, 1).unwrap_or_default();
         assert_eq!(frames, vec![3]);
-        let mid = proj.canvases.get("paint_3").cloned();
+        let mid = proj.cel(3).cloned();
         assert!(mid.is_some());
         if let Some(m) = mid {
             assert_eq!(

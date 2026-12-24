@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::animation;
+use crate::level::{FrameId, LevelId};
 use crate::project::{CharacterMatte, Plate, Project};
 use cel_tlv::fill::flood_fill;
 use cel_tlv::{rle_decode_u32, rle_encode_packed, rle_encode_u32, PackedPixel, TlvCanvas};
@@ -12,6 +13,30 @@ use cel_tlv::{rle_decode_u32, rle_encode_packed, rle_encode_u32, PackedPixel, Tl
 /// travels inside every project JSON (save and undo snapshot), which is what
 /// stops this from being the source resolution.
 pub const PLATE_MAX_EDGE: u32 = 1280;
+
+/// Resolve `(column, frame)` to `(LevelId, FrameId)` using the X-sheet exposure.
+pub fn cel_ref_for_column(project: &Project, column: &str, frame: u32) -> (LevelId, FrameId) {
+    let col = project.xsheet.find_column(column);
+    let level_frame = col
+        .and_then(|col| col.get_cell(frame))
+        .map(|cell| cell.level_frame)
+        .filter(|level| *level > 0)
+        .unwrap_or(frame);
+    let level_id = col
+        .map(|col| col.level_id.as_str())
+        .filter(|id| !id.is_empty())
+        .unwrap_or("level_a")
+        .to_string();
+    (level_id, FrameId::new(level_frame))
+}
+
+/// Resolve `frame` on the active shot's character column to `(LevelId, FrameId)`.
+pub fn cel_ref(project: &Project, frame: u32) -> (LevelId, FrameId) {
+    let column = active_shot(project)
+        .map(|shot| shot.character_column.as_str())
+        .unwrap_or("Col_A");
+    cel_ref_for_column(project, column, frame)
+}
 
 /// Which canvas a timeline frame should show for the given X-sheet column.
 pub fn cel_key_for_column(project: &Project, column: &str, frame: u32) -> String {
@@ -31,7 +56,13 @@ pub fn cel_key_for_column(project: &Project, column: &str, frame: u32) -> String
         return format!("{level}_{level_frame}");
     }
     let keyed = format!("paint_{level_frame}");
-    if project.canvases.contains_key(&keyed) {
+    let has_in_level = col
+        .map(|col| col.level_id.as_str())
+        .filter(|id| !id.is_empty())
+        .and_then(|id| project.level(id))
+        .and_then(|lvl| lvl.cel(FrameId::new(level_frame)))
+        .is_some();
+    if has_in_level || project.canvases.contains_key(&keyed) {
         keyed
     } else {
         format!("paint_{frame}")
@@ -92,7 +123,7 @@ pub fn downsample_canvas(src: &TlvCanvas, dw: u32, dh: u32) -> TlvCanvas {
     dst
 }
 
-/// Paint-channel flood fill on `paint_{frame}` at project resolution.
+/// Paint-channel flood fill on the active character cel at project resolution.
 pub fn paint_fill(
     project: &mut Project,
     frame: u32,
@@ -101,12 +132,9 @@ pub fn paint_fill(
     paint_style: u16,
     use_autogap: bool,
 ) -> Result<usize, String> {
-    let key = cel_key(project, frame);
-    let (w, h) = (project.width.max(1), project.height.max(1));
     let canvas = project
-        .canvases
-        .entry(key)
-        .or_insert_with(|| TlvCanvas::new(w, h));
+        .cel_mut(frame)
+        .ok_or_else(|| format!("cel not available for frame {frame}"))?;
     if use_autogap {
         // Bridge open line ends on this cel first, then fill against the bridges.
         let mut mask = cel_tlv::BarrierMask::new(canvas.width(), canvas.height());
@@ -256,9 +284,8 @@ pub fn trace_contour(project: &mut Project, frame: u32) -> Result<(String, usize
     let pw = project.width.max(1);
     let ph = project.height.max(1);
     let canvas = project
-        .canvases
-        .entry(key.clone())
-        .or_insert_with(|| TlvCanvas::new(pw, ph));
+        .cel_mut(frame)
+        .ok_or_else(|| format!("cel not available for frame {frame}"))?;
     let mut inked = 0usize;
     for y in 0..sh {
         for x in 0..sw {
@@ -328,7 +355,7 @@ pub fn stage_preview(
     let width = width.max(1);
     let height = height.max(1);
     let key = cel_key(project, frame);
-    let paint = match project.canvases.get(&key) {
+    let paint = match project.cel(frame) {
         Some(canvas) => downsample_canvas(canvas, width, height),
         None => TlvCanvas::new(width, height),
     };
@@ -534,7 +561,7 @@ fn scale_mask(matte: &CharacterMatte, dw: u32, dh: u32) -> Result<String, String
 
 /// What a delivery frame is built from. Only a blank project is the placeholder meadow.
 pub fn delivery_source(project: &Project, frame: u32) -> &'static str {
-    let has_cel = project.canvases.contains_key(&cel_key(project, frame));
+    let has_cel = project.cel(frame).is_some();
     if !project.layers.is_empty() {
         return "layers";
     }
@@ -550,7 +577,7 @@ pub fn delivery_source(project: &Project, frame: u32) -> &'static str {
 /// True when the project holds nothing a render could show: no plate, no
 /// layers and no drawings on any frame.
 pub fn is_blank(project: &Project) -> bool {
-    project.plate.is_none() && project.layers.is_empty() && project.canvases.is_empty()
+    project.plate.is_none() && project.layers.is_empty() && !project.has_any_drawings()
 }
 
 /// What sits under the layers of a delivery frame.
@@ -622,8 +649,7 @@ pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: 
                     words_to_rgba(&words)
                 }
                 crate::project::LayerSource::CelColumn { column } => {
-                    let key = cel_key_for_column(project, column, frame);
-                    let Some(canvas) = project.canvases.get(&key) else {
+                    let Some(canvas) = project.cel_for_column(column, frame) else {
                         continue;
                     };
                     let cel = downsample_canvas(canvas, width, height);
@@ -656,8 +682,7 @@ pub fn compose_delivery_rgba(project: &Project, frame: u32, width: u32, height: 
                 }
             }
         }
-        let key = cel_key(project, frame);
-        if let Some(canvas) = project.canvases.get(&key) {
+        if let Some(canvas) = project.cel(frame) {
             let cel = downsample_canvas(canvas, width, height);
             let mut cel_rgba = animation::composite_rgba(&cel, &project.palette);
             if project.post_fx.rim_light > 0.001 {
