@@ -398,7 +398,8 @@ pub fn camera_displaces(camera: &cel_render::MultiplaneCamera) -> bool {
     camera.pos_x.abs() > 0.01 || camera.pos_y.abs() > 0.01 || camera.pos_z.abs() > 0.01
 }
 
-/// Legacy files have no shot list. Give them the opening shot so save is stable.
+/// Legacy files have no shot list or level cast. Populate defaults and migrate
+/// flat `canvases` into `project.levels` so save and load are stable.
 pub fn ensure_shot(project: &mut Project) {
     if project.shots.is_empty() {
         project.shots.push(crate::project::Shot::opening());
@@ -406,7 +407,8 @@ pub fn ensure_shot(project: &mut Project) {
     if project.active_shot >= project.shots.len() {
         project.active_shot = 0;
     }
-    project.file_format = 2;
+    crate::level::migrate_legacy_canvases_to_levels(project);
+    project.file_format = crate::level::CURRENT_FILE_FORMAT;
 }
 
 fn fit_edge(w: u32, h: u32, max_edge: u32) -> (u32, u32) {

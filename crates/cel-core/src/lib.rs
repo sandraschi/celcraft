@@ -6,6 +6,7 @@ pub mod cel_shadow;
 pub mod demos;
 pub mod dispatch;
 pub mod layered_ingest;
+pub mod level;
 pub mod open_scene;
 pub mod palette;
 pub mod project;
@@ -19,6 +20,10 @@ pub mod xsheet;
 
 pub use dispatch::{dispatch, Command};
 pub use layered_ingest::{import_layered_slices, LayerSlice};
+pub use level::{
+    migrate_legacy_canvases_to_levels, ColumnKind, Drawing, FrameId, Level, LevelId, LevelKind,
+    PaletteRef, StageObjectId, CURRENT_FILE_FORMAT,
+};
 pub use open_scene::{open_scene, OpenSceneReport};
 pub use palette::{Palette, Swatch};
 pub use project::{CharacterMatte, Plate, Project, ProjectPreset, Shot};

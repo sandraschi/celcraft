@@ -1,8 +1,21 @@
 //! Spreadsheet Exposure Sheet (X-Sheet) matrix model.
 #![forbid(unsafe_code)]
 
+use crate::level::{ColumnKind, StageObjectId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_opacity() -> f32 {
+    1.0
+}
+
+fn default_parent() -> StageObjectId {
+    "Table".into()
+}
 
 /// Exposure cell content.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -17,17 +30,35 @@ pub struct CellExposure {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Column {
     pub name: String,
+    #[serde(default)]
+    pub kind: ColumnKind,
     pub level_id: String,
     /// Map from frame number (1-based) to exposure
     pub cells: HashMap<u32, CellExposure>,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "default_opacity")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub color_filter: Option<[u8; 4]>,
+    #[serde(default = "default_parent")]
+    pub parent: StageObjectId,
 }
 
 impl Column {
     pub fn new(name: impl Into<String>, level_id: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            kind: ColumnKind::Level,
             level_id: level_id.into(),
             cells: HashMap::new(),
+            visible: true,
+            locked: false,
+            opacity: 1.0,
+            color_filter: None,
+            parent: default_parent(),
         }
     }
 

@@ -1,6 +1,7 @@
 //! Project AST, seeder, and aesthetic presets.
 #![forbid(unsafe_code)]
 
+use crate::level::{Level, CURRENT_FILE_FORMAT};
 use crate::palette::Palette;
 use crate::xsheet::XSheet;
 use cel_render::{BlendMode, MultiplaneCamera, ParticleConfig, PostFxConfig};
@@ -143,8 +144,11 @@ pub struct Project {
     pub fps: f32,
     pub palette: Palette,
     pub xsheet: XSheet,
+    /// Scene cast: independent animation levels (Plan 02). Empty on pre-v3 files until migrated.
+    #[serde(default)]
+    pub levels: Vec<Level>,
     pub canvases: HashMap<String, TlvCanvas>,
-    /// File format marker. 2 is the compact RLE canvas format.
+    /// File format marker. 2 is compact RLE canvases; 3 adds `levels` and typed `Column` fields.
     #[serde(default = "default_file_format")]
     pub file_format: u32,
     /// Background plate, when one has been imported.
@@ -207,8 +211,9 @@ impl Project {
             fps,
             palette: Palette::default(),
             xsheet: XSheet::default(),
+            levels: Vec::new(),
             canvases: HashMap::new(),
-            file_format: 2,
+            file_format: CURRENT_FILE_FORMAT,
             plate: None,
             matte: None,
             shots: vec![Shot::opening()],

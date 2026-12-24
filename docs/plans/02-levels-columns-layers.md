@@ -60,4 +60,7 @@ A project with three cel levels and a plate: each column edits independently in 
 
 ## Findings
 
-(Empty.)
+- **Step 1 (pinned 2026-12-24 in `crates/cel-core/src/level.rs` `legacy_columns_without_own_prefix_share_paint_canvas_and_stage_edits_active_shot_column`):**
+  - Two columns exposing the same drawing number share `paint_<n>` whenever neither column has `<level_id>_<n>` canvases in `Project::canvases`. Once a column has any `<level_id>_<n>` key, `scene::cel_key_for_column` isolates it to `<level_id>_<level_frame>`.
+  - The stage (`scene::cel_key`) always edits `active_shot(project).character_column` (default `"Col_A"`).
+- **Step 2 (2026-12-24):** Added `crates/cel-core/src/level.rs` (`FrameId`, `LevelId`, `StageObjectId`, `LevelKind`, `ColumnKind`, `PaletteRef`, `Drawing`, `Level`, `migrate_legacy_canvases_to_levels`), added `Project::levels` and typed `Column` fields (`kind`, `visible`, `locked`, `opacity`, `color_filter`, `parent`) with serde defaults, bumped `CURRENT_FILE_FORMAT` to `3`, and kept `Project::canvases` intact so v2.7.0 projects remain readable and writable during Step 3.

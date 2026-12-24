@@ -5,6 +5,13 @@ All notable changes to CelCraft will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- **Plan 02 Steps 1-2 (`cel-core/src/level.rs` scene cast level model and legacy migration):**
+  - Added `crates/cel-core/src/level.rs` (`FrameId` with letter-suffix ordering and string-keyed JSON serde, `Level`, `LevelKind`, `ColumnKind`, `PaletteRef`, `Drawing`, `migrate_legacy_canvases_to_levels`, `Project::level*` / `Project::drawing*` helpers).
+  - Added `Project::levels` (`#[serde(default)]`) and typed `Column` fields (`kind`, `visible`, `locked`, `opacity`, `color_filter`, `parent` with serde defaults), bumped `CURRENT_FILE_FORMAT` to `3`, and wired legacy `canvases` -> `levels` migration in `scene::ensure_shot` (called by `OpenProject`, `SaveProject`, and `LoadProjectJson`) while keeping `canvases` intact for backward compatibility during Step 3.
+  - Added 4 unit tests in `level::tests` pinning pre-migration `cel_key*` behaviour and verifying `FrameId` suffix sorting, independent multi-level drawings, and pre-v3 `.celcraft` file migration.
+
 ## 2.7.0 - 2026-12-24
 
 Changes since v2.6.0 (commit subjects, newest first):

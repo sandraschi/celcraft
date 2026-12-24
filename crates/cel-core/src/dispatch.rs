@@ -1252,7 +1252,8 @@ pub async fn dispatch(cmd: Command) -> Value {
         }),
         Command::LoadProjectJson { project_json } => {
             match serde_json::from_str::<Project>(&project_json) {
-                Ok(proj) => {
+                Ok(mut proj) => {
+                    scene::ensure_shot(&mut proj);
                     let name = proj.name.clone();
                     let frames = proj.canvases.len();
                     let mut lock = ACTIVE_PROJECT.write().unwrap_or_else(|e| e.into_inner());
