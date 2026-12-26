@@ -1,5 +1,13 @@
 # CelCraft
 
+**2D animation for hand-drawn cartoons and anime.** Draw, ink and paint, time it on an X-sheet, add camera moves, weather and lip-sync, and export MP4 or GIF.
+
+**[Download for Windows](https://github.com/sandraschi/celcraft/releases/latest)** (free, open source, no account; the `setup.exe` needs no admin rights)
+
+![CelCraft workstation: a cartoon cat walks through a rainy neon alley, drawing tools and palette on the left, X-sheet below](docs/images/workstation-dark-alley-cat.png)
+
+*The built-in Neon Alley Cat demo. [More pictures](#screenshots).*
+
 ![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)
 ![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-orange?logo=rust)
 ![MCP stdio](https://img.shields.io/badge/MCP-stdio-purple)
