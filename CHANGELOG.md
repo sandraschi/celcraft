@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Plan 02 Step 4 (level & column command surface, optional column targeting, 88 MCP tools):**
+  - Added 11 commands in `cel-core::dispatch` (`LevelNew`, `LevelList`, `LevelRename`, `LevelDelete`, `LevelDuplicate`, `DrawingNew`, `ColumnAdd`, `ColumnRemove`, `ColumnMove`, `ColumnSet`, `ExposeLevel`), matching `cel-mcp` CLI subcommands, and 11 MCP tools (`cel_level_*`, `cel_drawing_new`, `cel_column_*`, `cel_expose_level`), bringing the MCP surface from 77 to 88 tools across all 6 synced docs.
+  - Added optional `column: Option<String>` targeting (with `Column::locked` write guard) to `DrawStroke`, `PaintFill`, `EraseStroke`, `SampleCel`, `TransformCel`, `DrawBezierInk`, and `AutoCelShadow`, plus `scene::paint_fill_for_column`.
+  - Added 3 dispatch tests (`expose_level_fills_cells_on_ones_twos_and_threes`, `drawing_into_one_column_leaves_the_other_untouched`, `removing_a_column_keeps_its_level_in_the_cast`).
+  - Allowed Linux-only transitive advisory `RUSTSEC-2026-0724` (`zbus 5.19.0` via `accesskit_unix`/`ashpd`) in `deny.toml` with documented rationale until upstream moves to `zbus 6`.
 - **Plan 02 Step 3 (core engine migrated to `Project::levels`):**
   - Added `scene::cel_ref_for_column` / `scene::cel_ref` (`(LevelId, FrameId)`) and level-first `Project::cel_for_column*`, `Project::cel*`, `Project::insert_cel_for_column`, `Project::has_any_drawings`, and `Project::total_drawing_count` helpers (with automatic fallback to legacy `Project::canvases`).
   - Migrated `scene.rs`, `dispatch.rs`, `tween.rs`, `storyboard.rs`, and `open_scene.rs` to read and write drawings directly through `Project::levels` (preserving real `.tlv` DPI, dimensions, `source_path`, and letter-suffix `FrameId`s in `OpenScene`).
