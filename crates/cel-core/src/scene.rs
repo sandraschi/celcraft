@@ -123,9 +123,10 @@ pub fn downsample_canvas(src: &TlvCanvas, dw: u32, dh: u32) -> TlvCanvas {
     dst
 }
 
-/// Paint-channel flood fill on the active character cel at project resolution.
-pub fn paint_fill(
+/// Paint-channel flood fill on a specific X-sheet column's cel at project resolution.
+pub fn paint_fill_for_column(
     project: &mut Project,
+    column: &str,
     frame: u32,
     x: u32,
     y: u32,
@@ -133,8 +134,8 @@ pub fn paint_fill(
     use_autogap: bool,
 ) -> Result<usize, String> {
     let canvas = project
-        .cel_mut(frame)
-        .ok_or_else(|| format!("cel not available for frame {frame}"))?;
+        .cel_for_column_mut(column, frame)
+        .ok_or_else(|| format!("cel not available for column '{column}' frame {frame}"))?;
     if use_autogap {
         // Bridge open line ends on this cel first, then fill against the bridges.
         let mut mask = cel_tlv::BarrierMask::new(canvas.width(), canvas.height());
@@ -146,6 +147,21 @@ pub fn paint_fill(
         return flood_fill(canvas, x, y, paint_style, Some(&mask)).map_err(|e| e.to_string());
     }
     flood_fill(canvas, x, y, paint_style, None).map_err(|e| e.to_string())
+}
+
+/// Paint-channel flood fill on the active character cel at project resolution.
+pub fn paint_fill(
+    project: &mut Project,
+    frame: u32,
+    x: u32,
+    y: u32,
+    paint_style: u16,
+    use_autogap: bool,
+) -> Result<usize, String> {
+    let col = active_shot(project)
+        .map(|s| s.character_column.clone())
+        .unwrap_or_else(|| "Col_A".into());
+    paint_fill_for_column(project, &col, frame, x, y, paint_style, use_autogap)
 }
 
 /// Binarize a scan onto a project-sized cel. Dark Sauvola pixels become ink.

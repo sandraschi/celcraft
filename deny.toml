@@ -15,6 +15,9 @@ ignore = [
     # requires it for calendar dates and craft-libs depends on it. Revisit when the standard
     # names a successor.
     { id = "RUSTSEC-2026-0543", reason = "chrono is mandated by craft-contrib app-agents rule 12" },
+    # zbus 5.19.0 is pulled in transitively on Linux via accesskit_unix/ashpd (eframe/rfd),
+    # which pin zbus ^5.x and cannot upgrade to zbus 6.0 yet.
+    { id = "RUSTSEC-2026-0724", reason = "Linux-only transitive dep via accesskit_unix/ashpd pinned to zbus 5.x; revisit when upstream bumps to zbus 6" },
 ]
 
 [licenses]

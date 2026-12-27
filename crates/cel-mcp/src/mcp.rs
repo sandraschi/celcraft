@@ -526,6 +526,7 @@ fn tools() -> &'static [Tool] {
                 ink_style: req_u32(a, "ink_style").unwrap_or(1) as u16,
                 ink_tone: req_u32(a, "ink_tone").unwrap_or(255) as u8,
                 radius: opt_u32(a, "radius")?.unwrap_or(0),
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {
@@ -689,6 +690,7 @@ fn tools() -> &'static [Tool] {
                 dy: opt_f32(a, "dy")?.unwrap_or(0.0),
                 scale: opt_f32(a, "scale")?.unwrap_or(1.0),
                 angle_deg: opt_f32(a, "angle_deg")?.unwrap_or(0.0),
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {
@@ -819,6 +821,7 @@ fn tools() -> &'static [Tool] {
                 start_radius: opt_f32(a, "start_radius")?.unwrap_or(3.0),
                 end_radius: opt_f32(a, "end_radius")?.unwrap_or(0.5),
                 hardness: opt_f32(a, "hardness")?.unwrap_or(0.8),
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {
@@ -837,6 +840,7 @@ fn tools() -> &'static [Tool] {
                 shadow_paint_style: opt_u32(a, "shadow_paint_style")?.unwrap_or(4) as u16,
                 offset_x: opt_f32(a, "offset_x")?.unwrap_or(6.0) as i32,
                 offset_y: opt_f32(a, "offset_y")?.unwrap_or(6.0) as i32,
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {
@@ -911,6 +915,7 @@ fn tools() -> &'static [Tool] {
                 x1: req_i32(a, "x1")?,
                 y1: req_i32(a, "y1")?,
                 radius: opt_u32(a, "radius")?.unwrap_or(0),
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {
@@ -925,6 +930,7 @@ fn tools() -> &'static [Tool] {
                 frame: req_u32(a, "frame")?,
                 x: req_u32(a, "x")?,
                 y: req_u32(a, "y")?,
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {
@@ -1125,6 +1131,7 @@ fn tools() -> &'static [Tool] {
                 y: req_u32(a, "y")?,
                 paint_style: req_u32(a, "paint_style").unwrap_or(2) as u16,
                 use_autogap: a.get("use_autogap").and_then(|v| v.as_bool()).unwrap_or(false),
+                column: opt_str(a, "column")?,
             }),
         },
         Tool {

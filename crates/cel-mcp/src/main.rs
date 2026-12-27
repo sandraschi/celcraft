@@ -1364,6 +1364,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 ink_style,
                 ink_tone,
                 radius,
+                column: None,
             }));
             let mut result = res;
             if let Some(path) = save {
@@ -1512,6 +1513,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 dy,
                 scale,
                 angle_deg,
+                column: None,
             }));
             print_output(&res, json);
         }
@@ -1623,6 +1625,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 start_radius,
                 end_radius,
                 hardness,
+                column: None,
             }));
             print_output(&res, json);
         }
@@ -1640,6 +1643,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 shadow_paint_style,
                 offset_x,
                 offset_y,
+                column: None,
             }));
             print_output(&res, json);
         }
@@ -1693,11 +1697,17 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 x1,
                 y1,
                 radius,
+                column: None,
             }));
             print_output(&res, json);
         }
         Cmd::SampleCel { frame, x, y, json } => {
-            let res = rt().block_on(dispatch(Command::SampleCel { frame, x, y }));
+            let res = rt().block_on(dispatch(Command::SampleCel {
+                frame,
+                x,
+                y,
+                column: None,
+            }));
             print_output(&res, json);
         }
         Cmd::NewDrawing { frame, json } => {
@@ -1722,6 +1732,7 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
                 y,
                 paint_style,
                 use_autogap,
+                column: None,
             }));
             print_output(&res, json);
         }

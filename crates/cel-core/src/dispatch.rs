@@ -191,6 +191,8 @@ pub enum Command {
         ink_style: u16,
         ink_tone: u8,
         radius: u32,
+        #[serde(default)]
+        column: Option<String>,
     },
     /// Paint a soft round ink stroke with radial falloff, opacity, and spacing (Tier 11.1).
     DrawSoftStroke {
@@ -259,6 +261,8 @@ pub enum Command {
         dy: f32,
         scale: f32,
         angle_deg: f32,
+        #[serde(default)]
+        column: Option<String>,
     },
     /// Configure procedural atmospheric particles (rain, snow, cherry_blossoms, dust_motes) (Tier 14).
     ConfigureParticles {
@@ -305,6 +309,8 @@ pub enum Command {
         start_radius: f32,
         end_radius: f32,
         hardness: f32,
+        #[serde(default)]
+        column: Option<String>,
     },
     /// Generate an anime cel-shadow band inside `source_paint_style` pixels (Tier 16).
     AutoCelShadow {
@@ -313,6 +319,8 @@ pub enum Command {
         shadow_paint_style: u16,
         offset_x: i32,
         offset_y: i32,
+        #[serde(default)]
+        column: Option<String>,
     },
     /// Export a multi-panel storyboard contact sheet PNG (Tier 17).
     ExportStoryboard {
@@ -346,9 +354,17 @@ pub enum Command {
         x1: i32,
         y1: i32,
         radius: u32,
+        #[serde(default)]
+        column: Option<String>,
     },
     /// Read the packed pixel on the cel exposed at `frame`.
-    SampleCel { frame: u32, x: u32, y: u32 },
+    SampleCel {
+        frame: u32,
+        x: u32,
+        y: u32,
+        #[serde(default)]
+        column: Option<String>,
+    },
     /// Append an empty drawing and expose it on `Col_A` at `frame`.
     NewDrawing { frame: u32 },
     /// Binarize a scan into the cel exposed at `frame`. Peg holes are not detected.
@@ -413,6 +429,8 @@ pub enum Command {
         /// Bridge gaps in the linework first so the fill cannot escape through them.
         #[serde(default)]
         use_autogap: bool,
+        #[serde(default)]
+        column: Option<String>,
     },
     /// Import a PNG plate as the shot background. Resampled to a 640px long edge.
     ImportPlate { path: String },
@@ -427,6 +445,54 @@ pub enum Command {
     TraceContour { frame: u32 },
     /// Read a bundled CelCraft skill (`SKILL.md`) by name.
     SkillRead { name: String },
+    /// Create a new level in `Project::levels` (the scene cast) (Plan 02).
+    LevelNew {
+        name: String,
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
+        width: Option<u32>,
+        #[serde(default)]
+        height: Option<u32>,
+    },
+    /// List all levels in `Project::levels` (Plan 02).
+    LevelList,
+    /// Rename a level in `Project::levels` by id or name (Plan 02).
+    LevelRename { id: String, new_name: String },
+    /// Delete a level from `Project::levels` by id or name (Plan 02).
+    LevelDelete { id: String },
+    /// Duplicate a level and all its drawings under a new name (Plan 02).
+    LevelDuplicate { id: String, new_name: String },
+    /// Create an empty drawing at `frame` (e.g. `"1"` or `"12a"`) inside `level` (Plan 02).
+    DrawingNew { level: String, frame: String },
+    /// Append a new X-sheet column bound to `level_id` (Plan 02).
+    ColumnAdd {
+        name: String,
+        level_id: String,
+        #[serde(default)]
+        kind: Option<String>,
+    },
+    /// Remove an X-sheet column by name while keeping its level in the scene cast (Plan 02).
+    ColumnRemove { name: String },
+    /// Reorder an X-sheet column from index `from` to index `to` (Plan 02).
+    ColumnMove { from: usize, to: usize },
+    /// Update visibility, lock, or opacity on an X-sheet column (Plan 02).
+    ColumnSet {
+        name: String,
+        #[serde(default)]
+        visible: Option<bool>,
+        #[serde(default)]
+        locked: Option<bool>,
+        #[serde(default)]
+        opacity: Option<f32>,
+    },
+    /// Expose a level's drawings onto a column starting at `start_frame` on ones/twos/threes (`step`) (Plan 02).
+    ExposeLevel {
+        level: String,
+        column: String,
+        start_frame: u32,
+        step: u32,
+    },
 }
 
 /// Global active project store for in-process and CLI dispatching.
@@ -1313,10 +1379,15 @@ pub async fn dispatch(cmd: Command) -> Value {
             ink_style,
             ink_tone,
             radius,
+            column,
         } => with_project(|p| {
             let (w, h) = (p.width, p.height);
-            let key = scene::cel_key(p, frame);
-            let Some(canvas) = p.cel_mut(frame) else {
+            let target_col = resolve_target_column(p, column.as_deref());
+            if p.xsheet.find_column(&target_col).is_some_and(|c| c.locked) {
+                return json!({ "status": "error", "error": format!("column '{target_col}' is locked") });
+            }
+            let key = scene::cel_key_for_column(p, &target_col, frame);
+            let Some(canvas) = p.cel_for_column_mut(&target_col, frame) else {
                 return json!({ "status": "error", "error": "cel not available" });
             };
             canvas.draw_brush_line(
@@ -1333,6 +1404,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             json!({
                 "status": "ok",
                 "frame": frame,
+                "column": target_col,
                 "canvas_key": key,
                 "width": w,
                 "height": h,
@@ -1678,20 +1750,27 @@ pub async fn dispatch(cmd: Command) -> Value {
             dy,
             scale,
             angle_deg,
+            column,
         } => with_project(|p| {
-            let key = scene::cel_key(p, frame);
-            if p.cel(frame).is_none() {
+            let target_col = resolve_target_column(p, column.as_deref());
+            if p.xsheet.find_column(&target_col).is_some_and(|c| c.locked) {
+                return json!({ "status": "error", "error": format!("column '{target_col}' is locked") });
+            }
+            let key = scene::cel_key_for_column(p, &target_col, frame);
+            if p.cel_for_column(&target_col, frame).is_none() {
                 return json!({
                     "status": "ok",
                     "frame": frame,
+                    "column": target_col,
                     "canvas_key": key,
                     "pixels_written": 0
                 });
             }
-            let Some(canvas) = p.cel_mut(frame) else {
+            let Some(canvas) = p.cel_for_column_mut(&target_col, frame) else {
                 return json!({
                     "status": "ok",
                     "frame": frame,
+                    "column": target_col,
                     "canvas_key": key,
                     "pixels_written": 0
                 });
@@ -1700,6 +1779,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             json!({
                 "status": "ok",
                 "frame": frame,
+                "column": target_col,
                 "canvas_key": key,
                 "pixels_written": written
             })
@@ -1850,9 +1930,14 @@ pub async fn dispatch(cmd: Command) -> Value {
             start_radius,
             end_radius,
             hardness,
+            column,
         } => with_project(|p| {
-            let key = scene::cel_key(p, frame);
-            let Some(canvas) = p.cel_mut(frame) else {
+            let target_col = resolve_target_column(p, column.as_deref());
+            if p.xsheet.find_column(&target_col).is_some_and(|c| c.locked) {
+                return json!({ "status": "error", "error": format!("column '{target_col}' is locked") });
+            }
+            let key = scene::cel_key_for_column(p, &target_col, frame);
+            let Some(canvas) = p.cel_for_column_mut(&target_col, frame) else {
                 return json!({ "status": "error", "error": "cel not available" });
             };
             let segs = cel_tlv::draw_bezier_ink(
@@ -1872,6 +1957,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             json!({
                 "status": "ok",
                 "frame": frame,
+                "column": target_col,
                 "canvas_key": key,
                 "segments": segs
             })
@@ -1882,13 +1968,18 @@ pub async fn dispatch(cmd: Command) -> Value {
             shadow_paint_style,
             offset_x,
             offset_y,
+            column,
         } => with_project(|p| {
-            let key = scene::cel_key(p, frame);
-            if p.cel(frame).is_none() {
-                return json!({ "status": "ok", "frame": frame, "shaded_pixels": 0 });
+            let target_col = resolve_target_column(p, column.as_deref());
+            if p.xsheet.find_column(&target_col).is_some_and(|c| c.locked) {
+                return json!({ "status": "error", "error": format!("column '{target_col}' is locked") });
             }
-            let Some(canvas) = p.cel_mut(frame) else {
-                return json!({ "status": "ok", "frame": frame, "shaded_pixels": 0 });
+            let key = scene::cel_key_for_column(p, &target_col, frame);
+            if p.cel_for_column(&target_col, frame).is_none() {
+                return json!({ "status": "ok", "frame": frame, "column": target_col, "shaded_pixels": 0 });
+            }
+            let Some(canvas) = p.cel_for_column_mut(&target_col, frame) else {
+                return json!({ "status": "ok", "frame": frame, "column": target_col, "shaded_pixels": 0 });
             };
             let shaded = crate::cel_shadow::apply_auto_cel_shadow(
                 canvas,
@@ -1900,6 +1991,7 @@ pub async fn dispatch(cmd: Command) -> Value {
             json!({
                 "status": "ok",
                 "frame": frame,
+                "column": target_col,
                 "canvas_key": key,
                 "shaded_pixels": shaded
             })
@@ -2014,19 +2106,26 @@ pub async fn dispatch(cmd: Command) -> Value {
             x1,
             y1,
             radius,
+            column,
         } => with_project(|p| {
-            let key = scene::cel_key(p, frame);
-            if p.cel(frame).is_none() {
+            let target_col = resolve_target_column(p, column.as_deref());
+            if p.xsheet.find_column(&target_col).is_some_and(|c| c.locked) {
+                return json!({ "status": "error", "error": format!("column '{target_col}' is locked") });
+            }
+            let key = scene::cel_key_for_column(p, &target_col, frame);
+            if p.cel_for_column(&target_col, frame).is_none() {
                 return json!({
                     "status": "ok",
                     "frame": frame,
+                    "column": target_col,
                     "erased": false
                 });
             }
-            let Some(canvas) = p.cel_mut(frame) else {
+            let Some(canvas) = p.cel_for_column_mut(&target_col, frame) else {
                 return json!({
                     "status": "ok",
                     "frame": frame,
+                    "column": target_col,
                     "erased": false
                 });
             };
@@ -2034,16 +2133,24 @@ pub async fn dispatch(cmd: Command) -> Value {
             json!({
                 "status": "ok",
                 "frame": frame,
+                "column": target_col,
                 "canvas_key": key,
                 "erased": true,
                 "radius": radius.min(64)
             })
         }),
-        Command::SampleCel { frame, x, y } => with_project(|p| {
-            let Some(canvas) = p.cel(frame) else {
+        Command::SampleCel {
+            frame,
+            x,
+            y,
+            column,
+        } => with_project(|p| {
+            let target_col = resolve_target_column(p, column.as_deref());
+            let Some(canvas) = p.cel_for_column(&target_col, frame) else {
                 return json!({
                     "status": "ok",
                     "frame": frame,
+                    "column": target_col,
                     "empty": true,
                     "ink_style": 0,
                     "paint_style": 0,
@@ -2497,19 +2604,33 @@ pub async fn dispatch(cmd: Command) -> Value {
             y,
             paint_style,
             use_autogap,
-        } => with_project(
-            |p| match scene::paint_fill(p, frame, x, y, paint_style, use_autogap) {
+            column,
+        } => with_project(|p| {
+            let target_col = resolve_target_column(p, column.as_deref());
+            if p.xsheet.find_column(&target_col).is_some_and(|c| c.locked) {
+                return json!({ "status": "error", "error": format!("column '{target_col}' is locked") });
+            }
+            match scene::paint_fill_for_column(
+                p,
+                &target_col,
+                frame,
+                x,
+                y,
+                paint_style,
+                use_autogap,
+            ) {
                 Ok(filled) => json!({
                     "status": "ok",
                     "frame": frame,
-                    "canvas_key": scene::cel_key(p, frame),
+                    "column": target_col,
+                    "canvas_key": scene::cel_key_for_column(p, &target_col, frame),
                     "pixels_filled": filled,
                     "paint_style": paint_style,
                     "autogap": use_autogap
                 }),
                 Err(e) => json!({ "status": "error", "error": e }),
-            },
-        ),
+            }
+        }),
         Command::ProjectInfo => with_project(|p| {
             scene::ensure_shot(p);
             let columns: Vec<&str> = p.xsheet.columns.iter().map(|c| c.name.as_str()).collect();
@@ -2634,7 +2755,322 @@ pub async fn dispatch(cmd: Command) -> Value {
             Ok(payload) => payload,
             Err(e) => json!({ "status": "error", "error": e }),
         },
+        Command::LevelNew {
+            name,
+            kind,
+            width,
+            height,
+        } => with_project(|p| {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return json!({ "status": "error", "error": "level name must not be empty" });
+            }
+            let level_kind = parse_level_kind(&kind);
+            let w = width.unwrap_or(p.width).max(1);
+            let h = height.unwrap_or(p.height).max(1);
+            let id = unique_level_id(p, trimmed);
+            let mut lvl = crate::level::Level::new_cel(id.clone(), trimmed.to_string(), w, h);
+            lvl.kind = level_kind;
+            p.levels.push(lvl);
+            json!({
+                "status": "ok",
+                "id": id,
+                "name": trimmed,
+                "kind": level_kind,
+                "size": [w, h],
+                "level_count": p.levels.len()
+            })
+        }),
+        Command::LevelList => with_project(|p| {
+            let items: Vec<Value> = p
+                .levels
+                .iter()
+                .map(|lvl| {
+                    let drawings: Vec<String> =
+                        lvl.drawings.keys().map(ToString::to_string).collect();
+                    json!({
+                        "id": lvl.id,
+                        "name": lvl.name,
+                        "kind": lvl.kind,
+                        "size": [lvl.size.0, lvl.size.1],
+                        "dpi": [lvl.dpi.0, lvl.dpi.1],
+                        "drawing_count": lvl.drawings.len(),
+                        "drawings": drawings,
+                        "source_path": lvl.source_path
+                    })
+                })
+                .collect();
+            json!({ "status": "ok", "count": items.len(), "levels": items })
+        }),
+        Command::LevelRename { id, new_name } => with_project(|p| {
+            let trimmed = new_name.trim();
+            if trimmed.is_empty() {
+                return json!({ "status": "error", "error": "new_name must not be empty" });
+            }
+            let Some(lvl) = find_level_mut(p, &id) else {
+                return json!({ "status": "error", "error": format!("level '{id}' not found") });
+            };
+            lvl.name = trimmed.to_string();
+            json!({ "status": "ok", "id": lvl.id, "name": lvl.name })
+        }),
+        Command::LevelDelete { id } => with_project(|p| {
+            let before = p.levels.len();
+            p.levels.retain(|l| l.id != id && l.name != id);
+            json!({
+                "status": "ok",
+                "id": id,
+                "removed": p.levels.len() < before,
+                "level_count": p.levels.len()
+            })
+        }),
+        Command::LevelDuplicate { id, new_name } => with_project(|p| {
+            let trimmed = new_name.trim();
+            if trimmed.is_empty() {
+                return json!({ "status": "error", "error": "new_name must not be empty" });
+            }
+            let Some(mut cloned) = find_level(p, &id).cloned() else {
+                return json!({ "status": "error", "error": format!("level '{id}' not found") });
+            };
+            let source_id = cloned.id.clone();
+            let new_id = unique_level_id(p, trimmed);
+            cloned.id = new_id.clone();
+            cloned.name = trimmed.to_string();
+            let drawing_count = cloned.drawings.len();
+            p.levels.push(cloned);
+            json!({
+                "status": "ok",
+                "source_id": source_id,
+                "id": new_id,
+                "name": trimmed,
+                "drawing_count": drawing_count,
+                "level_count": p.levels.len()
+            })
+        }),
+        Command::DrawingNew { level, frame } => with_project(|p| {
+            let Some(lvl) = find_level_mut(p, &level) else {
+                return json!({ "status": "error", "error": format!("level '{level}' not found") });
+            };
+            let fid = if frame.trim().is_empty() {
+                let next_num = lvl
+                    .drawings
+                    .keys()
+                    .map(|k| k.number)
+                    .max()
+                    .unwrap_or(0)
+                    .saturating_add(1);
+                crate::level::FrameId::new(next_num)
+            } else {
+                match crate::level::FrameId::parse(&frame) {
+                    Ok(parsed) => parsed,
+                    Err(e) => return json!({ "status": "error", "error": e }),
+                }
+            };
+            let (w, h) = (lvl.size.0.max(1), lvl.size.1.max(1));
+            lvl.insert_cel(fid, TlvCanvas::new(w, h));
+            json!({
+                "status": "ok",
+                "level_id": lvl.id,
+                "frame": fid.to_string(),
+                "drawing_count": lvl.drawings.len()
+            })
+        }),
+        Command::ColumnAdd {
+            name,
+            level_id,
+            kind,
+        } => with_project(|p| {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return json!({ "status": "error", "error": "column name must not be empty" });
+            }
+            if p.xsheet.find_column(trimmed).is_some() {
+                return json!({
+                    "status": "error",
+                    "error": format!("column '{trimmed}' already exists")
+                });
+            }
+            let mut col = crate::xsheet::Column::new(trimmed, level_id.clone());
+            if let Some(k) = kind.as_deref() {
+                col.kind = parse_column_kind(k);
+            }
+            p.xsheet.columns.push(col);
+            let idx = p.xsheet.columns.len().saturating_sub(1);
+            json!({
+                "status": "ok",
+                "name": trimmed,
+                "level_id": level_id,
+                "index": idx,
+                "column_count": p.xsheet.columns.len()
+            })
+        }),
+        Command::ColumnRemove { name } => with_project(|p| {
+            let before = p.xsheet.columns.len();
+            p.xsheet.columns.retain(|c| c.name != name);
+            json!({
+                "status": "ok",
+                "name": name,
+                "removed": p.xsheet.columns.len() < before,
+                "column_count": p.xsheet.columns.len(),
+                "level_count": p.levels.len()
+            })
+        }),
+        Command::ColumnMove { from, to } => with_project(|p| {
+            let len = p.xsheet.columns.len();
+            if from >= len || to >= len {
+                return json!({
+                    "status": "error",
+                    "error": format!("column index out of bounds (from={from}, to={to}, len={len})")
+                });
+            }
+            let col = p.xsheet.columns.remove(from);
+            p.xsheet.columns.insert(to, col);
+            let names: Vec<&str> = p.xsheet.columns.iter().map(|c| c.name.as_str()).collect();
+            json!({
+                "status": "ok",
+                "from": from,
+                "to": to,
+                "columns": names
+            })
+        }),
+        Command::ColumnSet {
+            name,
+            visible,
+            locked,
+            opacity,
+        } => with_project(|p| {
+            let Some(col) = p.xsheet.find_column_mut(&name) else {
+                return json!({ "status": "error", "error": format!("column '{name}' not found") });
+            };
+            if let Some(v) = visible {
+                col.visible = v;
+            }
+            if let Some(l) = locked {
+                col.locked = l;
+            }
+            if let Some(o) = opacity {
+                col.opacity = o.clamp(0.0, 1.0);
+            }
+            json!({
+                "status": "ok",
+                "name": col.name,
+                "visible": col.visible,
+                "locked": col.locked,
+                "opacity": col.opacity
+            })
+        }),
+        Command::ExposeLevel {
+            level,
+            column,
+            start_frame,
+            step,
+        } => with_project(|p| {
+            let Some(lvl) = find_level(p, &level) else {
+                return json!({ "status": "error", "error": format!("level '{level}' not found") });
+            };
+            let level_id = lvl.id.clone();
+            let drawing_ids: Vec<crate::level::FrameId> = lvl.drawings.keys().copied().collect();
+            if drawing_ids.is_empty() {
+                return json!({
+                    "status": "error",
+                    "error": format!("level '{level_id}' has no drawings to expose")
+                });
+            }
+            let step = step.max(1);
+            let start = start_frame.max(1);
+            if let Some(col) = p.xsheet.find_column_mut(&column) {
+                col.level_id = level_id.clone();
+            } else {
+                p.xsheet.ensure_column(&column, &level_id);
+            }
+            let mut cells_written = 0u32;
+            for (idx, fid) in drawing_ids.iter().enumerate() {
+                let base = start.saturating_add((idx as u32).saturating_mul(step));
+                p.xsheet.set_exposure(&column, base, fid.number, false);
+                cells_written = cells_written.saturating_add(1);
+                for hold_offset in 1..step {
+                    let f = base.saturating_add(hold_offset);
+                    p.xsheet.set_exposure(&column, f, fid.number, true);
+                    cells_written = cells_written.saturating_add(1);
+                }
+            }
+            json!({
+                "status": "ok",
+                "level_id": level_id,
+                "column": column,
+                "start_frame": start,
+                "step": step,
+                "drawings_exposed": drawing_ids.len(),
+                "cells_written": cells_written,
+                "total_frames": p.xsheet.total_frames
+            })
+        }),
     }
+}
+
+fn resolve_target_column(p: &Project, explicit: Option<&str>) -> String {
+    if let Some(col) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return col.to_string();
+    }
+    scene::active_shot(p)
+        .map(|s| s.character_column.clone())
+        .unwrap_or_else(|| "Col_A".into())
+}
+
+fn parse_level_kind(raw: &str) -> crate::level::LevelKind {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "full_color" | "fullcolor" | "image" => crate::level::LevelKind::FullColor,
+        "sound" | "audio" => crate::level::LevelKind::Sound,
+        "vector" => crate::level::LevelKind::Vector,
+        "mesh" => crate::level::LevelKind::Mesh,
+        _ => crate::level::LevelKind::ToonzRaster,
+    }
+}
+
+fn parse_column_kind(raw: &str) -> crate::level::ColumnKind {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "sound" | "audio" => crate::level::ColumnKind::Sound,
+        "palette" => crate::level::ColumnKind::Palette,
+        "mesh" => crate::level::ColumnKind::Mesh,
+        _ => crate::level::ColumnKind::Level,
+    }
+}
+
+fn unique_level_id(p: &Project, name: &str) -> String {
+    let slug: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let slug = slug.trim_matches('_');
+    let base = if slug.is_empty() {
+        "level".to_string()
+    } else {
+        format!("level_{slug}")
+    };
+    if p.level(&base).is_none() {
+        return base;
+    }
+    let mut n = 2u32;
+    loop {
+        let candidate = format!("{base}_{n}");
+        if p.level(&candidate).is_none() {
+            return candidate;
+        }
+        n = n.saturating_add(1);
+    }
+}
+
+fn find_level<'a>(p: &'a Project, key: &str) -> Option<&'a crate::level::Level> {
+    p.levels.iter().find(|l| l.id == key || l.name == key)
+}
+
+fn find_level_mut<'a>(p: &'a mut Project, key: &str) -> Option<&'a mut crate::level::Level> {
+    p.levels.iter_mut().find(|l| l.id == key || l.name == key)
 }
 
 struct ParallaxProbe {
@@ -3017,6 +3453,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 0,
+            column: None,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -3121,6 +3558,7 @@ mod tests {
                 ink_style: 1,
                 ink_tone: 255,
                 radius: 0,
+                column: None,
             })
             .await;
         }
@@ -3160,6 +3598,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 0,
+            column: None,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -3170,6 +3609,7 @@ mod tests {
             y: 8,
             paint_style: 2,
             use_autogap: false,
+            column: None,
         })
         .await;
         assert_eq!(filled["status"], "ok");
@@ -3285,6 +3725,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 0,
+            column: None,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -3536,6 +3977,7 @@ mod tests {
             ink_style: 4,
             ink_tone: 255,
             radius: 2,
+            column: None,
         })
         .await;
         assert_eq!(stroke["status"], "ok");
@@ -3544,6 +3986,7 @@ mod tests {
             frame: 1,
             x: 8,
             y: 8,
+            column: None,
         })
         .await;
         assert_eq!(center["ink_style"], 4);
@@ -3551,6 +3994,7 @@ mod tests {
             frame: 1,
             x: 10,
             y: 8,
+            column: None,
         })
         .await;
         assert_eq!(edge["ink_style"], 4);
@@ -3558,6 +4002,7 @@ mod tests {
             frame: 1,
             x: 14,
             y: 8,
+            column: None,
         })
         .await;
         assert_eq!(outside["ink_style"], 0);
@@ -3568,6 +4013,7 @@ mod tests {
             x1: 8,
             y1: 8,
             radius: 2,
+            column: None,
         })
         .await;
         assert_eq!(erased["erased"], true);
@@ -3575,6 +4021,7 @@ mod tests {
             frame: 1,
             x: 8,
             y: 8,
+            column: None,
         })
         .await;
         assert_eq!(after["ink_style"], 0);
@@ -3608,6 +4055,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 0,
+            column: None,
         })
         .await;
         assert_eq!(stroke["canvas_key"], "paint_2");
@@ -3661,6 +4109,7 @@ mod tests {
             start_radius: 3.0,
             end_radius: 0.0,
             hardness: 0.8,
+            column: None,
         })
         .await;
         assert_eq!(bez["status"], "ok");
@@ -3672,6 +4121,7 @@ mod tests {
             y: 24,
             paint_style: 3,
             use_autogap: false,
+            column: None,
         })
         .await;
         let shadow = dispatch(Command::AutoCelShadow {
@@ -3680,6 +4130,7 @@ mod tests {
             shadow_paint_style: 4,
             offset_x: 3,
             offset_y: 3,
+            column: None,
         })
         .await;
         assert_eq!(shadow["status"], "ok");
@@ -3787,6 +4238,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 1,
+            column: None,
         })
         .await;
         let _ = dispatch(Command::DrawStroke {
@@ -3798,6 +4250,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 1,
+            column: None,
         })
         .await;
         let tween = dispatch(Command::GenerateInbetweens {
@@ -3864,6 +4317,7 @@ mod tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 1,
+            column: None,
         })
         .await;
         let xform = dispatch(Command::TransformCel {
@@ -3873,6 +4327,7 @@ mod tests {
             dy: 2.0,
             scale: 1.0,
             angle_deg: 0.0,
+            column: None,
         })
         .await;
         assert_eq!(xform["status"], "ok");
@@ -3881,6 +4336,7 @@ mod tests {
             frame: 1,
             x: 14,
             y: 10,
+            column: None,
         })
         .await;
         assert_eq!(moved["ink_style"], 1);
@@ -3993,12 +4449,14 @@ mod tests {
             frame: 1,
             x: 12,
             y: 12,
+            column: None,
         })
         .await;
         let edge = dispatch(Command::SampleCel {
             frame: 1,
             x: 12,
             y: 16,
+            column: None,
         })
         .await;
         assert!(center["ink_tone"].as_u64().unwrap_or(0) > edge["ink_tone"].as_u64().unwrap_or(0));
@@ -4031,6 +4489,7 @@ mod tests {
             frame: 1,
             x: 12,
             y: 12,
+            column: None,
         })
         .await;
         assert_eq!(reloaded["ink_style"], center["ink_style"]);
@@ -4127,5 +4586,245 @@ mod tests {
 
         let _ = std::fs::remove_file(wav);
         let _ = std::fs::remove_dir_all(dir.join(format!("celcraft-t10-{pid}")));
+    }
+
+    #[tokio::test]
+    async fn expose_level_fills_cells_on_ones_twos_and_threes() {
+        let _guard = test_lock().lock().await;
+        let _ = dispatch(Command::ProjectNew {
+            name: "ExposeStepTest".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+
+        let lvl = dispatch(Command::LevelNew {
+            name: "Hero".into(),
+            kind: "toonz_raster".into(),
+            width: Some(32),
+            height: Some(24),
+        })
+        .await;
+        assert_eq!(lvl["status"], "ok", "{lvl}");
+        let lvl_id = lvl["id"].as_str().unwrap_or("").to_string();
+        for f in ["1", "2", "3"] {
+            let d = dispatch(Command::DrawingNew {
+                level: lvl_id.clone(),
+                frame: f.into(),
+            })
+            .await;
+            assert_eq!(d["status"], "ok", "{d}");
+        }
+
+        // Ones (step = 1): frames 1, 2, 3 -> drawings 1, 2, 3 (no holds)
+        let ones = dispatch(Command::ExposeLevel {
+            level: lvl_id.clone(),
+            column: "Ones".into(),
+            start_frame: 1,
+            step: 1,
+        })
+        .await;
+        assert_eq!(ones["status"], "ok", "{ones}");
+        assert_eq!(ones["cells_written"], 3);
+
+        // Twos (step = 2): frames 1..=6 -> (1, 1h, 2, 2h, 3, 3h)
+        let twos = dispatch(Command::ExposeLevel {
+            level: lvl_id.clone(),
+            column: "Twos".into(),
+            start_frame: 1,
+            step: 2,
+        })
+        .await;
+        assert_eq!(twos["status"], "ok", "{twos}");
+        assert_eq!(twos["cells_written"], 6);
+
+        // Threes (step = 3): frames 1..=9 -> (1, 1h, 1h, 2, 2h, 2h, 3, 3h, 3h)
+        let threes = dispatch(Command::ExposeLevel {
+            level: lvl_id,
+            column: "Threes".into(),
+            start_frame: 1,
+            step: 3,
+        })
+        .await;
+        assert_eq!(threes["status"], "ok", "{threes}");
+        assert_eq!(threes["cells_written"], 9);
+
+        with_project(|p| {
+            let c1 = p.xsheet.find_column("Ones");
+            assert_eq!(
+                c1.and_then(|c| c.get_cell(1))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((1, false))
+            );
+            assert_eq!(
+                c1.and_then(|c| c.get_cell(3))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((3, false))
+            );
+
+            let c2 = p.xsheet.find_column("Twos");
+            assert_eq!(
+                c2.and_then(|c| c.get_cell(1))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((1, false))
+            );
+            assert_eq!(
+                c2.and_then(|c| c.get_cell(2))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((1, true))
+            );
+            assert_eq!(
+                c2.and_then(|c| c.get_cell(3))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((2, false))
+            );
+            assert_eq!(
+                c2.and_then(|c| c.get_cell(6))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((3, true))
+            );
+
+            let c3 = p.xsheet.find_column("Threes");
+            assert_eq!(
+                c3.and_then(|c| c.get_cell(1))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((1, false))
+            );
+            assert_eq!(
+                c3.and_then(|c| c.get_cell(2))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((1, true))
+            );
+            assert_eq!(
+                c3.and_then(|c| c.get_cell(3))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((1, true))
+            );
+            assert_eq!(
+                c3.and_then(|c| c.get_cell(7))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((3, false))
+            );
+            assert_eq!(
+                c3.and_then(|c| c.get_cell(9))
+                    .map(|e| (e.level_frame, e.is_hold)),
+                Some((3, true))
+            );
+        });
+    }
+
+    #[tokio::test]
+    async fn drawing_into_one_column_leaves_the_other_untouched() {
+        let _guard = test_lock().lock().await;
+        let _ = dispatch(Command::ProjectNew {
+            name: "IsolatedCols".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+
+        let stroke_a = dispatch(Command::DrawStroke {
+            frame: 1,
+            x0: 4,
+            y0: 4,
+            x1: 4,
+            y1: 4,
+            ink_style: 1,
+            ink_tone: 255,
+            radius: 0,
+            column: Some("Col_A".into()),
+        })
+        .await;
+        assert_eq!(stroke_a["status"], "ok", "{stroke_a}");
+
+        let stroke_b = dispatch(Command::DrawStroke {
+            frame: 1,
+            x0: 12,
+            y0: 12,
+            x1: 12,
+            y1: 12,
+            ink_style: 2,
+            ink_tone: 255,
+            radius: 0,
+            column: Some("Col_B".into()),
+        })
+        .await;
+        assert_eq!(stroke_b["status"], "ok", "{stroke_b}");
+
+        let a_at_a = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 4,
+            y: 4,
+            column: Some("Col_A".into()),
+        })
+        .await;
+        let a_at_b = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 12,
+            y: 12,
+            column: Some("Col_A".into()),
+        })
+        .await;
+        let b_at_b = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 12,
+            y: 12,
+            column: Some("Col_B".into()),
+        })
+        .await;
+        let b_at_a = dispatch(Command::SampleCel {
+            frame: 1,
+            x: 4,
+            y: 4,
+            column: Some("Col_B".into()),
+        })
+        .await;
+
+        assert_eq!(a_at_a["ink_style"], 1);
+        assert_eq!(a_at_b["ink_style"], 0);
+        assert_eq!(b_at_b["ink_style"], 2);
+        assert_eq!(b_at_a["ink_style"], 0);
+    }
+
+    #[tokio::test]
+    async fn removing_a_column_keeps_its_level_in_the_cast() {
+        let _guard = test_lock().lock().await;
+        let _ = dispatch(Command::ProjectNew {
+            name: "KeepCast".into(),
+            width: 32,
+            height: 24,
+            fps: 24.0,
+        })
+        .await;
+
+        let lvl = dispatch(Command::LevelNew {
+            name: "Kite".into(),
+            kind: "toonz_raster".into(),
+            width: None,
+            height: None,
+        })
+        .await;
+        let lvl_id = lvl["id"].as_str().unwrap_or("").to_string();
+        let added = dispatch(Command::ColumnAdd {
+            name: "KiteCol".into(),
+            level_id: lvl_id.clone(),
+            kind: None,
+        })
+        .await;
+        assert_eq!(added["status"], "ok", "{added}");
+
+        let removed = dispatch(Command::ColumnRemove {
+            name: "KiteCol".into(),
+        })
+        .await;
+        assert_eq!(removed["status"], "ok", "{removed}");
+        assert_eq!(removed["removed"], true);
+        assert_eq!(removed["level_count"], 1);
+
+        let listed = dispatch(Command::LevelList).await;
+        assert_eq!(listed["count"], 1);
+        assert_eq!(listed["levels"][0]["id"], lvl_id);
     }
 }

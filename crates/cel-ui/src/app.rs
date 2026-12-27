@@ -449,6 +449,7 @@ impl CelApp {
                 x1,
                 y1,
                 radius: project_r,
+                column: None,
             });
         } else if soft {
             let _ = self.engine(Command::DrawSoftStroke {
@@ -474,6 +475,7 @@ impl CelApp {
                 ink_style: self.ink_style,
                 ink_tone,
                 radius: project_r,
+                column: None,
             });
         }
     }
@@ -1600,6 +1602,7 @@ impl CelApp {
             y,
             paint_style: self.paint_style,
             use_autogap: autogap,
+            column: None,
         });
         let filled = res
             .as_ref()
@@ -3498,6 +3501,7 @@ impl eframe::App for CelApp {
                                                 dy: 0.0,
                                                 scale: 1.0,
                                                 angle_deg: 0.0,
+                                                column: None,
                                             });
                                             self.preview_loaded_frame = 0;
                                             self.load_stage_preview();
@@ -3511,6 +3515,7 @@ impl eframe::App for CelApp {
                                                 dy: 0.0,
                                                 scale: 1.1,
                                                 angle_deg: 0.0,
+                                                column: None,
                                             });
                                             self.preview_loaded_frame = 0;
                                             self.load_stage_preview();
@@ -3524,6 +3529,7 @@ impl eframe::App for CelApp {
                                                 dy: 0.0,
                                                 scale: 1.0,
                                                 angle_deg: 15.0,
+                                                column: None,
                                             });
                                             self.preview_loaded_frame = 0;
                                             self.load_stage_preview();
@@ -3857,6 +3863,7 @@ impl eframe::App for CelApp {
                                                     frame: self.current_frame,
                                                     x,
                                                     y,
+                                                    column: None,
                                                 }) {
                                                     let ink = res
                                                         .get("ink_style")
@@ -4150,6 +4157,7 @@ mod ui_tests {
             ink_style: 1,
             ink_tone: 255,
             radius: 0,
+            column: None,
         });
         app.preview_loaded_frame = 0;
         app.load_stage_preview();
