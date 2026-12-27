@@ -1196,6 +1196,142 @@ fn tools() -> &'static [Tool] {
                 name: req_str(a, "name")?,
             }),
         },
+        Tool {
+            name: "cel_level_new",
+            description: "Create a new animation level in the scene cast (Project::levels).",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Display name for the level" },
+                "kind": { "type": "string", "description": "toonz_raster (default), full_color, sound, vector, or mesh" },
+                "width": { "type": "integer", "description": "Optional pixel width (defaults to project width)" },
+                "height": { "type": "integer", "description": "Optional pixel height (defaults to project height)" }
+            }), &["name"]),
+            build: |a| Ok(Command::LevelNew {
+                name: req_str(a, "name")?,
+                kind: opt_str(a, "kind")?.unwrap_or_else(|| "toonz_raster".into()),
+                width: opt_u32(a, "width")?,
+                height: opt_u32(a, "height")?,
+            }),
+        },
+        Tool {
+            name: "cel_level_list",
+            description: "List all animation levels in the active project's scene cast.",
+            schema: || obj(json!({}), &[]),
+            build: |_| Ok(Command::LevelList),
+        },
+        Tool {
+            name: "cel_level_rename",
+            description: "Rename a level in the scene cast by id or current name.",
+            schema: || obj(json!({
+                "id": { "type": "string", "description": "Level id or current name" },
+                "new_name": { "type": "string", "description": "New display name" }
+            }), &["id", "new_name"]),
+            build: |a| Ok(Command::LevelRename {
+                id: req_str(a, "id")?,
+                new_name: req_str(a, "new_name")?,
+            }),
+        },
+        Tool {
+            name: "cel_level_delete",
+            description: "Delete a level from the scene cast by id or name.",
+            schema: || obj(json!({
+                "id": { "type": "string", "description": "Level id or name" }
+            }), &["id"]),
+            build: |a| Ok(Command::LevelDelete {
+                id: req_str(a, "id")?,
+            }),
+        },
+        Tool {
+            name: "cel_level_duplicate",
+            description: "Duplicate an existing level and all of its drawings under a new name.",
+            schema: || obj(json!({
+                "id": { "type": "string", "description": "Source level id or name" },
+                "new_name": { "type": "string", "description": "Name for the duplicated level" }
+            }), &["id", "new_name"]),
+            build: |a| Ok(Command::LevelDuplicate {
+                id: req_str(a, "id")?,
+                new_name: req_str(a, "new_name")?,
+            }),
+        },
+        Tool {
+            name: "cel_drawing_new",
+            description: "Create an empty drawing at frame (e.g. '1' or '12a', or empty for next number) inside a level.",
+            schema: || obj(json!({
+                "level": { "type": "string", "description": "Level id or name" },
+                "frame": { "type": "string", "description": "Frame id (e.g. '1', '12a'); omit or empty to append next number" }
+            }), &["level"]),
+            build: |a| Ok(Command::DrawingNew {
+                level: req_str(a, "level")?,
+                frame: opt_str(a, "frame")?.unwrap_or_default(),
+            }),
+        },
+        Tool {
+            name: "cel_column_add",
+            description: "Append a new X-sheet column bound to a level id.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Column display name" },
+                "level_id": { "type": "string", "description": "Level id in the scene cast" },
+                "kind": { "type": "string", "description": "Optional column kind: level (default), sound, palette, or mesh" }
+            }), &["name", "level_id"]),
+            build: |a| Ok(Command::ColumnAdd {
+                name: req_str(a, "name")?,
+                level_id: req_str(a, "level_id")?,
+                kind: opt_str(a, "kind")?,
+            }),
+        },
+        Tool {
+            name: "cel_column_remove",
+            description: "Remove an X-sheet column by name while keeping its level in the scene cast.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Column name to remove" }
+            }), &["name"]),
+            build: |a| Ok(Command::ColumnRemove {
+                name: req_str(a, "name")?,
+            }),
+        },
+        Tool {
+            name: "cel_column_move",
+            description: "Reorder an X-sheet column from index `from` to index `to`.",
+            schema: || obj(json!({
+                "from": { "type": "integer", "description": "Zero-based source column index" },
+                "to": { "type": "integer", "description": "Zero-based destination column index" }
+            }), &["from", "to"]),
+            build: |a| Ok(Command::ColumnMove {
+                from: req_u32(a, "from")? as usize,
+                to: req_u32(a, "to")? as usize,
+            }),
+        },
+        Tool {
+            name: "cel_column_set",
+            description: "Update visibility, lock state, or opacity (0.0..1.0) on an X-sheet column.",
+            schema: || obj(json!({
+                "name": { "type": "string", "description": "Column name" },
+                "visible": { "type": "boolean", "description": "Show or hide column in compositing" },
+                "locked": { "type": "boolean", "description": "Lock or unlock column against edits" },
+                "opacity": { "type": "number", "description": "Column opacity 0.0..1.0" }
+            }), &["name"]),
+            build: |a| Ok(Command::ColumnSet {
+                name: req_str(a, "name")?,
+                visible: a.get("visible").and_then(|v| v.as_bool()),
+                locked: a.get("locked").and_then(|v| v.as_bool()),
+                opacity: opt_f32(a, "opacity")?,
+            }),
+        },
+        Tool {
+            name: "cel_expose_level",
+            description: "Expose all drawings of a level onto an X-sheet column starting at start_frame on ones/twos/threes (step).",
+            schema: || obj(json!({
+                "level": { "type": "string", "description": "Level id or name" },
+                "column": { "type": "string", "description": "Target X-sheet column name" },
+                "start_frame": { "type": "integer", "description": "First timeline frame (default 1)" },
+                "step": { "type": "integer", "description": "Exposure step: 1 = ones, 2 = twos, 3 = threes (default 1)" }
+            }), &["level", "column"]),
+            build: |a| Ok(Command::ExposeLevel {
+                level: req_str(a, "level")?,
+                column: req_str(a, "column")?,
+                start_frame: opt_u32(a, "start_frame")?.unwrap_or(1),
+                step: opt_u32(a, "step")?.unwrap_or(1),
+            }),
+        },
     ]
 }
 

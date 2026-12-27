@@ -858,6 +858,111 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Create a new level in the scene cast
+    LevelNew {
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "toonz_raster")]
+        kind: String,
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List all levels in the scene cast
+    LevelList {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a level in the scene cast
+    LevelRename {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        new_name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Delete a level from the scene cast
+    LevelDelete {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Duplicate a level and its drawings under a new name
+    LevelDuplicate {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        new_name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create an empty drawing at frame (e.g. 1 or 12a) inside a level
+    DrawingNew {
+        #[arg(long)]
+        level: String,
+        #[arg(long, default_value = "")]
+        frame: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Append a new X-sheet column bound to a level
+    ColumnAdd {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        level_id: String,
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove an X-sheet column while keeping its level in the scene cast
+    ColumnRemove {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Move an X-sheet column from index `from` to index `to`
+    ColumnMove {
+        #[arg(long)]
+        from: usize,
+        #[arg(long)]
+        to: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Update visibility, lock, or opacity on an X-sheet column
+    ColumnSet {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        visible: Option<bool>,
+        #[arg(long)]
+        locked: Option<bool>,
+        #[arg(long)]
+        opacity: Option<f32>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Expose a level's drawings onto a column starting at start_frame on ones/twos/threes
+    ExposeLevel {
+        #[arg(long)]
+        level: String,
+        #[arg(long)]
+        column: String,
+        #[arg(long, default_value_t = 1)]
+        start_frame: u32,
+        #[arg(long, default_value_t = 1)]
+        step: u32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Render a deterministic anime-style animation to real PNG frames (+ MP4/GIF via ffmpeg)
     RenderAnimation {
         /// Load this bundled demo first (meadow-kite, alley-cat, cockpit-lock)
@@ -1880,6 +1985,92 @@ fn real_main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Cmd::CasIndex { json } => {
             let res = rt().block_on(dispatch(Command::CasIndex));
+            print_output(&res, json);
+        }
+        Cmd::LevelNew {
+            name,
+            kind,
+            width,
+            height,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::LevelNew {
+                name,
+                kind,
+                width,
+                height,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::LevelList { json } => {
+            let res = rt().block_on(dispatch(Command::LevelList));
+            print_output(&res, json);
+        }
+        Cmd::LevelRename { id, new_name, json } => {
+            let res = rt().block_on(dispatch(Command::LevelRename { id, new_name }));
+            print_output(&res, json);
+        }
+        Cmd::LevelDelete { id, json } => {
+            let res = rt().block_on(dispatch(Command::LevelDelete { id }));
+            print_output(&res, json);
+        }
+        Cmd::LevelDuplicate { id, new_name, json } => {
+            let res = rt().block_on(dispatch(Command::LevelDuplicate { id, new_name }));
+            print_output(&res, json);
+        }
+        Cmd::DrawingNew { level, frame, json } => {
+            let res = rt().block_on(dispatch(Command::DrawingNew { level, frame }));
+            print_output(&res, json);
+        }
+        Cmd::ColumnAdd {
+            name,
+            level_id,
+            kind,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ColumnAdd {
+                name,
+                level_id,
+                kind,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ColumnRemove { name, json } => {
+            let res = rt().block_on(dispatch(Command::ColumnRemove { name }));
+            print_output(&res, json);
+        }
+        Cmd::ColumnMove { from, to, json } => {
+            let res = rt().block_on(dispatch(Command::ColumnMove { from, to }));
+            print_output(&res, json);
+        }
+        Cmd::ColumnSet {
+            name,
+            visible,
+            locked,
+            opacity,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ColumnSet {
+                name,
+                visible,
+                locked,
+                opacity,
+            }));
+            print_output(&res, json);
+        }
+        Cmd::ExposeLevel {
+            level,
+            column,
+            start_frame,
+            step,
+            json,
+        } => {
+            let res = rt().block_on(dispatch(Command::ExposeLevel {
+                level,
+                column,
+                start_frame,
+                step,
+            }));
             print_output(&res, json);
         }
     }
