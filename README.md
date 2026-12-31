@@ -13,7 +13,7 @@
 ![MCP stdio](https://img.shields.io/badge/MCP-stdio-purple)
 ![ArtCraft harness](https://img.shields.io/badge/ArtCraft-harness-green)
 
-> **Owner's Manual (Read on iPhone / Tablet / Desktop)**: Download the [**EPUB 3 e-book**](https://github.com/sandraschi/celcraft/releases/download/v2.7.0/celcraft-manual-v2.7.0.epub) (Apple Books, Kindle, Kobo, Calibre) or the [**Print-Ready A5 PDF**](https://github.com/sandraschi/celcraft/releases/download/v2.7.0/celcraft-manual-v2.7.0.pdf) ([source files](docs/booklet/)).
+> **User Guide & Owner's Manual**: Start with the task-oriented [**User Guide**](docs/guide/index.md), or download the offline [**EPUB 3 e-book**](https://github.com/sandraschi/celcraft/releases/download/v2.7.0/celcraft-manual-v2.7.0.epub) (Apple Books, Kindle, Kobo, Calibre) or [**Print-Ready A5 PDF**](https://github.com/sandraschi/celcraft/releases/download/v2.7.0/celcraft-manual-v2.7.0.pdf) ([source files](docs/booklet/)).
 
 ## Install
 

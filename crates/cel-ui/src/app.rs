@@ -3138,6 +3138,11 @@ impl eframe::App for CelApp {
                         self.welcome.open = true;
                         ui.close();
                     }
+                    if ui.button("User Guide...").clicked() {
+                        let url = celcraft_user_guide_url();
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        ui.close();
+                    }
                     if ui.button("Command Palette... (Ctrl+Shift+P)").clicked() {
                         self.active_dialog = Some(ActiveDialog::CommandPalette);
                         ui.close();
@@ -4352,4 +4357,23 @@ mod ui_tests {
             "drawing view with background on should show plate pixels instead of paper"
         );
     }
+}
+
+fn celcraft_user_guide_url() -> String {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent();
+        for _ in 0..4 {
+            if let Some(d) = dir {
+                let candidate = d.join("docs").join("guide").join("index.md");
+                if candidate.is_file() {
+                    let normalized = candidate.to_string_lossy().replace('\\', "/");
+                    return format!("file:///{normalized}");
+                }
+                dir = d.parent();
+            } else {
+                break;
+            }
+        }
+    }
+    "https://github.com/sandraschi/celcraft/blob/main/docs/guide/index.md".to_string()
 }
