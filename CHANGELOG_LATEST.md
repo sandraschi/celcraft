@@ -1,3 +1,9 @@
+# CelCraft v2.7.1 (2026-12-31)
+
+- Added task-oriented 8-chapter User Guide (`docs/guide/`), `Help -> User Guide...` menu item, and rebuilt offline PDF/EPUB 3 Owner's Manual (`docs/booklet/`).
+
+---
+
 # CelCraft v2.7.0
 
 Changes since v2.6.0:
